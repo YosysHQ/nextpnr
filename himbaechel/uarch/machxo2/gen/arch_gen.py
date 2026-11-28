@@ -152,6 +152,26 @@ def main():
     ch = Chip("machxo2", args.device, width, height)
     ch.strs.read_constids(path.join(path.dirname(__file__), "..", "constids.inc"))
 
+    # Use Lattice naming conventions, so convert to 1-based col indexing.
+    def get_wire_name(loc, idx):
+        return "R{}C{}_{}".format(loc.y, loc.x + 1, rg.to_str(rg.tiles[loc].wires[idx].name))
+
+    nodes = {}
+    def get_local_wire(tt, x, y, wire):
+        # NOTE: rel.x, rel.y are absolute coordinates
+        if (wire.rel.x, wire.rel.y) == (x, y):
+            return rg.to_str(rg.tiles[wire.rel].wires[wire.id].name)
+        # Wire that is in another tile gets copy, and
+        # we create node that connect all of them
+        name = get_wire_name(wire.rel, wire.id)
+        if not tt.has_wire(name):
+            tt.create_wire(name)
+            key = (wire.rel.x, wire.rel.y, wire.id)
+            if key not in nodes:
+                nodes[key] = [NodeWire(wire.rel.x, wire.rel.y, rg.to_str(rg.tiles[wire.rel].wires[wire.id].name))]
+            nodes[key].append(NodeWire(x, y, name))
+        return name
+
     for y in range(height):
         for x in range(width):
             tile = rg.tiles[pytrellis.Location(x, y)]
@@ -163,7 +183,12 @@ def main():
                 b = tt.create_bel(rg.to_str(bel.name), rg.to_str(bel.type), bel.z)
                 for pin in bel.wires:
                     tt.add_bel_pin(b, rg.to_str(pin.pin), rg.to_str(tile.wires[pin.wire.id].name), PIN_DIRS[pin.dir])
+            for arc in tile.arcs:
+                tt.create_pip(get_local_wire(tt, x, y, arc.srcWire), get_local_wire(tt, x, y, arc.sinkWire))
             ch.set_tile_type(x, y, f"R{y}C{x}")
+
+    for node in nodes.values():
+        ch.add_node(node)
 
     process_pio_db(ch, rg, chip.info.family, chip.info.name)
     process_devices_db(chip.info.family, chip.info.name)
