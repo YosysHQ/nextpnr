@@ -24,6 +24,7 @@
 #include "nextpnr_assertions.h"
 #include "placer_heap.h"
 #include "placer_static.h"
+#include "router2.h"
 
 #define GEN_INIT_CONSTIDS
 #define HIMBAECHEL_CONSTIDS "uarch/gatemate/constids.inc"
@@ -956,6 +957,20 @@ void GateMateImpl::postRoute()
     if (args.options.count("out")) {
         write_bitstream(args.device, args.options["out"].as<std::string>());
     }
+}
+
+void GateMateImpl::configureRouter2(Router2Cfg &cfg)
+{
+    cfg.get_base_cost = [this](Context *ctx, WireId wire, PipId pip, float crit_weight) {
+        const auto &extra_data = *pip_extra_data(pip);
+        delay_t epsilon_mult = 1;
+        if (extra_data.type == PipExtra::PIP_EXTRA_MUX && extra_data.value != 0) {
+            // tie-breaker to prevent infinite route iterations around input permutation mux congestion
+            epsilon_mult = 2;
+        }
+        return ctx->getDelayNS(ctx->getPipDelay(pip).maxDelay() + ctx->getWireDelay(wire).maxDelay() + 
+                               epsilon_mult * ctx->getDelayEpsilon());
+    };
 }
 
 BoundingBox GateMateImpl::getRouteBoundingBox(WireId src, WireId dst) const
