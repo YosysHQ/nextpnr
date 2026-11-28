@@ -72,8 +72,6 @@ def get_bel_index(rg, loc, name):
     # assert on each device size?
     return None
 
-packages = {}
-pindata = []
 variants = {}
 
 def process_devices_db(family, device):
@@ -83,46 +81,28 @@ def process_devices_db(family, device):
         for varname, vardata in sorted(devicedb["families"][family]["devices"][device]["variants"].items()):
             variants[varname] = vardata
 
-def process_pio_db(rg, family, device):
+def process_pio_db(ch, rg, family, device):
     piofile = path.join(database.get_db_root(), family, device, "iodb.json")
     with open(piofile, 'r') as f:
         piodb = json.load(f)
+        pio_metadata = {}
+        for metaitem in piodb["pio_metadata"]:
+            pio_metadata[(metaitem["col"], metaitem["row"], metaitem["pio"])] = metaitem
         for pkgname, pkgdata in sorted(piodb["packages"].items()):
-            pins = []
+            pkg = ch.create_package(pkgname)
             for name, pinloc in sorted(pkgdata.items()):
                 x = pinloc["col"]
                 y = pinloc["row"]
                 loc = pytrellis.Location(x, y)
                 pio = "PIO" + pinloc["pio"]
-                bel_idx = get_bel_index(rg, loc, pio)
-                if bel_idx is not None:
-                    pins.append((name, loc, bel_idx))
-            packages[pkgname] = pins
-        for metaitem in piodb["pio_metadata"]:
-            x = metaitem["col"]
-            y = metaitem["row"]
-            loc = pytrellis.Location(x, y)
-            pio = "PIO" + metaitem["pio"]
-            bank = metaitem["bank"]
-            if "function" in metaitem:
-                pinfunc = metaitem["function"]
-            else:
-                pinfunc = None
-            dqs = -1
-            if "dqs" in metaitem:
-                pass
-                # tdqs = metaitem["dqs"]
-                # if tdqs[0] == "L":
-                #     dqs = 0
-                # elif tdqs[0] == "R":
-                #     dqs = 2048
-                # suffix_size = 0
-                # while tdqs[-(suffix_size+1)].isdigit():
-                #     suffix_size += 1
-                # dqs |= int(tdqs[-suffix_size:])
-            bel_idx = get_bel_index(rg, loc, pio)
-            if bel_idx is not None:
-                pindata.append((loc, bel_idx, bank, pinfunc, dqs))
+                if get_bel_index(rg, loc, pio) is None:
+                    continue
+                metaitem = pio_metadata[(x, y, pinloc["pio"])]
+                pinfunc = metaitem.get("function", "")
+                # TODO: check if this is needed
+                if pinfunc == "WRITEN":
+                    pinfunc = ""
+                pkg.create_pad(name, f"X{x}Y{y}", pio, pinfunc, metaitem["bank"])
 
 
 speed_grade_names = { 
@@ -186,8 +166,10 @@ def main():
                     tt.add_bel_pin(b, rg.to_str(pin.pin), wire, PIN_DIRS[pin.dir])
             ch.set_tile_type(x, y, f"R{y}C{x}")
 
-    process_pio_db(rg, chip.info.family, chip.info.name)
+    process_pio_db(ch, rg, chip.info.family, chip.info.name)
     process_devices_db(chip.info.family, chip.info.name)
+
+    ch.set_speed_grades(speed_grade_names[chip.info.family])
 
     ch.extra_data = ChipExtraData(chip.info.family, variants)
 

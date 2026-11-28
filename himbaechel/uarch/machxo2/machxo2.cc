@@ -147,6 +147,8 @@ struct MachXO2Impl : HimbaechelAPI
         if (chipdb.empty())
             log_error("Unsupported MachXO2/XO3 device.\n");
         arch->load_chipdb(chipdb);
+        arch->set_speed_grade(std::to_string(device_speed));
+        arch->set_package(package_name);
     }
 
   private:
