@@ -41,6 +41,7 @@ struct MachXO2Impl : HimbaechelAPI
     po::options_description getUArchOptions() override
     {
         po::options_description specific("MachXO2 specific options");
+        //specific.add_options()("list-devices", "list all supported device names");
         //specific.add_options()("textcfg", po::value<std::string>(), "textual configuration in Trellis format to write");
 
         //specific.add_options()("lpf", po::value<std::vector<std::string>>(), "LPF pin constraint file(s)");
@@ -67,7 +68,10 @@ struct MachXO2Impl : HimbaechelAPI
 struct MachXO2Arch : HimbaechelArch
 {
     MachXO2Arch() : HimbaechelArch("machxo2") {};
-    bool match_device(const std::string &device) override { return std::regex_match(device, device_re); }
+    bool match_device(const std::string &device) override
+    {
+        return device.size() > 5 && (device.substr(0, 5) == "LCMXO" || device.substr(0, 5) == "LAMXO");
+    }
     std::unique_ptr<HimbaechelAPI> create(const std::string &device) override
     {
         return std::make_unique<MachXO2Impl>(device);

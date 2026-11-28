@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import json
 import sys
 from os import path
 
@@ -15,6 +16,120 @@ args = parser.parse_args()
 sys.path += args.libdir
 import pytrellis
 import database
+
+def package_shortname(long_name, family):
+    if long_name.startswith("CABGA"):
+        if (family == "MachXO"):
+            return "B" + long_name[5:]
+        else:
+            return "BG" + long_name[5:]
+    elif long_name.startswith("CSBGA"):
+        if (family == "MachXO"):
+            return "M" + long_name[5:]
+        else:
+            return "MG" + long_name[5:]
+    elif long_name.startswith("CSFBGA"):
+        return "MG" + long_name[6:]
+    elif long_name.startswith("UCBGA"):
+        return "UMG" + long_name[5:]
+    elif long_name.startswith("FPBGA"):
+        return "FG" + long_name[5:]
+    elif long_name.startswith("FTBGA"):
+        if (family == "MachXO"):
+            return "FT" + long_name[5:]
+        else:
+            return "FTG" + long_name[5:]
+    elif long_name.startswith("WLCSP"):
+        if (family == "MachXO3D"):
+            return "UTG" + long_name[5:]
+        else:
+            return "UWG" + long_name[5:]
+    elif long_name.startswith("TQFP"):
+        if (family == "MachXO"):
+            return "T" + long_name[4:]
+        else:
+            return "TG" + long_name[4:]
+    elif long_name.startswith("QFN"):
+        if (family == "MachXO3D"):
+            return "SG" + long_name[3:]
+        else:
+            if long_name[3]=="8":
+                return "QN" + long_name[3:]
+            else:
+                return "SG" + long_name[3:]
+    else:
+        print("unknown package name " + long_name)
+        sys.exit(-1)
+
+def get_bel_index(rg, loc, name):
+    tile = rg.tiles[loc]
+    idx = 0
+    for bel in tile.bels:
+        if rg.to_str(bel.name) == name:
+            return idx
+        idx += 1
+    # FIXME: I/O pins can be missing in various rows. Is there a nice way to
+    # assert on each device size?
+    return None
+
+packages = {}
+pindata = []
+variants = {}
+
+def process_devices_db(family, device):
+    devicefile = path.join(database.get_db_root(), "devices.json")
+    with open(devicefile, 'r') as f:
+        devicedb = json.load(f)
+        for varname, vardata in sorted(devicedb["families"][family]["devices"][device]["variants"].items()):
+            variants[varname] = vardata
+
+def process_pio_db(rg, family, device):
+    piofile = path.join(database.get_db_root(), family, device, "iodb.json")
+    with open(piofile, 'r') as f:
+        piodb = json.load(f)
+        for pkgname, pkgdata in sorted(piodb["packages"].items()):
+            pins = []
+            for name, pinloc in sorted(pkgdata.items()):
+                x = pinloc["col"]
+                y = pinloc["row"]
+                loc = pytrellis.Location(x, y)
+                pio = "PIO" + pinloc["pio"]
+                bel_idx = get_bel_index(rg, loc, pio)
+                if bel_idx is not None:
+                    pins.append((name, loc, bel_idx))
+            packages[pkgname] = pins
+        for metaitem in piodb["pio_metadata"]:
+            x = metaitem["col"]
+            y = metaitem["row"]
+            loc = pytrellis.Location(x, y)
+            pio = "PIO" + metaitem["pio"]
+            bank = metaitem["bank"]
+            if "function" in metaitem:
+                pinfunc = metaitem["function"]
+            else:
+                pinfunc = None
+            dqs = -1
+            if "dqs" in metaitem:
+                pass
+                # tdqs = metaitem["dqs"]
+                # if tdqs[0] == "L":
+                #     dqs = 0
+                # elif tdqs[0] == "R":
+                #     dqs = 2048
+                # suffix_size = 0
+                # while tdqs[-(suffix_size+1)].isdigit():
+                #     suffix_size += 1
+                # dqs |= int(tdqs[-suffix_size:])
+            bel_idx = get_bel_index(rg, loc, pio)
+            if bel_idx is not None:
+                pindata.append((loc, bel_idx, bank, pinfunc, dqs))
+
+
+speed_grade_names = { 
+    "MachXO2": ["1", "2", "3", "4", "5", "6"],
+    "MachXO3": ["5", "6"],
+    "MachXO3D": ["2", "3", "5", "6"]
+}
 
 PIN_DIRS = {0: PinType.INPUT, 1: PinType.OUTPUT, 2: PinType.INOUT}
 
@@ -41,6 +156,9 @@ def main():
                         tt.create_wire(wire)
                     tt.add_bel_pin(b, rg.to_str(pin.pin), wire, PIN_DIRS[pin.dir])
             ch.set_tile_type(x, y, f"R{y}C{x}")
+
+    process_pio_db(rg, chip.info.family, chip.info.name)
+    process_devices_db(chip.info.family, chip.info.name)
 
     ch.write_bba(args.bba)
 
