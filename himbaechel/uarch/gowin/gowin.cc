@@ -117,6 +117,7 @@ struct GowinImpl : HimbaechelAPI
     // bel placement validation
     bool slice_valid(int x, int y, int z) const;
     bool dsp_valid(Loc l, IdString bel_type, bool explain_invalid) const;
+    bool bufg_valid(BelId bel) const;
     bool hclk_valid(BelId bel, IdString bel_type) const;
 
     array2d<std::vector<CellInfo *>> fast_logic_cell;
@@ -1068,6 +1069,32 @@ bool GowinImpl::isBelLocationValid(BelId bel, bool explain_invalid) const
             return true;
         }
         return hclk_valid(bel, bel_type);
+    case ID_BUFG:
+        return bufg_valid(bel);
+    }
+    return true;
+}
+
+// A BUFG's input is a tile clock wire (CLKn) that other bels of the tile use as an input too (the CLK of an IOLOGIC):
+// the wire carries one net, so a BUFG on another net there can not be routed
+bool GowinImpl::bufg_valid(BelId bel) const
+{
+    const NetInfo *in = ctx->getBoundBelCell(bel)->getPort(id_I);
+    for (BelPin bp : ctx->getWireBelPins(ctx->getBelPinWire(bel, id_I))) {
+        const CellInfo *other = bp.bel == bel ? nullptr : ctx->getBoundBelCell(bp.bel);
+        if (other == nullptr) {
+            continue;
+        }
+        for (auto &port : other->ports) {
+            if (port.second.net == nullptr || port.second.net == in) {
+                continue;
+            }
+            for (IdString pin : ctx->getBelPinsForCellPin(other, port.first)) {
+                if (pin == bp.pin) {
+                    return false;
+                }
+            }
+        }
     }
     return true;
 }
