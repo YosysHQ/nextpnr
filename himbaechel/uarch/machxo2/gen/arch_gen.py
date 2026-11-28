@@ -180,7 +180,10 @@ def main():
             for wire in tile.wires:
                 tt.create_wire(rg.to_str(wire.name))
             for bel in tile.bels:
-                b = tt.create_bel(rg.to_str(bel.name), rg.to_str(bel.type), bel.z)
+                bel_type = rg.to_str(bel.type)
+                if bel_type == "PIO":
+                    bel_type = "TRELLIS_IO"
+                b = tt.create_bel(rg.to_str(bel.name), bel_type, bel.z)
                 for pin in bel.wires:
                     tt.add_bel_pin(b, rg.to_str(pin.pin), rg.to_str(tile.wires[pin.wire.id].name), PIN_DIRS[pin.dir])
             for arc in tile.arcs:
