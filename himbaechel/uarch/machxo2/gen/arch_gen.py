@@ -157,13 +157,12 @@ def main():
             tile = rg.tiles[pytrellis.Location(x, y)]
             # TODO: fix with proper tile type
             tt = ch.create_tile_type(f"R{y}C{x}")
+            for wire in tile.wires:
+                tt.create_wire(rg.to_str(wire.name))
             for bel in tile.bels:
                 b = tt.create_bel(rg.to_str(bel.name), rg.to_str(bel.type), bel.z)
                 for pin in bel.wires:
-                    wire = rg.to_str(tile.wires[pin.wire.id].name)
-                    if not tt.has_wire(wire):
-                        tt.create_wire(wire)
-                    tt.add_bel_pin(b, rg.to_str(pin.pin), wire, PIN_DIRS[pin.dir])
+                    tt.add_bel_pin(b, rg.to_str(pin.pin), rg.to_str(tile.wires[pin.wire.id].name), PIN_DIRS[pin.dir])
             ch.set_tile_type(x, y, f"R{y}C{x}")
 
     process_pio_db(ch, rg, chip.info.family, chip.info.name)
