@@ -1,5 +1,6 @@
 set(SOURCES
     constids.inc
+    extra_data.h
     machxo2.cc
 )
 

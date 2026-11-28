@@ -19,6 +19,7 @@
 
 #include <regex>
 
+#include "extra_data.h"
 #include "himbaechel_api.h"
 #include "log.h"
 #include "nextpnr.h"
@@ -41,7 +42,7 @@ struct MachXO2Impl : HimbaechelAPI
     po::options_description getUArchOptions() override
     {
         po::options_description specific("MachXO2 specific options");
-        //specific.add_options()("list-devices", "list all supported device names");
+        specific.add_options()("list-devices", "list all supported device names");
         //specific.add_options()("textcfg", po::value<std::string>(), "textual configuration in Trellis format to write");
 
         //specific.add_options()("lpf", po::value<std::vector<std::string>>(), "LPF pin constraint file(s)");
@@ -59,6 +60,26 @@ struct MachXO2Impl : HimbaechelAPI
         if (!std::regex_match(device, m, device_re))
             log_error("Invalid device '%s'.\n", device.c_str());
         arch->load_chipdb(stringf("machxo2/chipdb-%s.bin", m[1].str().c_str()));
+        if (arch->args.options.count("list-devices")) {
+            list_devices(arch);
+            exit(0);
+        }
+    }
+
+    void list_devices(Arch *arch)
+    {
+        log("Supported devices: \n");
+        const auto *extra = reinterpret_cast<const MachXO2ChipExtraDataPOD *>(arch->chip_info->extra_data.get());
+        for (auto &chip : extra->variants) {
+            for (auto &pkg : chip.packages) {
+                for (auto &speedgrade : chip.speeds) {
+                    for (auto &rating : chip.suffixes) {
+                        log("    %s-%d%s%s\n", chip.name.get(), speedgrade.speed, pkg.short_name.get(),
+                            rating.suffix.get());
+                    }
+                }
+            }
+        }
     }
 
   private:

@@ -133,6 +133,35 @@ speed_grade_names = {
 
 PIN_DIRS = {0: PinType.INPUT, 1: PinType.OUTPUT, 2: PinType.INOUT}
 
+@dataclass
+class ChipExtraData(BBAStruct):
+    family: str
+    variants: dict
+
+    def serialise_lists(self, context: str, bba: BBAWriter):
+        for i, (name, v) in enumerate(self.variants.items()):
+            bba.label(f"{context}_variant{i}_packages")
+            for p in v["packages"]:
+                bba.str(p)
+                bba.str(package_shortname(p, self.family))
+            bba.label(f"{context}_variant{i}_speeds")
+            for s in v["speeds"]:
+                bba.u16(s)
+                bba.u16(speed_grade_names[self.family].index(str(s)))
+            bba.label(f"{context}_variant{i}_suffixes")
+            for suffix in v["suffixes"]:
+                bba.str(suffix)
+
+        bba.label(f"{context}_variants")
+        for i, (name, v) in enumerate(self.variants.items()):
+            bba.str(name)
+            bba.slice(f"{context}_variant{i}_packages", len(v["packages"]))
+            bba.slice(f"{context}_variant{i}_speeds", len(v["speeds"]))
+            bba.slice(f"{context}_variant{i}_suffixes", len(v["suffixes"]))
+
+    def serialise(self, context: str, bba: BBAWriter):
+        bba.slice(f"{context}_variants", len(self.variants))
+
 def main():
     pytrellis.load_database(database.get_db_root())
     chip = pytrellis.Chip(args.device)
@@ -159,6 +188,8 @@ def main():
 
     process_pio_db(rg, chip.info.family, chip.info.name)
     process_devices_db(chip.info.family, chip.info.name)
+
+    ch.extra_data = ChipExtraData(chip.info.family, variants)
 
     ch.write_bba(args.bba)
 
