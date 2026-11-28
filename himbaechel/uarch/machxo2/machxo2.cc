@@ -73,17 +73,9 @@ static void get_chip_info(std::string device, std::string *chipdb_name, const ch
                                                       pkg.short_name.get(), rating.suffix.get());
                         if (device == devname) {
                             *chipdb_name = chipdb;
-                            //*package_info = nullptr;
                             *package_name = pkg.name.get();
                             *device_name = chip.name.get();
                             *device_speed = speedgrade.speed;
-                            //*speed_grade = &(db_ptr->get()->speed_grades[speedgrade.index]);
-                            //for (auto &pi : db_ptr->get()->package_info) {
-                            //    if (pkg.name.get() == pi.name.get()) {
-                            //        *package_info = &pi;
-                            //        break;
-                            //    }
-                            //}
                             return;
                         }
                     }
