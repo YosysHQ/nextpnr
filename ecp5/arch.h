@@ -955,11 +955,6 @@ struct Arch : BaseArch<ArchRanges>
         NPNR_ASSERT_FALSE("failed to find Pip tile");
     }
 
-    std::string get_pip_tiletype(PipId pip) const
-    {
-        return chip_info->tiletype_names[loc_info(pip)->pip_data[pip.index].tile_type].get();
-    }
-
     Loc getPipLocation(PipId pip) const override
     {
         Loc loc;
@@ -1083,11 +1078,6 @@ struct Arch : BaseArch<ArchRanges>
 
     // Apply LPF constraints to the context
     bool apply_lpf(std::string filename, std::istream &in);
-
-    IdString id_trellis_slice;
-    IdString id_clk, id_lsr;
-    IdString id_clkmux, id_lsrmux;
-    IdString id_srmode, id_mode;
 
     // Special case for delay estimates due to its physical location
     // being far from the logical location of its primitive
