@@ -129,6 +129,13 @@ struct MachXO2Impl : HimbaechelAPI
     // Global clock routing
     void route_globals();
 
+    std::string get_tile_by_type_loc(int row, int col, const std::string &type) const;
+    std::string get_tile_by_type_loc(int row, int col, const std::set<std::string> &type) const;
+    std::string get_tile_by_type(const std::string &type) const;
+    std::string get_pip_tilename(PipId pip) const;
+
+    bool is_spine_row(int row) const;
+
     std::string device;
     const char *device_name = nullptr;
     const char *package_name = nullptr;

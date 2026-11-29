@@ -199,6 +199,64 @@ void MachXO2Impl::postRoute()
         write_bitstream(ctx, args.options.at("textcfg").as<std::string>());*/
 }
 
+const MachXO2TileExtraDataPOD *tile_extra_data(const ChipInfoPOD *chip, int tile)
+{
+    return reinterpret_cast<const MachXO2TileExtraDataPOD *>(chip->tile_insts[tile].extra_data.get());
+}
+
+std::string MachXO2Impl::get_tile_by_type_loc(int row, int col, const std::string &type) const
+{
+    IdString type_id = ctx->id(type);
+    auto tileloc = tile_extra_data(ctx->chip_info, tile_by_xy(ctx->chip_info, col, row));
+    for (auto &tn : tileloc->tiles) {
+        if (tn.type == type_id.index)
+            return IdString(tn.name).str(ctx);
+    }
+    NPNR_ASSERT_FALSE_STR("no tile at (" + std::to_string(col) + ", " + std::to_string(row) + ") with type " + type);
+}
+
+std::string MachXO2Impl::get_tile_by_type_loc(int row, int col, const std::set<std::string> &type) const
+{
+    auto tileloc = tile_extra_data(ctx->chip_info, tile_by_xy(ctx->chip_info, col, row));
+    for (auto &tn : tileloc->tiles) {
+        if (type.count(IdString(tn.type).str(ctx)))
+            return IdString(tn.name).str(ctx);
+    }
+    NPNR_ASSERT_FALSE_STR("no tile at (" + std::to_string(col) + ", " + std::to_string(row) + ") with type in set");
+}
+
+std::string MachXO2Impl::get_tile_by_type(const std::string &type) const
+{
+    IdString type_id = ctx->id(type);
+    for (int i = 0; i < ctx->chip_info->tile_insts.ssize(); i++) {
+        auto tileloc = tile_extra_data(ctx->chip_info, i);
+        for (auto &tn : tileloc->tiles)
+            if (tn.type == type_id.index)
+                return IdString(tn.name).str(ctx);
+    }
+    NPNR_ASSERT_FALSE_STR("no tile with type " + type);
+}
+
+std::string MachXO2Impl::get_pip_tilename(PipId pip) const
+{
+    auto tileloc = tile_extra_data(ctx->chip_info, pip.tile);
+    for (auto &tn : tileloc->tiles) {
+        if (tn.type == chip_pip_info(ctx->chip_info, pip).type)
+            return IdString(tn.name).str(ctx);
+    }
+    NPNR_ASSERT_FALSE("failed to find Pip tile");
+}
+
+bool MachXO2Impl::is_spine_row(int row) const
+{
+    const auto &spines = reinterpret_cast<const MachXO2ChipExtraDataPOD *>(ctx->chip_info->extra_data.get())->spines;
+    for (auto spine : spines) {
+        if (row == spine)
+            return true;
+    }
+    return false;
+}
+
 /*
 // ---------------------------------------------------------------
 
