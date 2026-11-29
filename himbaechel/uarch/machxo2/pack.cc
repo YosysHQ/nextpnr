@@ -55,7 +55,7 @@ private:
     void print_logic_usage();
     void pack_luts();
     int get_macro_cell_z(const CellInfo *ci);
-    std::pair<int, int> get_macro_cell_xy(const CellInfo *ci);
+    //std::pair<int, int> get_macro_cell_xy(const CellInfo *ci);
     void rel_constr_cells(CellInfo *a, CellInfo *b, int dz);
     bool can_add_flipflop_to_macro(CellInfo *comb, CellInfo *ff);
     void pack_ffs();
@@ -242,13 +242,13 @@ void MachXO2Packer::print_logic_usage()
     }
 
     // Gets the relative xy-position of a cell in a macro
-    std::pair<int, int> MachXO2Packer::get_macro_cell_xy(const CellInfo *ci)
+    /*std::pair<int, int> MachXO2Packer::get_macro_cell_xy(const CellInfo *ci)
     {
         if (ci->cluster != ClusterId())
             return {ci->constr_x, ci->constr_y};
         else
             return {0, 0};
-    }
+    }*/
 
     // Relatively constrain one cell to another
     void MachXO2Packer::rel_constr_cells(CellInfo *a, CellInfo *b, int dz)
