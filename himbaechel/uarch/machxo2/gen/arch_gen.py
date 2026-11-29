@@ -112,11 +112,13 @@ speed_grade_names = {
 }
 
 PIN_DIRS = {0: PinType.INPUT, 1: PinType.OUTPUT, 2: PinType.INOUT}
+PIP_FLAG_FIXED = 0x10000
 
 @dataclass
 class ChipExtraData(BBAStruct):
     family: str
     variants: dict
+    spines: list
 
     def serialise_lists(self, context: str, bba: BBAWriter):
         for i, (name, v) in enumerate(self.variants.items()):
@@ -139,8 +141,26 @@ class ChipExtraData(BBAStruct):
             bba.slice(f"{context}_variant{i}_speeds", len(v["speeds"]))
             bba.slice(f"{context}_variant{i}_suffixes", len(v["suffixes"]))
 
+        bba.label(f"{context}_spines")
+        for row in self.spines:
+            bba.u32(row)
+
     def serialise(self, context: str, bba: BBAWriter):
         bba.slice(f"{context}_variants", len(self.variants))
+        bba.slice(f"{context}_spines", len(self.spines))
+
+@dataclass
+class TileExtraData(BBAStruct):
+    tiles: list
+
+    def serialise_lists(self, context: str, bba: BBAWriter):
+        bba.label(f"{context}_tiles")
+        for name, ttype in self.tiles:
+            bba.u32(name.index)
+            bba.u32(ttype.index)
+
+    def serialise(self, context: str, bba: BBAWriter):
+        bba.slice(f"{context}_tiles", len(self.tiles))
 
 def main():
     pytrellis.load_database(database.get_db_root())
@@ -187,8 +207,14 @@ def main():
                 for pin in bel.wires:
                     tt.add_bel_pin(b, rg.to_str(pin.pin), rg.to_str(tile.wires[pin.wire.id].name), PIN_DIRS[pin.dir])
             for arc in tile.arcs:
-                tt.create_pip(get_local_wire(tt, x, y, arc.srcWire), get_local_wire(tt, x, y, arc.sinkWire))
-            ch.set_tile_type(x, y, f"R{y}C{x}")
+                pip = tt.create_pip(get_local_wire(tt, x, y, arc.srcWire), get_local_wire(tt, x, y, arc.sinkWire))
+                pip.pip_type = ch.strs.id(rg.to_str(arc.tiletype))
+                pip.flags = arc.lutperm_flags & 0xFFFF
+                if arc.cls != 0:
+                    pip.flags |= PIP_FLAG_FIXED
+            inst = ch.set_tile_type(x, y, f"R{y}C{x}")
+            inst.extra_data = TileExtraData([(ch.strs.id(t.info.name), ch.strs.id(t.info.type))
+                                             for t in chip.get_tiles_by_position(y, x)])
 
     for node in nodes.values():
         ch.add_node(node)
@@ -198,7 +224,8 @@ def main():
 
     ch.set_speed_grades(speed_grade_names[chip.info.family])
 
-    ch.extra_data = ChipExtraData(chip.info.family, variants)
+    spines = [spine.row for spine in chip.global_data_machxo2.spines]
+    ch.extra_data = ChipExtraData(chip.info.family, variants, spines)
 
     ch.write_bba(args.bba)
 

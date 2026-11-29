@@ -43,7 +43,25 @@ NPNR_PACKED_STRUCT(struct VariantInfoPOD {
     RelSlice<SuffixeSupportedPOD> suffixes;
 });
 
-NPNR_PACKED_STRUCT(struct MachXO2ChipExtraDataPOD { RelSlice<VariantInfoPOD> variants; });
+NPNR_PACKED_STRUCT(struct MachXO2ChipExtraDataPOD {
+    RelSlice<VariantInfoPOD> variants;
+    RelSlice<int32_t> spines;
+});
+
+NPNR_PACKED_STRUCT(struct TileNamePOD {
+    int32_t name;
+    int32_t type;
+});
+
+NPNR_PACKED_STRUCT(struct MachXO2TileExtraDataPOD { RelSlice<TileNamePOD> tiles; });
+
+inline bool is_lutperm_pip(uint32_t flags) { return flags & 0x4000; }
+inline uint8_t lutperm_lut(uint32_t flags) { return (flags >> 4) & 0x7; }
+inline uint8_t lutperm_out(uint32_t flags) { return (flags >> 2) & 0x3; }
+inline uint8_t lutperm_in(uint32_t flags) { return flags & 0x3; }
+
+static constexpr uint32_t PIP_FLAG_FIXED = 0x10000;
+inline bool is_fixed_pip(uint32_t flags) { return flags & PIP_FLAG_FIXED; }
 
 NEXTPNR_NAMESPACE_END
 
