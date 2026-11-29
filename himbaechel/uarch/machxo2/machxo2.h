@@ -45,9 +45,7 @@ struct MachXO2Impl : HimbaechelAPI
     //void prePlace() override;
     //void postPlace() override;
     //void preRoute() override;
-    //void postRoute() override;   
-
-    //void write_bitstream(const std::string &filename);
+    void postRoute() override;
 
     // LPF constraints
     bool apply_lpf(const std::string &filename, std::istream &in);

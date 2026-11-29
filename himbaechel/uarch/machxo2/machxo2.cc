@@ -22,6 +22,7 @@
 #include <map>
 #include <sstream>
 
+//#include "bitstream.h"
 #include "command.h"
 #include "extra_data.h"
 #include "himbaechel_api.h"
@@ -115,7 +116,7 @@ po::options_description MachXO2Impl::getUArchOptions()
 {
     po::options_description specific("MachXO2 specific options");
     specific.add_options()("list-devices", "list all supported device names");
-    //specific.add_options()("textcfg", po::value<std::string>(), "textual configuration in Trellis format to write");
+    specific.add_options()("textcfg", po::value<std::string>(), "textual configuration in Trellis format to write");
 
     specific.add_options()("lpf", po::value<std::vector<std::string>>(), "LPF pin constraint file(s)");
     specific.add_options()("lpf-allow-unconstrained", "don't require LPF file(s) to constrain all IO");
@@ -144,6 +145,13 @@ void MachXO2Impl::init_database(Arch *arch)
 void MachXO2Impl::init(Context *ctx)
 {
     HimbaechelAPI::init(ctx);
+}
+
+void MachXO2Impl::postRoute()
+{
+    /*const ArchArgs &args = ctx->args;
+    if (args.options.count("textcfg"))
+        write_bitstream(ctx, args.options.at("textcfg").as<std::string>());*/
 }
 
 struct MachXO2Arch : HimbaechelArch
