@@ -19,10 +19,14 @@
  */
 
 #include "log.h"
+#include "machxo2.h"
 #include "nextpnr.h"
 #include "util.h"
 
 #include <queue>
+
+#define HIMBAECHEL_CONSTIDS "uarch/machxo2/constids.inc"
+#include "himbaechel_constids.h"
 
 NEXTPNR_NAMESPACE_BEGIN
 
@@ -36,7 +40,7 @@ struct MachxoGlobalRouter
     bool global_pip_filter(PipId pip) const
     {
         WireId src = ctx->getPipSrcWire(pip);
-        const char *s = ctx->tile_info(src)->wire_data[src.index].name.get();
+        const char *s = IdString(chip_wire_info(ctx->chip_info, src).name).c_str(ctx);
         if ((s[0] == 'H' || s[0] == 'V') && s[1] == '0')
             return false;
         return true;
@@ -169,9 +173,9 @@ struct MachxoGlobalRouter
     }
 };
 
-void Arch::route_globals()
+void MachXO2Impl::route_globals()
 {
-    MachxoGlobalRouter glb_router(getCtx());
+    MachxoGlobalRouter glb_router(ctx);
     glb_router();
 }
 

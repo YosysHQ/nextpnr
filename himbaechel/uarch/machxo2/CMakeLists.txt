@@ -8,7 +8,7 @@ set(SOURCES
     config.h
     constids.inc
     extra_data.h
-    #globals.cc
+    globals.cc
     lpf.cc
     machxo2.cc
     machxo2.h
