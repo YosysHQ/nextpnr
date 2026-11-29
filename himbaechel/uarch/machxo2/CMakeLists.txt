@@ -1,7 +1,6 @@
 set(SOURCES
     baseconfigs.cc
-    #bitstream.cc
-    #bitstream.h
+    bitstream.cc
     cells.cc
     cells.h
     config.cc

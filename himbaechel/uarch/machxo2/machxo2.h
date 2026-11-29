@@ -129,6 +129,9 @@ struct MachXO2Impl : HimbaechelAPI
     // Global clock routing
     void route_globals();
 
+    // Bitstream
+    void write_bitstream(const std::string &text_config_file);
+
     std::string get_tile_by_type_loc(int row, int col, const std::string &type) const;
     std::string get_tile_by_type_loc(int row, int col, const std::set<std::string> &type) const;
     std::string get_tile_by_type(const std::string &type) const;

@@ -22,7 +22,6 @@
 #include <map>
 #include <sstream>
 
-//#include "bitstream.h"
 #include "command.h"
 #include "extra_data.h"
 #include "himbaechel_api.h"
@@ -194,9 +193,9 @@ void MachXO2Impl::preRoute()
 
 void MachXO2Impl::postRoute()
 {
-    /*const ArchArgs &args = ctx->args;
+    const ArchArgs &args = ctx->args;
     if (args.options.count("textcfg"))
-        write_bitstream(ctx, args.options.at("textcfg").as<std::string>());*/
+        write_bitstream(args.options.at("textcfg").as<std::string>());
 }
 
 const MachXO2TileExtraDataPOD *tile_extra_data(const ChipInfoPOD *chip, int tile)

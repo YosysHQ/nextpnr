@@ -18,8 +18,6 @@
  *
  */
 
-#include "bitstream.h"
-
 #include <boost/algorithm/string/predicate.hpp>
 #include <fstream>
 #include <iomanip>
@@ -28,8 +26,12 @@
 #include <streambuf>
 #include "config.h"
 #include "log.h"
+#include "machxo2.h"
 #include "pio.h"
 #include "util.h"
+
+#define HIMBAECHEL_CONSTIDS "uarch/machxo2/constids.inc"
+#include "himbaechel_constids.h"
 
 #define fmt_str(x) (static_cast<const std::ostringstream &>(std::ostringstream() << x).str())
 
@@ -53,13 +55,25 @@ void config_empty_lcmxo3_9400(ChipConfig &cc);
 namespace {
 struct MachXO2Bitgen
 {
-    explicit MachXO2Bitgen(Context *ctx) : ctx(ctx) {};
+    explicit MachXO2Bitgen(Context *ctx, MachXO2Impl *uarch) : ctx(ctx), uarch(uarch) {};
     Context *ctx;
+    MachXO2Impl *uarch;
     ChipConfig cc;
-    // Convert an absolute wire name to a relative Trellis one
-    std::string get_trellis_wirename(Location loc, WireId wire)
+
+    Loc tile_loc(int tile)
     {
-        std::string basename = ctx->tile_info(wire)->wire_data[wire.index].name.get();
+        Loc loc;
+        tile_xy(ctx->chip_info, tile, loc.x, loc.y);
+        return loc;
+    }
+
+    std::string bel_name(BelId bel) { return IdString(chip_bel_info(ctx->chip_info, bel).name).str(ctx); }
+
+    // Convert an absolute wire name to a relative Trellis one
+    std::string get_trellis_wirename(Loc loc, WireId wire)
+    {
+        std::string basename = IdString(chip_wire_info(ctx->chip_info, wire).name).str(ctx);
+        Loc wire_loc = tile_loc(wire.tile);
         std::string prefix2 = basename.substr(0, 2);
         std::string prefix7 = basename.substr(0, 7);
         int max_col = ctx->chip_info->width - 1;
@@ -101,22 +115,22 @@ struct MachXO2Bitgen
             // outside of the center row of tiles as far as the database is
             // concerned. So convert U_/D_ prefixes back to G_ if not in the
             // center row.
-            if (ctx->is_spine_row(loc.y))
+            if (uarch->is_spine_row(loc.y))
                 return basename;
             else
                 return "G_" + basename.substr(2);
         }
 
-        if (loc == wire.location) {
+        if (loc.x == wire_loc.x && loc.y == wire_loc.y) {
             // TODO: JINCK is not currently handled by this.
             if (is_pio_wire(basename)) {
-                if (wire.location.x == 0) {
+                if (wire_loc.x == 0) {
                     std::string pio_name = "W1_" + basename;
                     if (ctx->verbose)
                         log_info("PIO wire %s was adjusted by W1 to form Trellis name %s.\n", ctx->nameOfWire(wire),
                                  pio_name.c_str());
                     return pio_name;
-                } else if (wire.location.x == max_col) {
+                } else if (wire_loc.x == max_col) {
                     std::string pio_name = "E1_" + basename;
                     if (ctx->verbose)
                         log_info("PIO wire %s was adjusted by E1 to form Trellis name %s.\n", ctx->nameOfWire(wire),
@@ -128,14 +142,14 @@ struct MachXO2Bitgen
         }
 
         std::string rel_prefix;
-        if (wire.location.y < loc.y)
-            rel_prefix += "N" + std::to_string(loc.y - wire.location.y);
-        if (wire.location.y > loc.y)
-            rel_prefix += "S" + std::to_string(wire.location.y - loc.y);
-        if (wire.location.x > loc.x)
-            rel_prefix += "E" + std::to_string(wire.location.x - loc.x);
-        if (wire.location.x < loc.x)
-            rel_prefix += "W" + std::to_string(loc.x - wire.location.x);
+        if (wire_loc.y < loc.y)
+            rel_prefix += "N" + std::to_string(loc.y - wire_loc.y);
+        if (wire_loc.y > loc.y)
+            rel_prefix += "S" + std::to_string(wire_loc.y - loc.y);
+        if (wire_loc.x > loc.x)
+            rel_prefix += "E" + std::to_string(wire_loc.x - loc.x);
+        if (wire_loc.x < loc.x)
+            rel_prefix += "W" + std::to_string(loc.x - wire_loc.x);
         return rel_prefix + "_" + basename;
     }
     std::vector<bool> int_to_bitvector(int val, int size)
@@ -220,15 +234,15 @@ struct MachXO2Bitgen
         static const std::set<std::string> pio_r = {"PIC_R0",      "PIC_R1",   "PIC_RS0",  "PIC_R0_256", "PIC_R1_640",
                                                     "PIC_RS0_256", "LRC1PIC1", "LRC1PIC2", "URC1PIC"};
 
-        std::string pio_name = ctx->tile_info(bel)->bel_data[bel.index].name.get();
-        if (bel.location.y == 0) {
-            return ctx->get_tile_by_type_loc(0, bel.location.x, pio_t);
-        } else if (bel.location.y == ctx->chip_info->height - 1) {
-            return ctx->get_tile_by_type_loc(bel.location.y, bel.location.x, pio_b);
-        } else if (bel.location.x == 0) {
-            return ctx->get_tile_by_type_loc(bel.location.y, 0, pio_l);
-        } else if (bel.location.x == ctx->chip_info->width - 1) {
-            return ctx->get_tile_by_type_loc(bel.location.y, bel.location.x, pio_r);
+        Loc loc = ctx->getBelLocation(bel);
+        if (loc.y == 0) {
+            return uarch->get_tile_by_type_loc(0, loc.x, pio_t);
+        } else if (loc.y == ctx->chip_info->height - 1) {
+            return uarch->get_tile_by_type_loc(loc.y, loc.x, pio_b);
+        } else if (loc.x == 0) {
+            return uarch->get_tile_by_type_loc(loc.y, 0, pio_l);
+        } else if (loc.x == ctx->chip_info->width - 1) {
+            return uarch->get_tile_by_type_loc(loc.y, loc.x, pio_r);
         } else {
             NPNR_ASSERT_FALSE("bad PIO location");
         }
@@ -243,32 +257,32 @@ struct MachXO2Bitgen
         static const std::set<std::string> ebr0 = {"EBR0", "EBR0_END", "EBR0_10K", "EBR0_END_10K"};
         static const std::set<std::string> ebr1 = {"EBR1", "EBR1_10K"};
         static const std::set<std::string> ebr2 = {"EBR2", "EBR2_END", "EBR2_10K", "EBR2_END_10K"};
-        tiles.push_back(ctx->get_tile_by_type_loc(loc.y, loc.x, ebr0));
-        tiles.push_back(ctx->get_tile_by_type_loc(loc.y, loc.x + 1, ebr1));
-        tiles.push_back(ctx->get_tile_by_type_loc(loc.y, loc.x + 2, ebr2));
+        tiles.push_back(uarch->get_tile_by_type_loc(loc.y, loc.x, ebr0));
+        tiles.push_back(uarch->get_tile_by_type_loc(loc.y, loc.x + 1, ebr1));
+        tiles.push_back(uarch->get_tile_by_type_loc(loc.y, loc.x + 2, ebr2));
         static const std::set<std::string> cib_ebr0 = {
                 "CIB_EBR0",           "CIB_EBR0_10K",  "CIB_EBR0_END0",      "CIB_EBR0_END0_10K",  "CIB_EBR0_END0_DLL3",
                 "CIB_EBR0_END0_DLL5", "CIB_EBR0_END1", "CIB_EBR0_END2_DLL3", "CIB_EBR0_END2_DLL45"};
         static const std::set<std::string> cib_ebr1 = {"CIB_EBR1", "CIB_EBR1_10K"};
         static const std::set<std::string> cib_ebr2 = {"CIB_EBR2",      "CIB_EBR2_10K",      "CIB_EBR2_END0",
                                                        "CIB_EBR2_END1", "CIB_EBR2_END1_10K", "CIB_EBR2_END1_SP"};
-        tiles.push_back(ctx->get_tile_by_type_loc(loc.y, loc.x, cib_ebr0));
-        tiles.push_back(ctx->get_tile_by_type_loc(loc.y, loc.x + 1, cib_ebr1));
-        tiles.push_back(ctx->get_tile_by_type_loc(loc.y, loc.x + 2, cib_ebr2));
+        tiles.push_back(uarch->get_tile_by_type_loc(loc.y, loc.x, cib_ebr0));
+        tiles.push_back(uarch->get_tile_by_type_loc(loc.y, loc.x + 1, cib_ebr1));
+        tiles.push_back(uarch->get_tile_by_type_loc(loc.y, loc.x + 2, cib_ebr2));
         return tiles;
     }
 
     // Get the list of tiles corresponding to a PLL
     std::vector<std::string> get_pll_tiles(BelId bel)
     {
-        std::string name = ctx->tile_info(bel)->bel_data[bel.index].name.get();
+        std::string name = bel_name(bel);
         std::vector<std::string> tiles;
         Loc loc = ctx->getBelLocation(bel);
 
         if (name == "LPLL") {
-            tiles.push_back(ctx->get_tile_by_type_loc(loc.y - 1, loc.x - 1, "GPLL_L0"));
+            tiles.push_back(uarch->get_tile_by_type_loc(loc.y - 1, loc.x - 1, "GPLL_L0"));
         } else if (name == "RPLL") {
-            tiles.push_back(ctx->get_tile_by_type_loc(loc.y - 1, loc.x + 1, "GPLL_R0"));
+            tiles.push_back(uarch->get_tile_by_type_loc(loc.y - 1, loc.x + 1, "GPLL_R0"));
         } else {
             NPNR_ASSERT_FALSE_STR("bad PLL loc " + name);
         }
@@ -277,19 +291,19 @@ struct MachXO2Bitgen
 
     void set_pip(ChipConfig &cc, PipId pip)
     {
-        std::string tile = ctx->get_pip_tilename(pip);
-        std::string tile_type =
-                ctx->chip_info->tiletype_names[ctx->tile_info(pip)->pip_data[pip.index].tile_type].get();
-        std::string source = get_trellis_wirename(pip.location, ctx->getPipSrcWire(pip));
-        std::string sink = get_trellis_wirename(pip.location, ctx->getPipDstWire(pip));
+        std::string tile = uarch->get_pip_tilename(pip);
+        std::string tile_type = IdString(chip_pip_info(ctx->chip_info, pip).type).str(ctx);
+        Loc loc = tile_loc(pip.tile);
+        std::string source = get_trellis_wirename(loc, ctx->getPipSrcWire(pip));
+        std::string sink = get_trellis_wirename(loc, ctx->getPipDstWire(pip));
         cc.tiles[tile].add_arc(sink, source);
 
         // Special case pips whose config bits are spread across tiles.
         if (source == "G_PCLKCIBVIQT0" && sink == "G_VPRXCLKI0") {
             if (tile_type == "CENTER7") {
-                cc.tiles[ctx->get_tile_by_type("CENTER8")].add_arc(sink, source);
+                cc.tiles[uarch->get_tile_by_type("CENTER8")].add_arc(sink, source);
             } else if (tile_type == "CENTER8") {
-                cc.tiles[ctx->get_tile_by_type("CENTER7")].add_arc(sink, source);
+                cc.tiles[uarch->get_tile_by_type("CENTER7")].add_arc(sink, source);
             } else {
                 NPNR_ASSERT_FALSE("Tile does not contain special-cased pip");
             }
@@ -305,7 +319,7 @@ struct MachXO2Bitgen
             for (PipId pip : ctx->getPipsUphill(pin_wire)) {
                 if (!ctx->getBoundPipNet(pip))
                     continue;
-                unsigned lp = ctx->tile_info(pip)->pip_data[pip.index].lutperm_flags;
+                uint32_t lp = chip_pip_info(ctx->chip_info, pip).flags;
                 if (!is_lutperm_pip(lp)) { // non-permuting
                     phys_to_log[i].push_back(i);
                 } else { // permuting
@@ -319,7 +333,8 @@ struct MachXO2Bitgen
         for (unsigned i = 0; i < 4; i++)
             if (!phys_to_log.at(i).empty())
                 used_phys_pins.insert(ports.at(i));
-        if (cell->combInfo.flags & ArchCellInfo::COMB_CARRY) {
+        //if (cell->combInfo.flags & ArchCellInfo::COMB_CARRY) {
+        if (str_or_default(cell->params, id_MODE, "LOGIC") == "CCU2") {
             // Insert dummy entries to ensure we keep the split between the two halves of a CCU2
             for (unsigned i = 0; i < 4; i++) {
                 if (!phys_to_log.at(i).empty())
@@ -362,8 +377,9 @@ struct MachXO2Bitgen
     {
         pool<IdString> used_phys_pins;
         BelId bel = ci->bel;
-        std::string tname = ctx->get_tile_by_type_loc(bel.location.y, bel.location.x, "PLC");
-        int z = ctx->tile_info(bel)->bel_data[bel.index].z >> Arch::lc_idx_shift;
+        Loc loc = ctx->getBelLocation(bel);
+        std::string tname = uarch->get_tile_by_type_loc(loc.y, loc.x, "PLC");
+        int z = loc.z >> MachXO2Impl::lc_idx_shift;
         std::string slice = std::string("SLICE") + "ABCD"[z / 2];
         std::string lc = std::to_string(z % 2);
         std::string mode = str_or_default(ci->params, id_MODE, "LOGIC");
@@ -390,8 +406,9 @@ struct MachXO2Bitgen
     void write_ff(CellInfo *ci)
     {
         BelId bel = ci->bel;
-        std::string tname = ctx->get_tile_by_type_loc(bel.location.y, bel.location.x, "PLC");
-        int z = ctx->tile_info(bel)->bel_data[bel.index].z >> Arch::lc_idx_shift;
+        Loc loc = ctx->getBelLocation(bel);
+        std::string tname = uarch->get_tile_by_type_loc(loc.y, loc.x, "PLC");
+        int z = loc.z >> MachXO2Impl::lc_idx_shift;
         std::string slice = std::string("SLICE") + "ABCD"[z / 2];
         std::string lc = std::to_string(z % 2);
 
@@ -419,7 +436,7 @@ struct MachXO2Bitgen
     void write_io(CellInfo *ci)
     {
         BelId bel = ci->bel;
-        std::string pio = ctx->tile_info(bel)->bel_data[bel.index].name.get();
+        std::string pio = bel_name(bel);
         std::string iotype = str_or_default(ci->attrs, id_IO_TYPE, "LVCMOS33");
         IOType io_type = ioType_from_str(iotype);
         std::string dir = str_or_default(ci->params, id_DIR, "INPUT");
@@ -467,8 +484,9 @@ struct MachXO2Bitgen
         static const std::set<std::string> dcc = {"CENTERB", "CENTER4", "CENTER9"};
         const NetInfo *cen = ci->getPort(id_CE);
         if (cen != nullptr) {
-            std::string belname = ctx->tile_info(ci->bel)->bel_data[ci->bel.index].name.get();
-            std::string dcc_tile = ctx->get_tile_by_type_loc(ci->bel.location.y - 2, ci->bel.location.x, dcc);
+            std::string belname = bel_name(ci->bel);
+            Loc loc = ctx->getBelLocation(ci->bel);
+            std::string dcc_tile = uarch->get_tile_by_type_loc(loc.y - 2, loc.x, dcc);
             cc.tiles[dcc_tile].add_enum(belname + ".MODE", "DCCA");
         }
     }
@@ -478,8 +496,10 @@ struct MachXO2Bitgen
         TileGroup tg;
         tg.tiles = get_bram_tiles(ci->bel);
         std::string ebr = "EBR";
+        // FIXME: bool is_pdp = ci->ramInfo.is_pdp;
+        bool is_pdp = false;
 
-        if (ci->ramInfo.is_pdp) {
+        if (is_pdp) {
             tg.config.add_enum(ebr + ".MODE", "PDPW8KC");
             tg.config.add_enum(ebr + ".PDPW8KC.DATA_WIDTH_R", intstr_or_default(ci->params, id_DATA_WIDTH_B, "18"));
             tg.config.add_enum(ebr + ".FIFO8KB.DATA_WIDTH_W", "18"); // default for PDPW8KC
@@ -516,7 +536,7 @@ struct MachXO2Bitgen
 
         tg.config.add_enum(ebr + ".RSTAMUX", str_or_default(ci->params, id_RSTAMUX, "RSTA"));
         tg.config.add_enum(ebr + ".RSTBMUX", str_or_default(ci->params, id_RSTBMUX, "RSTB"));
-        if (!ci->ramInfo.is_pdp) {
+        if (!is_pdp) {
             tg.config.add_enum(ebr + ".WEAMUX", str_or_default(ci->params, id_WEAMUX, "WEA"));
             tg.config.add_enum(ebr + ".WEBMUX", str_or_default(ci->params, id_WEBMUX, "WEB"));
         }
@@ -655,7 +675,7 @@ struct MachXO2Bitgen
 
     void run()
     {
-        IdString base_id = ctx->id(ctx->chip_info->device_name.get());
+        IdString base_id = ctx->id(ctx->chip_info->name.get());
         if (base_id == ctx->id("LCMXO2-256"))
             BaseConfigs::config_empty_lcmxo2_256(cc);
         else if (base_id == ctx->id("LCMXO2-640"))
@@ -680,10 +700,10 @@ struct MachXO2Bitgen
             BaseConfigs::config_empty_lcmxo3_9400(cc);
         else
             NPNR_ASSERT_FALSE("Unsupported device type");
-        cc.chip_name = ctx->chip_info->device_name.get();
-        cc.chip_variant = ctx->device_name;
+        cc.chip_name = ctx->chip_info->name.get();
+        cc.chip_variant = uarch->device_name;
 
-        cc.metadata.push_back("Part: " + ctx->getChipName());
+        cc.metadata.push_back("Part: " + uarch->device);
 
         if (cc.chip_variant.find("LCMXO3L-") != std::string::npos) {
             // XO3L have this set but not XO3LF
@@ -697,7 +717,7 @@ struct MachXO2Bitgen
         // Add all set, configurable pips to the config
         for (auto pip : ctx->getPips()) {
             if (ctx->getBoundPipNet(pip) != nullptr) {
-                if (ctx->get_pip_class(pip) == 0) { // ignore fixed pips
+                if (!is_fixed_pip(chip_pip_info(ctx->chip_info, pip).flags)) { // ignore fixed pips
                     set_pip(cc, pip);
                 }
             }
@@ -714,13 +734,14 @@ struct MachXO2Bitgen
                 continue;
             }
             BelId bel = ci->bel;
+            Loc loc = ctx->getBelLocation(bel);
 
             if (ci->type == id_TRELLIS_COMB) {
                 write_comb(ci);
             } else if (ci->type == id_TRELLIS_FF) {
                 write_ff(ci);
             } else if (ci->type == id_TRELLIS_RAMW) {
-                std::string tname = ctx->get_tile_by_type_loc(bel.location.y, bel.location.x, "PLC");
+                std::string tname = uarch->get_tile_by_type_loc(loc.y, loc.x, "PLC");
                 cc.tiles[tname].add_enum("SLICEC.MODE", "RAMW");
                 cc.tiles[tname].add_word("SLICEC.K0.INIT", std::vector<bool>(16, false));
                 cc.tiles[tname].add_word("SLICEC.K1.INIT", std::vector<bool>(16, false));
@@ -728,12 +749,12 @@ struct MachXO2Bitgen
                 write_io(ci);
             } else if (ci->type == id_OSCH) {
                 std::string freq = str_or_default(ci->params, id_NOM_FREQ, "2.08");
-                cc.tiles[ctx->get_tile_by_type("CFG1")].add_enum("OSCH.MODE", "OSCH");
-                cc.tiles[ctx->get_tile_by_type("CFG1")].add_enum("OSCH.NOM_FREQ", freq);
+                cc.tiles[uarch->get_tile_by_type("CFG1")].add_enum("OSCH.MODE", "OSCH");
+                cc.tiles[uarch->get_tile_by_type("CFG1")].add_enum("OSCH.NOM_FREQ", freq);
             } else if (ci->type == id_OSCJ) {
                 std::string freq = str_or_default(ci->params, id_NOM_FREQ, "2.08");
-                cc.tiles[ctx->get_tile_by_type("CFG1")].add_enum("OSCJ.MODE", "OSCJ");
-                cc.tiles[ctx->get_tile_by_type("CFG1")].add_enum("OSCJ.NOM_FREQ", freq);
+                cc.tiles[uarch->get_tile_by_type("CFG1")].add_enum("OSCJ.MODE", "OSCJ");
+                cc.tiles[uarch->get_tile_by_type("CFG1")].add_enum("OSCJ.NOM_FREQ", freq);
             } else if (ci->type == id_DCCA) {
                 write_dcc(ci);
             } else if (ci->type == id_DP8KC) {
@@ -741,28 +762,27 @@ struct MachXO2Bitgen
             } else if (ci->type == id_EHXPLLJ) {
                 write_pll(ci);
             } else if (ci->type == id_GSR) {
-                cc.tiles[ctx->get_tile_by_type("CFG0")].add_enum("GSR.GSRMODE",
+                cc.tiles[uarch->get_tile_by_type("CFG0")].add_enum("GSR.GSRMODE",
                                                                  str_or_default(ci->params, id_MODE, "ACTIVE_LOW"));
-                cc.tiles[ctx->get_tile_by_type("CFG0")].add_enum("GSR.SYNCMODE",
+                cc.tiles[uarch->get_tile_by_type("CFG0")].add_enum("GSR.SYNCMODE",
                                                                  str_or_default(ci->params, id_SYNCMODE, "ASYNC"));
             } else if (ci->type == id_JTAGF) {
-                cc.tiles[ctx->get_tile_by_type("CFG0")].add_enum("JTAG.ER1",
+                cc.tiles[uarch->get_tile_by_type("CFG0")].add_enum("JTAG.ER1",
                                                                  str_or_default(ci->params, id_ER1, "ENABLED"));
-                cc.tiles[ctx->get_tile_by_type("CFG0")].add_enum("JTAG.ER2",
+                cc.tiles[uarch->get_tile_by_type("CFG0")].add_enum("JTAG.ER2",
                                                                  str_or_default(ci->params, id_ER2, "ENABLED"));
             } else if (ci->type == id_TSALL) {
-                cc.tiles[ctx->get_tile_by_type("CFG0")].add_enum("TSALL.MODE",
+                cc.tiles[uarch->get_tile_by_type("CFG0")].add_enum("TSALL.MODE",
                                                                  str_or_default(ci->params, id_MODE, "TSALL"));
-                cc.tiles[ctx->get_tile_by_type("CFG0")].add_enum("TSALL.TSALL",
+                cc.tiles[uarch->get_tile_by_type("CFG0")].add_enum("TSALL.TSALL",
                                                                  str_or_default(ci->params, id_TSALL, "TSALL"));
             } else if (ci->type == id_START) {
-                cc.tiles[ctx->get_tile_by_type("CIB_CFG0")].add_enum(
+                cc.tiles[uarch->get_tile_by_type("CIB_CFG0")].add_enum(
                         "START.STARTCLK", str_or_default(ci->params, id_STARTCLK, "STARTCLK"));
             } else if (ci->type == id_CLKDIVC) {
-                Loc loc = ctx->getBelLocation(ci->bel);
                 bool t = loc.y < 2;
                 std::string clkdiv = (t ? "T" : "B") + std::string("CLKDIV") + std::to_string(loc.z);
-                std::string tile = ctx->get_tile_by_type(t ? "PIC_T_DUMMY_VIQ" : "PIC_B_DUMMY_VIQ_VREF");
+                std::string tile = uarch->get_tile_by_type(t ? "PIC_T_DUMMY_VIQ" : "PIC_B_DUMMY_VIQ_VREF");
                 cc.tiles[tile].add_enum(clkdiv + ".DIV", str_or_default(ci->params, id_DIV, "2.0"));
                 cc.tiles[tile].add_enum(clkdiv + ".GSR", str_or_default(ci->params, id_GSR, "DISABLED"));
             } else {
@@ -779,9 +799,9 @@ struct MachXO2Bitgen
             key = key.substr(prefix.length());
             std::string value = setting.second.as_string();
             if (key == "BACKGROUND_RECONFIG" || key == "ENABLE_TRANSFR" || key == "SDM_PORT") {
-                cc.tiles[ctx->get_tile_by_type("CFG0")].add_enum("SYSCONFIG." + key, value);
+                cc.tiles[uarch->get_tile_by_type("CFG0")].add_enum("SYSCONFIG." + key, value);
             } else if (key == "I2C_PORT" || key == "MASTER_SPI_PORT" || key == "SLAVE_SPI_PORT") {
-                cc.tiles[ctx->get_tile_by_type("CFG1")].add_enum("SYSCONFIG." + key, value);
+                cc.tiles[uarch->get_tile_by_type("CFG1")].add_enum("SYSCONFIG." + key, value);
             } else {
                 cc.sysconfig[key] = value;
             }
@@ -790,9 +810,9 @@ struct MachXO2Bitgen
 };
 } // namespace
 
-void write_bitstream(Context *ctx, std::string text_config_file)
+void MachXO2Impl::write_bitstream(const std::string &text_config_file)
 {
-    MachXO2Bitgen bitgen(ctx);
+    MachXO2Bitgen bitgen(ctx, this);
     bitgen.run();
 
     // Configure chip
