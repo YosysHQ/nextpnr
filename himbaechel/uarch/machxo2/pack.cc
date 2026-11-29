@@ -53,6 +53,14 @@ private:
     void read_lpf();
     void flush_cells();
     void print_logic_usage();
+    void pack_luts();
+    int get_macro_cell_z(const CellInfo *ci);
+    std::pair<int, int> get_macro_cell_xy(const CellInfo *ci);
+    void rel_constr_cells(CellInfo *a, CellInfo *b, int dz);
+    bool can_add_flipflop_to_macro(CellInfo *comb, CellInfo *ff);
+    void pack_ffs();
+    void pack_lut5xs();
+
     bool is_top_port(PortRef &port);
     bool drives_top_port(NetInfo *net, PortRef &tp);
     void pack_io();
@@ -180,9 +188,8 @@ void MachXO2Packer::print_logic_usage()
     log_break();
 }
 
-/*
     // Pack LUTs
-    void pack_luts()
+    void MachXO2Packer::pack_luts()
     {
         log_info("Packing LUTs...\n");
         for (auto &cell : ctx->cells) {
@@ -193,7 +200,7 @@ void MachXO2Packer::print_logic_usage()
     }
 
     // Gets the z-position of a cell in a macro
-    int get_macro_cell_z(const CellInfo *ci)
+    int MachXO2Packer::get_macro_cell_z(const CellInfo *ci)
     {
         if (ci->constr_abs_z)
             return ci->constr_z;
@@ -204,7 +211,7 @@ void MachXO2Packer::print_logic_usage()
     }
 
     // Gets the relative xy-position of a cell in a macro
-    std::pair<int, int> get_macro_cell_xy(const CellInfo *ci)
+    std::pair<int, int> MachXO2Packer::get_macro_cell_xy(const CellInfo *ci)
     {
         if (ci->cluster != ClusterId())
             return {ci->constr_x, ci->constr_y};
@@ -213,7 +220,7 @@ void MachXO2Packer::print_logic_usage()
     }
 
     // Relatively constrain one cell to another
-    void rel_constr_cells(CellInfo *a, CellInfo *b, int dz)
+    void MachXO2Packer::rel_constr_cells(CellInfo *a, CellInfo *b, int dz)
     {
         if (a->cluster != ClusterId() && ctx->getClusterRootCell(a->cluster) != a) {
             NPNR_ASSERT(b->cluster == ClusterId());
@@ -256,8 +263,11 @@ void MachXO2Packer::print_logic_usage()
 
     // Check if it is legal to add a FF to a macro
     // This reuses the tile validity code
-    bool can_add_flipflop_to_macro(CellInfo *comb, CellInfo *ff)
+    bool MachXO2Packer::can_add_flipflop_to_macro(CellInfo *comb, CellInfo *ff)
     {
+        // TODO: tile validity checking
+        return false;
+/*
         Arch::LogicTileStatus lts;
         std::fill(lts.cells.begin(), lts.cells.end(), nullptr);
         lts.tile_dirty = true;
@@ -285,15 +295,16 @@ void MachXO2Packer::print_logic_usage()
             for (auto &ch : comb->constr_children)
                 process_cell(ch);
         }
-        int ff_z = get_macro_cell_z(comb) + (Arch::BEL_FF - Arch::BEL_COMB);
+        int ff_z = get_macro_cell_z(comb) + (MachXO2Impl::BEL_FF - MachXO2Impl::BEL_COMB);
         if (lts.cells.at(ff_z) != nullptr)
             return false;
         ctx->assign_arch_info_for_cell(ff);
         lts.cells.at(ff_z) = ff;
         return ctx->slices_compatible(&lts);
+*/
     }
 
-    void pack_ffs()
+    void MachXO2Packer::pack_ffs()
     {
         log_info("Packing FFs...\n");
         int pairs = 0;
@@ -309,7 +320,7 @@ void MachXO2Packer::print_logic_usage()
                         // the design will not be routeable
                         if (can_add_flipflop_to_macro(comb, ci)) {
                             ci->params[id_SD] = std::string("1");
-                            rel_constr_cells(comb, ci, (Arch::BEL_FF - Arch::BEL_COMB));
+                            rel_constr_cells(comb, ci, (MachXO2Impl::BEL_FF - MachXO2Impl::BEL_COMB));
                             // Packed successfully
                             ++pairs;
                             continue;
@@ -323,7 +334,7 @@ void MachXO2Packer::print_logic_usage()
                         comb->cluster = comb->name;
                         ci->constr_x = 0;
                         ci->constr_y = 0;
-                        ci->constr_z = (Arch::BEL_FF - Arch::BEL_COMB);
+                        ci->constr_z = (MachXO2Impl::BEL_FF - MachXO2Impl::BEL_COMB);
                         ci->constr_abs_z = false;
                         // Packed successfully
                         ++pairs;
@@ -340,7 +351,6 @@ void MachXO2Packer::print_logic_usage()
         }
         log_info("    %d FFs paired with LUTs.\n", pairs);
     }
-*/
 
 // Return true if an port is a top level port that provides its own IOBUF
 bool MachXO2Packer::is_top_port(PortRef &port) { return false; }
@@ -369,9 +379,8 @@ bool MachXO2Packer::drives_top_port(NetInfo *net, PortRef &tp)
     return false;
 }
 
-/*
     // Pass to pack LUT5s into a newly created slice
-    void pack_lut5xs()
+    void MachXO2Packer::pack_lut5xs()
     {
         log_info("Packing LUT5-7s...\n");
 
@@ -542,20 +551,19 @@ bool MachXO2Packer::drives_top_port(NetInfo *net, PortRef &tp)
             auto &cells = root.second;
             cells.second->cluster = cells.second->name;
             cells.second->constr_abs_z = true;
-            cells.second->constr_z = (1 << Arch::lc_idx_shift) | Arch::BEL_COMB;
-            rel_constr_cells(cells.second, cells.first, (4 << Arch::lc_idx_shift));
+            cells.second->constr_z = (1 << uarch->lc_idx_shift) | MachXO2Impl::BEL_COMB;
+            rel_constr_cells(cells.second, cells.first, (4 << uarch->lc_idx_shift));
         }
         for (auto &root : lut6_roots) {
             auto &cells = root.second;
-            rel_constr_cells(cells.second, cells.first, (2 << Arch::lc_idx_shift));
+            rel_constr_cells(cells.second, cells.first, (2 << uarch->lc_idx_shift));
         }
         for (auto &root : lut5_roots) {
             auto &cells = root.second;
-            rel_constr_cells(cells.first, cells.second, (1 << Arch::lc_idx_shift));
+            rel_constr_cells(cells.first, cells.second, (1 << uarch->lc_idx_shift));
         }
         flush_cells();
     }
-*/
 
 
 // Simple "packer" to remove nextpnr IOBUFs, this assumes IOBUFs are manually instantiated
@@ -1721,10 +1729,10 @@ void MachXO2Packer::pack()
     pack_constants();
     pack_dram();
     pack_carries();
+    pack_luts();
+    pack_lut5xs();
+    pack_ffs();
 /*
-        pack_luts();
-        pack_lut5xs();
-        pack_ffs();
         promote_globals();
         place_globals();
         generate_constraints();
