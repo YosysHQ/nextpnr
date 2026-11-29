@@ -18,6 +18,12 @@
  *
  */
 
+#include <algorithm>
+#include <boost/optional.hpp>
+#include <iterator>
+#include <queue>
+
+#include "chain_utils.h"
 #include "cells.h"
 #include "design_utils.h"
 #include "log.h"
@@ -54,6 +60,10 @@ private:
     void autocreate_empty_port(CellInfo *cell, IdString port);
     void pack_ebr();
     void pack_misc();
+    CellInfo *make_carry_feed_in(NetInfo *carry, PortRef chain_in);
+    CellInfo *make_carry_feed_out(NetInfo *carry, boost::optional<PortRef> chain_next = boost::optional<PortRef>());
+    std::vector<CellChain> split_carry_chain(CellChain &carryc);
+    void pack_carries();
     void pack_dram();
     int make_init_with_const_input(int init, int input, bool value);
     void set_lut_input_constant(CellInfo *cell, IdString input, bool value);
@@ -644,9 +654,9 @@ void MachXO2Packer::pack_io()
     flush_cells();
 }
 
-/*
+
     // Create a feed in to the carry chain
-    CellInfo *make_carry_feed_in(NetInfo *carry, PortRef chain_in)
+    CellInfo *MachXO2Packer::make_carry_feed_in(NetInfo *carry, PortRef chain_in)
     {
         std::unique_ptr<CellInfo> feedin = create_machxo2_cell(ctx, id_CCU2D);
 
@@ -672,7 +682,7 @@ void MachXO2Packer::pack_io()
     }
 
     // Create a feed out and loop through from the carry chain
-    CellInfo *make_carry_feed_out(NetInfo *carry, boost::optional<PortRef> chain_next = boost::optional<PortRef>())
+    CellInfo *MachXO2Packer::make_carry_feed_out(NetInfo *carry, boost::optional<PortRef> chain_next)
     {
         std::unique_ptr<CellInfo> feedout = create_machxo2_cell(ctx, id_CCU2D);
 
@@ -711,7 +721,7 @@ void MachXO2Packer::pack_io()
     }
 
     // Split a carry chain into multiple legal chains
-    std::vector<CellChain> split_carry_chain(CellChain &carryc)
+    std::vector<CellChain> MachXO2Packer::split_carry_chain(CellChain &carryc)
     {
         bool start_of_chain = true;
         std::vector<CellChain> chains;
@@ -759,7 +769,7 @@ void MachXO2Packer::pack_io()
     }
 
     // Pack carries and set up appropriate relative constraints
-    void pack_carries()
+    void MachXO2Packer::pack_carries()
     {
         log_info("Packing carries...\n");
         // Find all chains (including single carry cells)
@@ -822,7 +832,7 @@ void MachXO2Packer::pack_io()
             for (int i = 1; i < int(chain.size()); i++) {
                 chain.at(i)->constr_x = (i / 8);
                 chain.at(i)->constr_y = 0;
-                chain.at(i)->constr_z = (i % 8) << ctx->lc_idx_shift | Arch::BEL_COMB;
+                chain.at(i)->constr_z = (i % 8) << uarch->lc_idx_shift | MachXO2Impl::BEL_COMB;
                 chain.at(i)->constr_abs_z = true;
                 chain.at(i)->cluster = chain.at(0)->name;
                 chain.at(0)->constr_children.push_back(chain.at(i));
@@ -831,7 +841,7 @@ void MachXO2Packer::pack_io()
 
         flush_cells();
     }
-*/
+
     // Pack distributed RAM
     void MachXO2Packer::pack_dram()
     {
@@ -1710,8 +1720,8 @@ void MachXO2Packer::pack()
     pack_misc();
     pack_constants();
     pack_dram();
+    pack_carries();
 /*
-        pack_carries();
         pack_luts();
         pack_lut5xs();
         pack_ffs();
