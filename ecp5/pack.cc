@@ -3090,19 +3090,6 @@ class Ecp5Packer
 
     pool<IdString> packed_cells;
     std::vector<std::unique_ptr<CellInfo>> new_cells;
-
-    struct SliceUsage
-    {
-        bool lut0_used = false, lut1_used = false;
-        bool ccu2_used = false, dpram_used = false, ramw_used = false;
-        bool ff0_used = false, ff1_used = false;
-        bool mux5_used = false, muxx_used = false;
-    };
-
-    dict<IdString, SliceUsage> sliceUsage;
-    dict<IdString, IdString> lutffPairs;
-    dict<IdString, IdString> fflutPairs;
-    dict<IdString, IdString> lutPairs;
 };
 // Main pack function
 bool Arch::pack()
