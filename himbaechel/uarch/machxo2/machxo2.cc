@@ -145,6 +145,51 @@ void MachXO2Impl::init_database(Arch *arch)
 void MachXO2Impl::init(Context *ctx)
 {
     HimbaechelAPI::init(ctx);
+/*
+    tile_status.resize(chip_info->num_tiles);
+    for (int i = 0; i < chip_info->num_tiles; i++) {
+        auto &ts = tile_status.at(i);
+        auto &tile_data = chip_info->tile_info[i];
+        ts.boundcells.resize(chip_info->tiles[i].bel_data.size(), nullptr);
+        for (auto &name : tile_data.tile_names) {
+            if (strcmp(chip_info->tiletype_names[name.type_idx].get(), "PLC") == 0) {
+                // Is a logic tile
+                ts.lts = new LogicTileStatus();
+                break;
+            }
+        }
+    }
+
+    lutperm_allowed.resize(chip_info->width * chip_info->height * 4);
+*/
+}
+
+void MachXO2Impl::preRoute()
+{
+/*
+    std::string router = str_or_default(settings, id_router, defaultRouter);
+
+    disable_router_lutperm = getCtx()->setting<bool>("arch.disable_router_lutperm", false);
+
+    setup_wire_locations();
+
+    assignArchInfo();
+*/
+    route_globals();
+/*
+    bool result;
+    if (router == "router1") {
+        result = router1(getCtx(), Router1Cfg(getCtx()));
+    } else if (router == "router2") {
+        router2(getCtx(), Router2Cfg(getCtx()));
+        result = true;
+    } else {
+        log_error("MachXO2 architecture does not support router '%s'\n", router.c_str());
+    }
+    getCtx()->settings[id_route] = 1;
+    archInfoToAttributes();
+    return result;
+*/
 }
 
 void MachXO2Impl::postRoute()
@@ -556,6 +601,27 @@ TimingClockingInfo Arch::getPortClockingInfo(const CellInfo *cell, IdString port
 const std::string Arch::defaultPlacer = "heap";
 
 const std::vector<std::string> Arch::availablePlacers = {"sa", "heap"};
+*/
+
+/*
+std::vector<std::pair<std::string, std::string>> Arch::get_tiles_at_loc(int row, int col)
+{
+    std::vector<std::pair<std::string, std::string>> ret;
+    auto &tileloc = chip_info->tile_info[row * chip_info->width + col];
+    for (auto &tn : tileloc.tile_names) {
+        ret.push_back(std::make_pair(tn.name.get(), chip_info->tiletype_names[tn.type_idx].get()));
+    }
+    return ret;
+}
+
+bool Arch::is_spine_row(int row) const
+{
+    for (auto &spine : chip_info->spines) {
+        if (row == spine.row)
+            return true;
+    }
+    return false;
+}
 */
 
 /*

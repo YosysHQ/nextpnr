@@ -31,6 +31,70 @@
 NEXTPNR_NAMESPACE_BEGIN
 
 /*
+struct ArchCellInfo : BaseClusterInfo
+{
+    enum CombFlags : uint8_t
+    {
+        COMB_NONE = 0x00,
+        COMB_CARRY = 0x01,
+        COMB_LUTRAM = 0x02,
+        COMB_MUX5 = 0x04,
+        COMB_MUX6 = 0x08,
+        COMB_RAM_WCKINV = 0x10,
+        COMB_RAM_WREINV = 0x20,
+        COMB_RAMW_BLOCK = 0x40,
+    };
+
+    enum FFFlags : uint8_t
+    {
+        FF_NONE = 0x00,
+        FF_CLKINV = 0x01,
+        FF_CEINV = 0x02,
+        FF_CECONST = 0x04,
+        FF_LSRINV = 0x08,
+        FF_GSREN = 0x10,
+        FF_ASYNC = 0x20,
+        FF_M_USED = 0x40,
+    };
+
+    struct
+    {
+        uint8_t flags;
+        IdString ram_wck, ram_wre;
+        CellInfo *mux_fxad;
+    } combInfo;
+    struct
+    {
+        uint8_t flags;
+        IdString clk_sig, lsr_sig, ce_sig, di_sig;
+    } ffInfo;
+    struct
+    {
+        bool is_pdp;
+        // Are the outputs from a DP16KD registered (OUTREG)
+        // or non-registered (NOREG)
+        bool is_output_a_registered;
+        bool is_output_b_registered;
+        // Which timing information to use for a DP16KD. Depends on registering
+        // configuration.
+        IdString regmode_timing_id;
+    } ramInfo;
+    struct
+    {
+        bool is_clocked;
+        IdString timing_id;
+    } multInfo;
+};
+*/
+
+/*
+inline bool is_lutperm_pip(int16_t flags) { return flags & 0x4000; }
+inline uint8_t lutperm_lut(int16_t flags) { return (flags >> 4) & 0x7; }
+inline uint8_t lutperm_out(int16_t flags) { return (flags >> 2) & 0x3; }
+inline uint8_t lutperm_in(int16_t flags) { return flags & 0x3; }
+*/
+
+/*
 struct DelayKey
 {
     IdString celltype, from, to;
@@ -56,11 +120,14 @@ struct MachXO2Impl : HimbaechelAPI
 
     //void prePlace() override;
     //void postPlace() override;
-    //void preRoute() override;
+    void preRoute() override;
     void postRoute() override;
 
     // LPF constraints
     bool apply_lpf(const std::string &filename, std::istream &in);
+
+    // Global clock routing
+    void route_globals();
 
     std::string device;
     const char *device_name = nullptr;
@@ -162,6 +229,33 @@ struct MachXO2Impl : HimbaechelAPI
         slot->belStrength = STRENGTH_NONE;
         slot = nullptr;
         refreshUiBel(bel);
+    }
+
+    bool is_pip_blocked(PipId pip) const
+    {
+        auto &pip_data = tile_info(pip)->pip_data[pip.index];
+        int lp = pip_data.lutperm_flags;
+        if (is_lutperm_pip(lp)) {
+            if (disable_router_lutperm)
+                return true;
+            auto rule = lutperm_allowed.at(get_slice_index(pip.location.x, pip.location.y, lutperm_lut(lp) / 2));
+            if (rule == LutPermRule::NONE) {
+                // Permutation not allowed
+                return true;
+            } else if (rule == LutPermRule::CARRY) {
+                // Can swap A/B and C/D only
+                int i = lutperm_out(lp), j = lutperm_in(lp);
+                if ((i / 2) != (j / 2))
+                    return true;
+            }
+        }
+        return false;
+    }
+    bool checkPipAvail(PipId pip) const override { return (getBoundPipNet(pip) == nullptr) && !is_pip_blocked(pip); }
+    bool checkPipAvailForNet(PipId pip, const NetInfo *net) const override
+    {
+        NetInfo *bound_net = getBoundPipNet(pip);
+        return (bound_net == nullptr || bound_net == net) && !is_pip_blocked(pip);
     }
 
     // -------------------------------------------------
