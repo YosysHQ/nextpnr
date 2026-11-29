@@ -54,6 +54,12 @@ private:
     void autocreate_empty_port(CellInfo *cell, IdString port);
     void pack_ebr();
     void pack_misc();
+    int make_init_with_const_input(int init, int input, bool value);
+    void set_lut_input_constant(CellInfo *cell, IdString input, bool value);
+    void set_ccu2d_input_constant(CellInfo *cell, IdString input, bool value);
+    bool is_ccu2d_port_zero(CellInfo *cell, IdString input);
+    void set_net_constant(const Context *ctx, NetInfo *orig, NetInfo *constnet, bool constval);
+    void pack_constants();
 
     Context *ctx;
     MachXO2Impl *uarch;
@@ -898,8 +904,8 @@ void MachXO2Packer::pack_io()
         }
         flush_cells();
     }
-
-    int make_init_with_const_input(int init, int input, bool value)
+*/
+    int MachXO2Packer::make_init_with_const_input(int init, int input, bool value)
     {
         int new_init = 0;
         for (int i = 0; i < 16; i++) {
@@ -915,7 +921,7 @@ void MachXO2Packer::pack_io()
         return new_init;
     }
 
-    void set_lut_input_constant(CellInfo *cell, IdString input, bool value)
+    void MachXO2Packer::set_lut_input_constant(CellInfo *cell, IdString input, bool value)
     {
         int index = std::string("ABCD").find(input.str(ctx));
         int init = int_or_default(cell->params, id_INIT);
@@ -924,7 +930,7 @@ void MachXO2Packer::pack_io()
         cell->ports.at(input).net = nullptr;
     }
 
-    void set_ccu2d_input_constant(CellInfo *cell, IdString input, bool value)
+    void MachXO2Packer::set_ccu2d_input_constant(CellInfo *cell, IdString input, bool value)
     {
         std::string input_str = input.str(ctx);
         int lut = std::stoi(input_str.substr(1));
@@ -935,7 +941,7 @@ void MachXO2Packer::pack_io()
         cell->ports.at(input).net = nullptr;
     }
 
-    bool is_ccu2d_port_zero(CellInfo *cell, IdString input)
+    bool MachXO2Packer::is_ccu2d_port_zero(CellInfo *cell, IdString input)
     {
         if (!cell->ports.count(input))
             return true; // disconnected port is low
@@ -947,7 +953,7 @@ void MachXO2Packer::pack_io()
     }
 
     // Merge a net into a constant net
-    void set_net_constant(const Context *ctx, NetInfo *orig, NetInfo *constnet, bool constval)
+    void MachXO2Packer::set_net_constant(const Context *ctx, NetInfo *orig, NetInfo *constnet, bool constval)
     {
         orig->driver.cell = nullptr;
         for (auto user : orig->users) {
@@ -1003,7 +1009,7 @@ void MachXO2Packer::pack_io()
     }
 
     // Pack constants (simple implementation)
-    void pack_constants()
+    void MachXO2Packer::pack_constants()
     {
         log_info("Packing constants..\n");
 
@@ -1064,7 +1070,7 @@ void MachXO2Packer::pack_io()
             ctx->nets.erase(dn);
         }
     }
-*/
+
 
     void MachXO2Packer::autocreate_empty_port(CellInfo *cell, IdString port)
     {
@@ -1701,8 +1707,8 @@ void MachXO2Packer::pack()
     pack_io();
     pack_ebr();
     pack_misc();
+    pack_constants();
 /*
-        pack_constants();
         pack_dram();
         pack_carries();
         pack_luts();
