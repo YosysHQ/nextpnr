@@ -94,6 +94,22 @@ private:
     void promote_globals();
     void place_globals();
 
+    // Constraints
+    //bool equal_constant(NetInfo *a, NetInfo *b);
+    //struct EdgeClockInfo
+    //{
+    //    CellInfo *buffer = nullptr;
+    //    NetInfo *unbuf = nullptr;
+    //    NetInfo *buf = nullptr;
+    //};
+
+    //std::map<std::pair<int, int>, EdgeClockInfo> eclks;
+    //std::map<NetInfo *, int> bridge_side_hint;
+
+    //void tie_zero(CellInfo *ci, IdString port);
+
+    void generate_constraints();
+
 
     Context *ctx;
     MachXO2Impl *uarch;
@@ -1236,9 +1252,9 @@ void MachXO2Packer::pack_io()
             }
         }
     }
-/*
+
     // Check if two nets have identical constant drivers
-    bool equal_constant(NetInfo *a, NetInfo *b)
+/*    bool MachXO2Packer::equal_constant(NetInfo *a, NetInfo *b)
     {
         if (a == nullptr && b == nullptr)
             return true;
@@ -1251,17 +1267,7 @@ void MachXO2Packer::pack_io()
         return a->driver.cell->type == b->driver.cell->type;
     }
 
-    struct EdgeClockInfo
-    {
-        CellInfo *buffer = nullptr;
-        NetInfo *unbuf = nullptr;
-        NetInfo *buf = nullptr;
-    };
-
-    std::map<std::pair<int, int>, EdgeClockInfo> eclks;
-    std::map<NetInfo *, int> bridge_side_hint;
-
-    void tie_zero(CellInfo *ci, IdString port)
+    void MachXO2Packer::tie_zero(CellInfo *ci, IdString port)
     {
 
         if (!ci->ports.count(port)) {
@@ -1277,8 +1283,8 @@ void MachXO2Packer::pack_io()
         ci->connectPort(port, zero_net);
         new_cells.push_back(std::move(zero_cell));
     }
-
-    void generate_constraints()
+*/
+    void MachXO2Packer::generate_constraints()
     {
         log_info("Generating derived timing constraints...\n");
         auto MHz = [&](delay_t a) { return 1000.0 / ctx->getDelayNS(a); };
@@ -1396,9 +1402,7 @@ void MachXO2Packer::pack_io()
                     else
                         log_error("Unsupported divider ratio '%s' on CLKDIVC '%s'\n", div.c_str(), ci->name.c_str(ctx));
                     copy_constraint(ci, id_CLKI, id_CDIVX, ratio);
-*/
 //                 } else if (ci->type.in(id_ECLKSYNCA /*, id_TRELLIS_ECLKBUF*/)) {
-/*
                     copy_constraint(ci, id_ECLKI, id_ECLKO, 1);
                 } else if (ci->type == id_ECLKBRIDGECS) {
                     copy_constraint(ci, id_CLK0, id_ECSOUT, 1);
@@ -1467,7 +1471,7 @@ void MachXO2Packer::pack_io()
             }
         }
     }
-*/
+
 
 void MachXO2Packer::prepack_checks()
 {
@@ -1746,11 +1750,9 @@ void MachXO2Packer::pack()
     pack_ffs();
     promote_globals();
     place_globals();
-/*
-        generate_constraints();
-        ctx->fixupHierarchy();
-        ctx->check();
-*/
+    generate_constraints();
+    ctx->fixupHierarchy();
+    ctx->check();
 }
 
 };
