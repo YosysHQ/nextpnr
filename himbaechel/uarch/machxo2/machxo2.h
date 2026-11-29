@@ -264,10 +264,11 @@ struct MachXO2Impl : HimbaechelAPI
 
     // Helper function for above
     bool slices_compatible(LogicTileStatus *lts) const;
-
+*/
     // Special case for delay estimates due to its physical location
     // being far from the logical location of its primitive
     WireId gsrclk_wire;
+/*    
     // Improves directivity of routing to DSP inputs, avoids issues
     // with different routes to the same physical reset wire causing
     // conflicts and slow routing

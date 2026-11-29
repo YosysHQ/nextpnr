@@ -51,6 +51,9 @@ private:
     bool drives_top_port(NetInfo *net, PortRef &tp);
     void pack_io();
     void prepack_checks();
+    void autocreate_empty_port(CellInfo *cell, IdString port);
+    void pack_ebr();
+    void pack_misc();
 
     Context *ctx;
     MachXO2Impl *uarch;
@@ -1061,8 +1064,9 @@ void MachXO2Packer::pack_io()
             ctx->nets.erase(dn);
         }
     }
+*/
 
-    void autocreate_empty_port(CellInfo *cell, IdString port)
+    void MachXO2Packer::autocreate_empty_port(CellInfo *cell, IdString port)
     {
         if (!cell->ports.count(port)) {
             cell->ports[port].name = port;
@@ -1072,7 +1076,7 @@ void MachXO2Packer::pack_io()
     }
 
     // Pack EBR
-    void pack_ebr()
+    void MachXO2Packer::pack_ebr()
     {
         // Autoincrement WID (starting from 3 seems to match vendor behaviour?)
         int wid = 3;
@@ -1173,7 +1177,7 @@ void MachXO2Packer::pack_io()
     }
 
     // Miscellaneous packer tasks
-    void pack_misc()
+    void MachXO2Packer::pack_misc()
     {
         for (auto &cell : ctx->cells) {
             CellInfo *ci = cell.second.get();
@@ -1185,14 +1189,14 @@ void MachXO2Packer::pack_io()
                     if (ctx->getBelType(bel) != id_GSR)
                         continue;
                     ci->attrs[id_BEL] = ctx->getBelName(bel).str(ctx);
-                    ctx->gsrclk_wire = ctx->getBelPinWire(bel, id_CLK);
+                    uarch->gsrclk_wire = ctx->getBelPinWire(bel, id_CLK);
                 }
             } else if (ci->type.in(id_TSALL)) {
                 ci->renamePort(id_TSALL, id_TSALLI);
             }
         }
     }
-
+/*
     // Check if two nets have identical constant drivers
     bool equal_constant(NetInfo *a, NetInfo *b)
     {
@@ -1695,9 +1699,9 @@ void MachXO2Packer::pack()
     prepack_checks();
     print_logic_usage();
     pack_io();
+    pack_ebr();
+    pack_misc();
 /*
-        pack_ebr();
-        pack_misc();
         pack_constants();
         pack_dram();
         pack_carries();
