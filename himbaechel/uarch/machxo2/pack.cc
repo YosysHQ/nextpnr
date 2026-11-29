@@ -80,6 +80,21 @@ private:
     void set_net_constant(const Context *ctx, NetInfo *orig, NetInfo *constnet, bool constval);
     void pack_constants();
 
+    //Globals
+    BelId get_bel_attr(const CellInfo *ci);
+    void find_connected_bels(const CellInfo *cell, IdString port, IdString dest_type, IdString dest_pin, int iter_limit,
+                             std::vector<BelId> &candidates);
+    template <typename Tpred> BelId find_nearest_bel(const CellInfo *cell, IdString dest_type, Tpred predicate);
+    pool<BelId> used_bels;
+    bool preplace_prim(CellInfo *cell, IdString pin, bool strict_routing);
+    bool preplace_singleton(CellInfo *cell);
+    template <typename Tpred>
+    CellInfo *insert_buffer(NetInfo *net, IdString buffer_type, std::string name_postfix, IdString i, IdString o,
+                            Tpred pred);
+    void promote_globals();
+    void place_globals();
+
+
     Context *ctx;
     MachXO2Impl *uarch;
 
@@ -1465,8 +1480,7 @@ void MachXO2Packer::prepack_checks()
     }
 }
 
-/*
-    BelId get_bel_attr(const CellInfo *ci)
+    BelId MachXO2Packer::get_bel_attr(const CellInfo *ci)
     {
         if (!ci->attrs.count(id_BEL))
             return BelId();
@@ -1474,7 +1488,7 @@ void MachXO2Packer::prepack_checks()
     }
 
     // Using a BFS, search for bels of a given type either upstream or downstream of another cell
-    void find_connected_bels(const CellInfo *cell, IdString port, IdString dest_type, IdString dest_pin, int iter_limit,
+    void MachXO2Packer::find_connected_bels(const CellInfo *cell, IdString port, IdString dest_type, IdString dest_pin, int iter_limit,
                              std::vector<BelId> &candidates)
     {
         int iter = 0;
@@ -1529,7 +1543,7 @@ void MachXO2Packer::prepack_checks()
     }
 
     // Find the nearest bel of a given type; matching a closure predicate
-    template <typename Tpred> BelId find_nearest_bel(const CellInfo *cell, IdString dest_type, Tpred predicate)
+    template <typename Tpred> BelId MachXO2Packer::find_nearest_bel(const CellInfo *cell, IdString dest_type, Tpred predicate)
     {
         BelId origin = get_bel_attr(cell);
         if (origin == BelId())
@@ -1553,9 +1567,8 @@ void MachXO2Packer::prepack_checks()
         return best_bel;
     }
 
-    pool<BelId> used_bels;
     // Pre-place a primitive based on routeability first and distance second
-    bool preplace_prim(CellInfo *cell, IdString pin, bool strict_routing)
+    bool MachXO2Packer::preplace_prim(CellInfo *cell, IdString pin, bool strict_routing)
     {
         std::vector<BelId> routeability_candidates;
 
@@ -1598,7 +1611,7 @@ void MachXO2Packer::prepack_checks()
     }
 
     // Pre-place a singleton primitive; so decisions can be made on routeability downstream of it
-    bool preplace_singleton(CellInfo *cell)
+    bool MachXO2Packer::preplace_singleton(CellInfo *cell)
     {
         if (cell->attrs.count(id_BEL))
             return false;
@@ -1618,7 +1631,7 @@ void MachXO2Packer::prepack_checks()
 
     // Insert a buffer primitive in a signal; moving all users that match a predicate behind it
     template <typename Tpred>
-    CellInfo *insert_buffer(NetInfo *net, IdString buffer_type, std::string name_postfix, IdString i, IdString o,
+    CellInfo *MachXO2Packer::insert_buffer(NetInfo *net, IdString buffer_type, std::string name_postfix, IdString i, IdString o,
                             Tpred pred)
     {
         // Create the buffered net
@@ -1653,7 +1666,7 @@ void MachXO2Packer::prepack_checks()
     }
 
     // Insert global buffers
-    void promote_globals()
+    void MachXO2Packer::promote_globals()
     {
         std::vector<std::pair<int, IdString>> clk_fanout;
         int available_globals = 8;
@@ -1697,7 +1710,7 @@ void MachXO2Packer::prepack_checks()
     }
 
     // Place certain global cells
-    void place_globals()
+    void MachXO2Packer::place_globals()
     {
         // Keep running until we reach a fixed point
         log_info("Placing globals...\n");
@@ -1715,7 +1728,6 @@ void MachXO2Packer::prepack_checks()
             }
         }
     }
-*/
 
 
 void MachXO2Packer::pack()
@@ -1732,9 +1744,9 @@ void MachXO2Packer::pack()
     pack_luts();
     pack_lut5xs();
     pack_ffs();
+    promote_globals();
+    place_globals();
 /*
-        promote_globals();
-        place_globals();
         generate_constraints();
         ctx->fixupHierarchy();
         ctx->check();
