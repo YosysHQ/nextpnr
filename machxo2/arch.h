@@ -919,11 +919,6 @@ struct Arch : BaseArch<ArchRanges>
         NPNR_ASSERT_FALSE("failed to find Pip tile");
     }
 
-    std::string get_pip_tiletype(PipId pip) const
-    {
-        return chip_info->tiletype_names[tile_info(pip)->pip_data[pip.index].tile_type].get();
-    }
-
     Loc getPipLocation(PipId pip) const override
     {
         Loc loc;
