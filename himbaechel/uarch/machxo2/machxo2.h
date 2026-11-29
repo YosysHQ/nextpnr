@@ -145,6 +145,7 @@ struct MachXO2Impl : HimbaechelAPI
     bool disable_router_lutperm = false;
 
     // For fast, incremental validity checking of split SLICE
+*/
 
     // BEL z-position lookup, x-ored with (index in tile) << 2
     enum LogicBELType
@@ -154,7 +155,7 @@ struct MachXO2Impl : HimbaechelAPI
         BEL_RAMW = 2
     };
     static const int lc_idx_shift = 2;
-
+/*
     struct LogicTileStatus
     {
         // Per-SLICE valid and dirty bits

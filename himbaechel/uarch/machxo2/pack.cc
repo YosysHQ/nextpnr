@@ -54,6 +54,7 @@ private:
     void autocreate_empty_port(CellInfo *cell, IdString port);
     void pack_ebr();
     void pack_misc();
+    void pack_dram();
     int make_init_with_const_input(int init, int input, bool value);
     void set_lut_input_constant(CellInfo *cell, IdString input, bool value);
     void set_ccu2d_input_constant(CellInfo *cell, IdString input, bool value);
@@ -830,9 +831,9 @@ void MachXO2Packer::pack_io()
 
         flush_cells();
     }
-
+*/
     // Pack distributed RAM
-    void pack_dram()
+    void MachXO2Packer::pack_dram()
     {
         for (auto &cell : ctx->cells) {
             CellInfo *ci = cell.second.get();
@@ -868,14 +869,14 @@ void MachXO2Packer::pack_io()
                 // Setup placement constraints
                 // Use the 0th bit as an anchor
                 ram_comb[0]->constr_abs_z = true;
-                ram_comb[0]->constr_z = Arch::BEL_COMB;
+                ram_comb[0]->constr_z = MachXO2Impl::BEL_COMB;
                 ram_comb[0]->cluster = ram_comb[0]->name;
                 for (int i = 1; i < 4; i++) {
                     ram_comb[i]->cluster = ram_comb[0]->name;
                     ram_comb[i]->constr_abs_z = true;
                     ram_comb[i]->constr_x = 0;
                     ram_comb[i]->constr_y = 0;
-                    ram_comb[i]->constr_z = (i << ctx->lc_idx_shift) | Arch::BEL_COMB;
+                    ram_comb[i]->constr_z = (i << uarch->lc_idx_shift) | MachXO2Impl::BEL_COMB;
                     ram_comb[0]->constr_children.push_back(ram_comb[i].get());
                 }
                 for (int i = 0; i < 2; i++) {
@@ -883,7 +884,7 @@ void MachXO2Packer::pack_io()
                     ramw_block[i]->constr_abs_z = true;
                     ramw_block[i]->constr_x = 0;
                     ramw_block[i]->constr_y = 0;
-                    ramw_block[i]->constr_z = ((i + 4) << ctx->lc_idx_shift) | Arch::BEL_COMB;
+                    ramw_block[i]->constr_z = ((i + 4) << uarch->lc_idx_shift) | MachXO2Impl::BEL_COMB;
                     ram_comb[0]->constr_children.push_back(ramw_block[i].get());
                 }
 
@@ -891,7 +892,7 @@ void MachXO2Packer::pack_io()
                 ramw_slice->constr_abs_z = true;
                 ramw_slice->constr_x = 0;
                 ramw_slice->constr_y = 0;
-                ramw_slice->constr_z = (4 << ctx->lc_idx_shift) | Arch::BEL_RAMW;
+                ramw_slice->constr_z = (4 << uarch->lc_idx_shift) | MachXO2Impl::BEL_RAMW;
                 ram_comb[0]->constr_children.push_back(ramw_slice.get());
 
                 for (int i = 0; i < 4; i++)
@@ -904,7 +905,7 @@ void MachXO2Packer::pack_io()
         }
         flush_cells();
     }
-*/
+
     int MachXO2Packer::make_init_with_const_input(int init, int input, bool value)
     {
         int new_init = 0;
@@ -1708,8 +1709,8 @@ void MachXO2Packer::pack()
     pack_ebr();
     pack_misc();
     pack_constants();
+    pack_dram();
 /*
-        pack_dram();
         pack_carries();
         pack_luts();
         pack_lut5xs();
