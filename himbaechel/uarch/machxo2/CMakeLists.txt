@@ -1,12 +1,19 @@
 set(SOURCES
+    baseconfigs.cc
+    bitstream.cc
+    bitstream.h
     cells.cc
     cells.h
+    config.cc
+    config.h
     constids.inc
     extra_data.h
     lpf.cc
     machxo2.cc
     machxo2.h
     pack.cc
+    pio.cc
+    pio.h
 )
 
 add_nextpnr_himbaechel_microarchitecture(${uarch}
