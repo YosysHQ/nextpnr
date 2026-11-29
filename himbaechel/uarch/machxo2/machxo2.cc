@@ -26,6 +26,7 @@
 #include "extra_data.h"
 #include "himbaechel_api.h"
 #include "log.h"
+#include "machxo2.h"
 #include "machxo2_available.h"
 #include "nextpnr.h"
 
@@ -108,47 +109,42 @@ static void list_devices()
     }
 }
 
-struct MachXO2Impl : HimbaechelAPI
+} // namespace
+
+po::options_description MachXO2Impl::getUArchOptions()
 {
-    MachXO2Impl(const std::string &device) : device(device) {}
-    ~MachXO2Impl() {};
+    po::options_description specific("MachXO2 specific options");
+    specific.add_options()("list-devices", "list all supported device names");
+    //specific.add_options()("textcfg", po::value<std::string>(), "textual configuration in Trellis format to write");
 
-    po::options_description getUArchOptions() override
-    {
-        po::options_description specific("MachXO2 specific options");
-        specific.add_options()("list-devices", "list all supported device names");
-        //specific.add_options()("textcfg", po::value<std::string>(), "textual configuration in Trellis format to write");
+    specific.add_options()("lpf", po::value<std::vector<std::string>>(), "LPF pin constraint file(s)");
+    specific.add_options()("lpf-allow-unconstrained", "don't require LPF file(s) to constrain all IO");
 
-        //specific.add_options()("lpf", po::value<std::vector<std::string>>(), "LPF pin constraint file(s)");
-        //specific.add_options()("lpf-allow-unconstrained", "don't require LPF file(s) to constrain all IO");
+    //specific.add_options()("disable-router-lutperm", "don't allow the router to permute LUT inputs");
 
-        //specific.add_options()("disable-router-lutperm", "don't allow the router to permute LUT inputs");
+    return specific;
+}
 
-        return specific;
+void MachXO2Impl::init_database(Arch *arch)
+{
+    init_uarch_constids(arch);
+    if (arch->args.options.count("list-devices")) {
+        list_devices();
+        exit(0);
     }
+    std::string chipdb;
+    get_chip_info(device, &chipdb, &device_name, &package_name, &device_speed);
+    if (chipdb.empty())
+        log_error("Unsupported MachXO2/XO3 device.\n");
+    arch->load_chipdb(chipdb);
+    arch->set_speed_grade(std::to_string(device_speed));
+    arch->set_package(package_name);
+}
 
-    void init_database(Arch *arch) override
-    {
-        init_uarch_constids(arch);
-        if (arch->args.options.count("list-devices")) {
-            list_devices();
-            exit(0);
-        }
-        std::string chipdb;
-        get_chip_info(device, &chipdb, &device_name, &package_name, &device_speed);
-        if (chipdb.empty())
-            log_error("Unsupported MachXO2/XO3 device.\n");
-        arch->load_chipdb(chipdb);
-        arch->set_speed_grade(std::to_string(device_speed));
-        arch->set_package(package_name);
-    }
-
-  private:
-    std::string device;
-    const char *device_name = nullptr;
-    const char *package_name = nullptr;
-    int device_speed = 0;
-};
+void MachXO2Impl::init(Context *ctx)
+{
+    HimbaechelAPI::init(ctx);
+}
 
 struct MachXO2Arch : HimbaechelArch
 {
@@ -162,7 +158,5 @@ struct MachXO2Arch : HimbaechelArch
         return std::make_unique<MachXO2Impl>(device);
     }
 } machXO2Arch;
-
-} // namespace
 
 NEXTPNR_NAMESPACE_END

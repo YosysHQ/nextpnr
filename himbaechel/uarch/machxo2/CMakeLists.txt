@@ -1,7 +1,10 @@
 set(SOURCES
     constids.inc
     extra_data.h
+    lpf.cc
     machxo2.cc
+    machxo2.h
+    pack.cc
 )
 
 add_nextpnr_himbaechel_microarchitecture(${uarch}
