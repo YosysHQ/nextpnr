@@ -1,4 +1,6 @@
 set(SOURCES
+    cells.cc
+    cells.h
     constids.inc
     extra_data.h
     lpf.cc
