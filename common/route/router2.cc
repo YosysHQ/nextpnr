@@ -1812,7 +1812,7 @@ struct Router2
                 }
             }
             int tmgfail = 0;
-            float tns = 0.f;
+            float tns = 0.f, wns = 0.f;
             if (timing_driven)
                 tmg.run(false);
             is_tmg_ripup_iter = false;
@@ -1824,6 +1824,7 @@ struct Router2
                         if (slack < 2 * ctx->getDelayEpsilon()) {
                             failed_nets.insert(i);
                             tns += std::min(ctx->getDelayNS(slack), 0.f);
+                            wns = std::min(wns, ctx->getDelayNS(slack));
                             ++tmgfail;
                         }
                     }
@@ -1846,7 +1847,7 @@ struct Router2
                          overused_wires, total_wire_overuse, resource_str.c_str(),
                          (overused_wires > 0 || tmgfail > 0) ? "NA" : std::to_string(arch_fail).c_str());
             if (is_tmg_ripup_iter)
-                log_info("        timing-driven ripup ripped up %d arcs, TNS=%.02fns\n", tmgfail, tns);
+                log_info("        timing-driven ripup ripped up %d arcs, TNS=%.02fns, WNS=%.02fns\n", tmgfail, tns, wns);
             ++iter;
             if (is_tmg_ripup_iter)
                 curr_cong_weight = cfg.init_curr_cong_weight;
