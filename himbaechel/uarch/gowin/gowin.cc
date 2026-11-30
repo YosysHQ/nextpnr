@@ -1426,8 +1426,10 @@ bool GowinImpl::slice_valid(int x, int y, int z) const
         const NetInfo *src;
         // check implcit LUT(ALU) -> FF connection
         NPNR_ASSERT(!ramw); // XXX shouldn't happen for now
-        if (lut || alu) {
-            if (lut && lut->type != id_BLOCKER_LUT) {
+        // (a blocker LUT without its ALU: the placer is moving an ALU chain, nothing to check yet)
+        const bool real_lut = lut && lut->type != id_BLOCKER_LUT;
+        if (real_lut || alu) {
+            if (real_lut) {
                 src = fast_cell_info.at(lut->flat_index).lut_f;
             } else {
                 src = fast_cell_info.at(alu->flat_index).alu_sum;
