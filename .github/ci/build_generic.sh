@@ -8,7 +8,7 @@ function build_nextpnr {
     mkdir build
     pushd build
     cmake .. -DARCH=generic -DWERROR=on -DBUILD_TESTS=on
-    make nextpnr-generic -j`nproc`
+    make nextpnr-generic nextpnr-generic-test -j`nproc`
     popd
 }
 
