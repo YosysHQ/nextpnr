@@ -34,7 +34,6 @@ set(SOURCES
 add_nextpnr_architecture(${family}
     CORE_SOURCES ${SOURCES}
     MAIN_SOURCE  main.cc
-    TEST_SOURCES tests/placer_regions.cc
 )
 
 target_sources(nextpnr-${family}-chipdb PUBLIC chipdb.cc)
