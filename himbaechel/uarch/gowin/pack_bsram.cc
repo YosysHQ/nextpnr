@@ -32,6 +32,28 @@ void GowinPacker::bsram_rename_ports(CellInfo *ci, int bit_width, char const *fr
     }
 }
 
+// these unused address bits are officially "don't care" but silicon has shown to care.
+// vendor leaves them unrouted where the default mux is some data output.
+// hardware tests across two dies show routing to VCC to pass all tests.
+void GowinPacker::bsram_unused_ad_to_vcc(CellInfo *ci, char const *ad, int bit_width)
+{
+    std::vector<int> bits;
+    if (bit_width == 16 || bit_width == 18) {
+        bits = {2, 3};
+    } else if (bit_width == 32 || bit_width == 36) {
+        bits = {4};
+    }
+    NetInfo *vcc_net = ctx->nets.at(ctx->id("$PACKER_VCC")).get();
+    for (int i : bits) {
+        IdString port = ctx->idf(ad, i);
+        NetInfo *net = ci->getPort(port);
+        if (net != nullptr && net->name == ctx->id("$PACKER_GND")) {
+            ci->disconnectPort(port);
+            ci->connectPort(port, vcc_net);
+        }
+    }
+}
+
 // We solve the BLKSEL problems that are observed on some chips by
 // connecting the BLKSEL ports to constant networks so that this BSRAM will
 // be selected, the actual selection is made by manipulating the Clock
@@ -479,6 +501,7 @@ void GowinPacker::pack_SDPB(CellInfo *ci, std::vector<std::unique_ptr<CellInfo>>
     }
     bsram_rename_ports(ci, bit_width, "DI[%d]", "DI%d");
     gwu.remove_brackets(ci);
+    bsram_unused_ad_to_vcc(ci, "ADA%d", ci->params.at(id_BIT_WIDTH_0).as_int64());
 }
 
 void GowinPacker::pack_DPB(CellInfo *ci, std::vector<std::unique_ptr<CellInfo>> &new_cells)
@@ -537,6 +560,8 @@ void GowinPacker::pack_DPB(CellInfo *ci, std::vector<std::unique_ptr<CellInfo>> 
     }
 
     gwu.remove_brackets(ci);
+    bsram_unused_ad_to_vcc(ci, "ADA%d", ci->params.at(id_BIT_WIDTH_0).as_int64());
+    bsram_unused_ad_to_vcc(ci, "ADB%d", ci->params.at(id_BIT_WIDTH_1).as_int64());
 }
 
 void GowinPacker::divide_sp(CellInfo *ci, std::vector<std::unique_ptr<CellInfo>> &new_cells)
@@ -686,6 +711,9 @@ void GowinPacker::pack_SP(CellInfo *ci, std::vector<std::unique_ptr<CellInfo>> &
         ci->connectPort(ctx->id("AD4"), gnd_net);
         ci->disconnectPort(ctx->id("ADB4"));
         ci->connectPort(ctx->id("ADB4"), vcc_net);
+    } else {
+        // not at 32/36 bits: AD4 and ADB4 select the half of the word
+        bsram_unused_ad_to_vcc(ci, "AD%d", bit_width);
     }
     bsram_rename_ports(ci, bit_width, "DI[%d]", "DI%d");
     bsram_rename_ports(ci, bit_width, "DO[%d]", "DO%d");
