@@ -1019,6 +1019,7 @@ void GowinPacker::pack_dsp(void)
             }
 
             CellInfo *cur_dsp = head;
+            bool sbi_link = false;
             while (1) {
                 CellInfo *next_dsp_a = gwu.dsp_bus_dst(cur_dsp, "SO", wire_num);
                 CellInfo *next_dsp_b = gwu.dsp_bus_src(cur_dsp, "SBI", wire_num);
@@ -1028,7 +1029,10 @@ void GowinPacker::pack_dsp(void)
                 }
                 if (next_dsp_a == nullptr && next_dsp_b == nullptr) {
                     // End of chain
-                    cur_dsp->setAttr(id_LAST_IN_CHAIN, 1);
+                    // Only mark the end of an SBO/SBI chain rather than any last device
+                    if (sbi_link) {
+                        cur_dsp->setAttr(id_LAST_IN_CHAIN, 1);
+                    }
                     for (int i = 0; i < wire_num; ++i) {
                         cur_dsp->disconnectPort(ctx->idf("SO%d", i));
                         cur_dsp->disconnectPort(ctx->idf("SBI%d", i));
@@ -1036,6 +1040,7 @@ void GowinPacker::pack_dsp(void)
                     break;
                 }
 
+                sbi_link = next_dsp_b != nullptr;
                 next_dsp_a = next_dsp_a != nullptr ? next_dsp_a : next_dsp_b;
                 for (int i = 0; i < wire_num; ++i) {
                     cur_dsp->disconnectPort(ctx->idf("SO%d", i));
