@@ -111,6 +111,55 @@ static void rename_or_move(CellInfo *main, CellInfo *other, IdString port, IdStr
         main->movePortTo(port, other, other_port);
 }
 
+// Block RAM ECC code: Hamming SECDED (39,32). Hamming positions 1..38 are stored in bits 0..37.
+// Check bits at positions 1, 2, 4, 8, 16, 32. Data bits at the other positions in ascending order.
+// Bit 38 is the even parity of bits 0..37, bit 39 is unused.
+static uint64_t ram_ecc_encode(uint32_t data)
+{
+    uint64_t cw = 0;
+    for (int pos = 1, i = 0; pos <= 38; pos++) {
+        if ((pos & (pos - 1)) == 0)
+            continue; // check bit position
+        if ((data >> i++) & 1)
+            cw |= 1ULL << (pos - 1);
+    }
+    for (int c = 1; c <= 32; c <<= 1) {
+        uint64_t par = 0;
+        for (int pos = 1; pos <= 38; pos++)
+            if (pos & c)
+                par ^= (cw >> (pos - 1)) & 1;
+        cw |= par << (c - 1);
+    }
+    uint64_t par = 0;
+    for (int i = 0; i < 38; i++)
+        par ^= (cw >> i) & 1;
+    return cw | (par << 38);
+}
+
+void GateMatePacker::encode_ram_ecc_init(CellInfo &ci, int rows)
+{
+    bool nonzero = false;
+    for (int r = 0; r < rows; r++) {
+        IdString id = ctx->idf("INIT_%02X", r);
+        if (!ci.params.count(id))
+            continue; // all zero, a valid codeword
+        std::vector<bool> bits = ci.params.at(id).extract(0, 320).as_bits();
+        std::string out; // MSB first
+        for (int w = 7; w >= 0; w--) {
+            uint64_t word = 0;
+            for (int b = 0; b < 40; b++)
+                word |= uint64_t(bits.at(w * 40 + b)) << b;
+            nonzero |= word != 0;
+            uint64_t cw = ram_ecc_encode(uint32_t((word & 0xFFFF) | ((word >> 20) & 0xFFFF) << 16));
+            for (int b = 39; b >= 0; b--)
+                out.push_back(((cw >> b) & 1) ? '1' : '0');
+        }
+        ci.params[id] = Property::from_string(out);
+    }
+    if (nonzero)
+        log_info("    Encoding INIT of RAM '%s' for ECC.\n", ci.name.c_str(ctx));
+}
+
 void GateMatePacker::pack_ram_cell(CellInfo &ci, CellInfo *cell, bool is_split)
 {
     // Port Widths
@@ -329,6 +378,9 @@ void GateMatePacker::pack_ram()
             a_ecc_en = int_or_default(ci.params, id_ECC_EN, 0);
         }
         ci.params[id_RAM_cfg_ecc_enable] = Property(b_ecc_en << 1 | a_ecc_en, 2);
+        if (a_ecc_en) {
+            encode_ram_ecc_init(ci, split ? 64 : 128);
+        }
 
         ci.params[id_RAM_cfg_forward_a_addr] = Property(0b00000000, 8);
         ci.params[id_RAM_cfg_forward_b_addr] = Property(0b00000000, 8);
