@@ -1270,19 +1270,8 @@ class StaticPlacer
             float total_area = 0;
             const float area_epsilon = 0.05;
             RealPair pos(0, 0), ref_pos(0, 0);
-            bool has_nonlogic = false;
             for (int c : macro.conc_cells) {
                 auto &mc = mcells.at(c);
-                if (mc.group >= cfg.logic_groups) {
-                    has_nonlogic = true;
-                    break;
-                }
-            }
-            for (int c : macro.conc_cells) {
-                auto &mc = mcells.at(c);
-                // in mixed logic/non-logic clusters, only look at the nonlogics as those are sparser
-                if (has_nonlogic && mc.group < cfg.logic_groups)
-                    continue;
                 float a = std::max(mc.rect.area(), area_epsilon);
                 pos += mc.pos * a;
                 ref_pos += mc.ref_pos * a;
