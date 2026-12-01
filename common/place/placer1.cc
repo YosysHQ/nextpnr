@@ -395,7 +395,8 @@ class SAPlacer
         ctx->yield();
         for (auto bel : ctx->getBels()) {
             CellInfo *cell = ctx->getBoundBelCell(bel);
-            if (!ctx->isBelLocationValid(bel, /* explain_invalid */ true)) {
+            if (!ctx->isBelLocationValid(bel, /* explain_invalid */ true) ||
+                (cell != nullptr && !cell->testRegion(bel))) {
                 std::string cell_text = "no cell";
                 if (cell != nullptr)
                     cell_text = std::string("cell '") + ctx->nameOf(cell) + "'";
@@ -476,6 +477,10 @@ class SAPlacer
             return false;
         BelId oldBel = cell->bel;
         CellInfo *other_cell = ctx->getBoundBelCell(newBel);
+        // Both sides of a swap must remain inside their region. The target
+        // chooser checks cell, but cannot check the displaced other_cell.
+        if (!cell->testRegion(newBel) || (other_cell != nullptr && !other_cell->testRegion(oldBel)))
+            return false;
         if (!require_legal && other_cell != nullptr &&
             (other_cell->cluster != ClusterId() || other_cell->belStrength > STRENGTH_WEAK)) {
             return false;
