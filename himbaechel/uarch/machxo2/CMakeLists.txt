@@ -54,6 +54,7 @@ foreach (device ${HIMBAECHEL_MACHXO2_DEVICES})
             ${CMAKE_CURRENT_SOURCE_DIR}/gen/arch_gen.py
             -L ${TRELLIS_LIBDIR}
             -L ${TRELLIS_DATADIR}/util/common
+            -L ${TRELLIS_DATADIR}/timing/util
             --device ${device}
             --bba ${CMAKE_CURRENT_BINARY_DIR}/chipdb-${device}.bba.new
         OUTPUT

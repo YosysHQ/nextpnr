@@ -89,14 +89,6 @@ struct MachXO2CellInfo
     } multInfo;
 };
 
-/*
-inline bool is_lutperm_pip(int16_t flags) { return flags & 0x4000; }
-inline uint8_t lutperm_lut(int16_t flags) { return (flags >> 4) & 0x7; }
-inline uint8_t lutperm_out(int16_t flags) { return (flags >> 2) & 0x3; }
-inline uint8_t lutperm_in(int16_t flags) { return flags & 0x3; }
-*/
-
-/*
 struct DelayKey
 {
     IdString celltype, from, to;
@@ -106,7 +98,6 @@ struct DelayKey
     }
     unsigned int hash() const { return mkhash(celltype.hash(), mkhash(from.hash(), to.hash())); }
 };
-*/
 
 struct MachXO2Impl : HimbaechelAPI
 {
@@ -120,8 +111,8 @@ struct MachXO2Impl : HimbaechelAPI
 
     void pack() override;
 
-    //void postPlace() override;
     void prePlace() override;
+    void configurePlacerHeap(PlacerHeapCfg &cfg) override;
     void preRoute() override;
     void postRoute() override;
 
@@ -268,7 +259,7 @@ struct MachXO2Impl : HimbaechelAPI
     // Special case for delay estimates due to its physical location
     // being far from the logical location of its primitive
     WireId gsrclk_wire;
-/*    
+
     // Improves directivity of routing to DSP inputs, avoids issues
     // with different routes to the same physical reset wire causing
     // conflicts and slow routing
@@ -276,7 +267,21 @@ struct MachXO2Impl : HimbaechelAPI
     void setup_wire_locations();
 
     mutable dict<DelayKey, std::pair<bool, DelayQuad>> celldelay_cache;
-*/
+
+    // -------------------------------------------------
+    // Delay estimates
+    delay_t estimateDelay(WireId src, WireId dst) const override;
+    BoundingBox getRouteBoundingBox(WireId src, WireId dst) const override;
+    delay_t predictDelay(BelId src_bel, IdString src_pin, BelId dst_bel, IdString dst_pin) const override;
+
+    // -------------------------------------------------
+    // Cell timing
+    bool get_delay_from_tmg_db(IdString tctype, IdString from, IdString to, DelayQuad &delay) const;
+    void get_setuphold_from_tmg_db(IdString tctype, IdString clock, IdString port, DelayPair &setup,
+                                   DelayPair &hold) const;
+    bool getCellDelay(const CellInfo *cell, IdString fromPort, IdString toPort, DelayQuad &delay) const override;
+    TimingPortClass getPortTimingClass(const CellInfo *cell, IdString port, int &clockInfoCount) const override;
+    TimingClockingInfo getPortClockingInfo(const CellInfo *cell, IdString port, int index) const override;
 };
 
 NEXTPNR_NAMESPACE_END

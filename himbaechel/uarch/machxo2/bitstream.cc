@@ -333,8 +333,8 @@ struct MachXO2Bitgen
         for (unsigned i = 0; i < 4; i++)
             if (!phys_to_log.at(i).empty())
                 used_phys_pins.insert(ports.at(i));
-        //if (cell->combInfo.flags & ArchCellInfo::COMB_CARRY) {
-        if (str_or_default(cell->params, id_MODE, "LOGIC") == "CCU2") {
+        //if (str_or_default(cell->params, id_MODE, "LOGIC") == "CCU2") {
+        if (uarch->cell_info.at(cell->flat_index).combInfo.flags & MachXO2CellInfo::COMB_CARRY) {
             // Insert dummy entries to ensure we keep the split between the two halves of a CCU2
             for (unsigned i = 0; i < 4; i++) {
                 if (!phys_to_log.at(i).empty())

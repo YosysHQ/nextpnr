@@ -16,6 +16,8 @@ args = parser.parse_args()
 sys.path += args.libdir
 import pytrellis
 import database
+import timing_dbs
+import pip_classes
 
 def package_shortname(long_name, family):
     if long_name.startswith("CABGA"):
@@ -111,6 +113,141 @@ speed_grade_names = {
     "MachXO3D": ["2", "3", "5", "6"]
 }
 
+timing_port_xform = {
+    "RAD0": "A0",
+    "RAD1": "B0",
+    "RAD2": "C0",
+    "RAD3": "D0",
+}
+
+def timing_cell_name(cell):
+    if cell == "SLICE":
+        return "TRELLIS_SLICE"
+    return cell.replace(":", "_").replace("=", "_").replace(",", "_")
+
+# Convert from Lattice-style grouped SLICE to new nextpnr split style SLICE
+def postprocess_timing_data(delay_db):
+    def delay_diff(x, y):
+        return (x[0] - y[0], x[1] - y[1])
+
+    split_cells = {}
+    comb_delays = {}
+    comb_delays[("A", "F")] = delay_db["SLICE"][("A0", "F0")]
+    comb_delays[("B", "F")] = delay_db["SLICE"][("B0", "F0")]
+    comb_delays[("C", "F")] = delay_db["SLICE"][("C0", "F0")]
+    comb_delays[("D", "F")] = delay_db["SLICE"][("D0", "F0")]
+    comb_delays[("A", "OFX")] = delay_db["SLICE"][("A0", "OFX0")]
+    comb_delays[("B", "OFX")] = delay_db["SLICE"][("B0", "OFX0")]
+    comb_delays[("C", "OFX")] = delay_db["SLICE"][("C0", "OFX0")]
+    comb_delays[("D", "OFX")] = delay_db["SLICE"][("D0", "OFX0")]
+    comb_delays[("M", "OFX")] = delay_db["SLICE"][("M0", "OFX0")] # worst case
+    comb_delays[("F1", "OFX")] = delay_diff(delay_db["SLICE"][("A1", "OFX0")],
+                                            delay_db["SLICE"][("A1", "F1")])
+    comb_delays[("FXA", "OFX")] = delay_db["SLICE"][("FXA", "OFX1")]
+    comb_delays[("FXB", "OFX")] = delay_db["SLICE"][("FXB", "OFX1")]
+    split_cells["TRELLIS_COMB"] = comb_delays
+
+    carry0_delays = {}
+    carry0_delays[("A", "F")] = delay_db["SLICE"][("A0", "F0")]
+    carry0_delays[("B", "F")] = delay_db["SLICE"][("B0", "F0")]
+    carry0_delays[("C", "F")] = delay_db["SLICE"][("C0", "F0")]
+    carry0_delays[("D", "F")] = delay_db["SLICE"][("D0", "F0")]
+    carry0_delays[("A", "FCO")] = delay_db["SLICE"][("A0", "FCO")]
+    carry0_delays[("B", "FCO")] = delay_db["SLICE"][("B0", "FCO")]
+    carry0_delays[("C", "FCO")] = delay_db["SLICE"][("C0", "FCO")]
+    carry0_delays[("D", "FCO")] = delay_db["SLICE"][("D0", "FCO")]
+    carry0_delays[("FCI", "F")] = delay_db["SLICE"][("FCI", "F0")]
+    carry0_delays[("FCI", "FCO")] = delay_db["SLICE"][("FCI", "FCO")]
+
+    split_cells["TRELLIS_COMB_CARRY0"] = carry0_delays
+
+    carry1_delays = {}
+    carry1_delays[("A", "F")] = delay_db["SLICE"][("A1", "F1")]
+    carry1_delays[("B", "F")] = delay_db["SLICE"][("B1", "F1")]
+    carry1_delays[("C", "F")] = delay_db["SLICE"][("C1", "F1")]
+    carry1_delays[("D", "F")] = delay_db["SLICE"][("D1", "F1")]
+    carry1_delays[("A", "FCO")] = delay_db["SLICE"][("A1", "FCO")]
+    carry1_delays[("B", "FCO")] = delay_db["SLICE"][("B1", "FCO")]
+    carry1_delays[("C", "FCO")] = delay_db["SLICE"][("C1", "FCO")]
+    carry1_delays[("D", "FCO")] = delay_db["SLICE"][("D1", "FCO")]
+    carry1_delays[("FCI", "F")] = delay_diff(delay_db["SLICE"][("FCI", "F1")], delay_db["SLICE"][("FCI", "FCO")])
+    carry1_delays[("FCI", "FCO")] = (0, 0)
+
+    split_cells["TRELLIS_COMB_CARRY1"] = carry1_delays
+    return split_cells
+
+pip_class_names = ["default", "zero"]
+
+def process_timing_data(ch, family):
+    tmg = ch.timing
+    for grade in speed_grade_names[family]:
+        with open(timing_dbs.cells_db_path(family, grade)) as f:
+            cell_data = json.load(f)
+        delay_db = {}
+        cells = {}
+        for cell, cdata in sorted(cell_data.items()):
+            delays = {}
+            setupholds = {}
+            delay_db[cell] = {}
+            for entry in cdata:
+                if entry["type"] == "Width":
+                    continue
+                elif entry["type"] == "IOPath":
+                    from_pin = entry["from_pin"][1] if type(entry["from_pin"]) is list else entry["from_pin"]
+                    if from_pin in timing_port_xform:
+                        from_pin = timing_port_xform[from_pin]
+                    to_pin = entry["to_pin"]
+                    if to_pin in timing_port_xform:
+                        to_pin = timing_port_xform[to_pin]
+                    min_delay = min(entry["rising"][0], entry["falling"][0])
+                    max_delay = min(entry["rising"][2], entry["falling"][2])
+                    delay_db[cell][(from_pin, to_pin)] = (min_delay, max_delay)
+                    delays.setdefault((from_pin, to_pin), (min_delay, max_delay))
+                elif entry["type"] == "SetupHold":
+                    if type(entry["pin"]) is list:
+                        continue
+                    # first entry for pin/clock is used, as on original lookup
+                    setupholds.setdefault((entry["pin"], entry["clock"][1]),
+                        (entry["setup"][0], entry["setup"][2], entry["hold"][0], entry["hold"][2]))
+                else:
+                    assert False, entry["type"]
+            cells[timing_cell_name(cell)] = (delays, setupholds)
+        for celltype, celldelays in postprocess_timing_data(delay_db).items():
+            cells[celltype] = (celldelays, {})
+
+        for celltype, (delays, setupholds) in sorted(cells.items()):
+            ct = tmg.add_cell_variant(grade, celltype)
+            for (from_pin, to_pin), (min_delay, max_delay) in sorted(delays.items()):
+                ct.add_comb_arc(from_pin, to_pin, TimingValue(min_delay, max_delay))
+            for (pin, clock), (min_setup, max_setup, min_hold, max_hold) in sorted(setupholds.items()):
+                ct.add_setup_hold(clock, pin, ClockEdge.RISING, TimingValue(min_setup, max_setup),
+                                  TimingValue(min_hold, max_hold))
+
+        with open(timing_dbs.interconnect_db_path(family, grade)) as f:
+            interconn_data = json.load(f)
+        pip_class_delays = {"default": (50, 50), "zero": (0, 0)}
+        for pipclass, pipdata in sorted(interconn_data.items()):
+            min_delay = int(pipdata["delay"][0] * 1.1)
+            max_delay = int(pipdata["delay"][2] * 1.1)
+            if grade == speed_grade_names[family][0]:
+                pip_class_names.append(pipclass)
+            pip_class_delays[pipclass] = (min_delay, max_delay)
+        for pipclass in pip_class_names:
+            min_delay, max_delay = pip_class_delays.get(pipclass, (50, 50))
+            tmg.set_pip_class(grade, pipclass, TimingValue(min_delay, max_delay))
+
+def get_pip_class(wire_from, wire_to):
+    if "FCO" in wire_from or "FCI" in wire_to:
+        return "zero"
+    if "F5" in wire_from or "FX" in wire_from or "FXA" in wire_to or "FXB" in wire_to:
+        return "zero"
+    if "JCLK" in wire_from:
+        wire_from = wire_from.replace("JCLK","CLK")
+    class_name = pip_classes.get_pip_class(wire_from, wire_to)
+    if class_name is None or class_name not in pip_class_names:
+        class_name = "default"
+    return class_name
+
 PIN_DIRS = {0: PinType.INPUT, 1: PinType.OUTPUT, 2: PinType.INOUT}
 PIP_FLAG_FIXED = 0x10000
 
@@ -171,6 +308,8 @@ def main():
 
     ch = Chip("machxo2", args.device, width, height)
     ch.strs.read_constids(path.join(path.dirname(__file__), "..", "constids.inc"))
+    ch.set_speed_grades(speed_grade_names[chip.info.family])
+    process_timing_data(ch, chip.info.family)
 
     # Use Lattice naming conventions, so convert to 1-based col indexing.
     def get_wire_name(loc, idx):
@@ -204,10 +343,14 @@ def main():
                 if bel_type == "PIO":
                     bel_type = "TRELLIS_IO"
                 b = tt.create_bel(rg.to_str(bel.name), bel_type, bel.z)
+                if bel_type == "DCCA":
+                    b.flags |= BEL_FLAG_GLOBAL
                 for pin in bel.wires:
                     tt.add_bel_pin(b, rg.to_str(pin.pin), rg.to_str(tile.wires[pin.wire.id].name), PIN_DIRS[pin.dir])
             for arc in tile.arcs:
-                pip = tt.create_pip(get_local_wire(tt, x, y, arc.srcWire), get_local_wire(tt, x, y, arc.sinkWire))
+                pip = tt.create_pip(get_local_wire(tt, x, y, arc.srcWire), get_local_wire(tt, x, y, arc.sinkWire),
+                                    get_pip_class(get_wire_name(arc.srcWire.rel, arc.srcWire.id),
+                                                  get_wire_name(arc.sinkWire.rel, arc.sinkWire.id)))
                 pip.pip_type = ch.strs.id(rg.to_str(arc.tiletype))
                 pip.flags = arc.lutperm_flags & 0xFFFF
                 if arc.cls != 0:
@@ -222,7 +365,6 @@ def main():
     process_pio_db(ch, rg, chip.info.family, chip.info.name)
     process_devices_db(chip.info.family, chip.info.name)
 
-    ch.set_speed_grades(speed_grade_names[chip.info.family])
 
     spines = [spine.row for spine in chip.global_data_machxo2.spines]
     ch.extra_data = ChipExtraData(chip.info.family, variants, spines)
