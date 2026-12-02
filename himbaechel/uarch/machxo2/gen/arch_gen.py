@@ -225,16 +225,21 @@ def process_timing_data(ch, family):
 
         with open(timing_dbs.interconnect_db_path(family, grade)) as f:
             interconn_data = json.load(f)
-        pip_class_delays = {"default": (50, 50), "zero": (0, 0)}
+        pip_class_delays = {"default": (50, 50, 0, 0), "zero": (0, 0, 0, 0)}
         for pipclass, pipdata in sorted(interconn_data.items()):
             min_delay = int(pipdata["delay"][0] * 1.1)
             max_delay = int(pipdata["delay"][2] * 1.1)
+            min_fanout = pipdata["fanout"][0]
+            max_fanout = pipdata["fanout"][2]
             if grade == speed_grade_names[family][0]:
                 pip_class_names.append(pipclass)
-            pip_class_delays[pipclass] = (min_delay, max_delay)
+            pip_class_delays[pipclass] = (min_delay, max_delay, min_fanout, max_fanout)
         for pipclass in pip_class_names:
-            min_delay, max_delay = pip_class_delays.get(pipclass, (50, 50))
-            tmg.set_pip_class(grade, pipclass, TimingValue(min_delay, max_delay))
+            min_delay, max_delay, min_fanout, max_fanout = pip_class_delays.get(pipclass, (50, 50, 0, 0))
+            tmg.set_pip_class(grade, pipclass, TimingValue(min_delay, max_delay),
+                              in_cap=TimingValue(1000),
+                              out_res=TimingValue(int(min_fanout * 1e6 / 1000),
+                                                  int(max_fanout * 1e6 / 1000)))
 
 def get_pip_class(wire_from, wire_to):
     if "FCO" in wire_from or "FCI" in wire_to:
