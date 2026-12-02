@@ -496,8 +496,7 @@ struct MachXO2Bitgen
         TileGroup tg;
         tg.tiles = get_bram_tiles(ci->bel);
         std::string ebr = "EBR";
-        // FIXME: bool is_pdp = ci->ramInfo.is_pdp;
-        bool is_pdp = false;
+        bool is_pdp = uarch->cell_info.at(ci->flat_index).ramInfo.is_pdp;
 
         if (is_pdp) {
             tg.config.add_enum(ebr + ".MODE", "PDPW8KC");
