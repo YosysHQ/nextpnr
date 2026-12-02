@@ -1399,7 +1399,7 @@ void MachXO2Packer::pack_io()
                     else
                         log_error("Unsupported divider ratio '%s' on CLKDIVC '%s'\n", div.c_str(), ci->name.c_str(ctx));
                     copy_constraint(ci, id_CLKI, id_CDIVX, ratio);
-//                 } else if (ci->type.in(id_ECLKSYNCA /*, id_TRELLIS_ECLKBUF*/)) {
+                } else if (ci->type.in(id_ECLKSYNCA /*, id_TRELLIS_ECLKBUF*/)) {
                     copy_constraint(ci, id_ECLKI, id_ECLKO, 1);
                 } else if (ci->type == id_ECLKBRIDGECS) {
                     copy_constraint(ci, id_CLK0, id_ECSOUT, 1);
