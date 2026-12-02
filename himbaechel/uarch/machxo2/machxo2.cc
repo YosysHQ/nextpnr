@@ -26,11 +26,11 @@
 #include "extra_data.h"
 #include "himbaechel_api.h"
 #include "log.h"
+#define GEN_INIT_CONSTIDS
 #include "machxo2.h"
 #include "machxo2_available.h"
 #include "nextpnr.h"
 
-#define GEN_INIT_CONSTIDS
 #define HIMBAECHEL_CONSTIDS "uarch/machxo2/constids.inc"
 #include "himbaechel_constids.h"
 
@@ -120,7 +120,7 @@ po::options_description MachXO2Impl::getUArchOptions()
     specific.add_options()("lpf", po::value<std::vector<std::string>>(), "LPF pin constraint file(s)");
     specific.add_options()("lpf-allow-unconstrained", "don't require LPF file(s) to constrain all IO");
 
-    //specific.add_options()("disable-router-lutperm", "don't allow the router to permute LUT inputs");
+    specific.add_options()("disable-router-lutperm", "don't allow the router to permute LUT inputs");
 
     return specific;
 }
@@ -144,31 +144,23 @@ void MachXO2Impl::init_database(Arch *arch)
 void MachXO2Impl::init(Context *ctx)
 {
     HimbaechelAPI::init(ctx);
-/*
-    tile_status.resize(chip_info->num_tiles);
-    for (int i = 0; i < chip_info->num_tiles; i++) {
-        auto &ts = tile_status.at(i);
-        auto &tile_data = chip_info->tile_info[i];
-        ts.boundcells.resize(chip_info->tiles[i].bel_data.size(), nullptr);
-        for (auto &name : tile_data.tile_names) {
-            if (strcmp(chip_info->tiletype_names[name.type_idx].get(), "PLC") == 0) {
-                // Is a logic tile
-                ts.lts = new LogicTileStatus();
-                break;
-            }
+    tile_status.resize(ctx->chip_info->tile_insts.size());
+    for (auto bel : ctx->getBels()) {
+        auto &ts = tile_status.at(bel.tile);
+        if (ts.lts == nullptr && ctx->getBelType(bel) == id_TRELLIS_COMB) {
+            // Is a logic tile
+            ts.lts = new LogicTileStatus();
         }
     }
-
-    lutperm_allowed.resize(chip_info->width * chip_info->height * 4);
-*/
+    lutperm_allowed.resize(ctx->chip_info->width * ctx->chip_info->height * 4);
 }
 
 void MachXO2Impl::preRoute()
 {
+    disable_router_lutperm = ctx->args.options.count("disable-router-lutperm");
 /*
     std::string router = str_or_default(settings, id_router, defaultRouter);
 
-    disable_router_lutperm = getCtx()->setting<bool>("arch.disable_router_lutperm", false);
 
     setup_wire_locations();
 
@@ -690,7 +682,9 @@ inline NetInfo *port_or_nullptr(const CellInfo *cell, IdString name)
     return found->second.net;
 }
 
-bool Arch::slices_compatible(LogicTileStatus *lts) const
+*/
+
+bool MachXO2Impl::slices_compatible(LogicTileStatus *lts) const
 {
     if (lts == nullptr)
         return true;
@@ -710,52 +704,52 @@ bool Arch::slices_compatible(LogicTileStatus *lts) const
             ramw_used = true;
         for (int l = 0; l < 2; l++) {
             bool comb_m_used = false;
-            CellInfo *comb = lts->cells[((sl * 2 + l) << lc_idx_shift) | BEL_COMB];
+            const MachXO2CellInfo *comb = lts->cells[((sl * 2 + l) << lc_idx_shift) | BEL_COMB];
             if (comb != nullptr) {
                 uint8_t flags = comb->combInfo.flags;
-                if (ramw_used && !(flags & ArchCellInfo::COMB_RAMW_BLOCK))
+                if (ramw_used && !(flags & MachXO2CellInfo::COMB_RAMW_BLOCK))
                     return false;
-                if (flags & ArchCellInfo::COMB_MUX5) {
+                if (flags & MachXO2CellInfo::COMB_MUX5) {
                     // MUX5 uses M signal and must be in LC 0
                     comb_m_used = true;
                     if (l != 0)
                         return false;
                 }
-                if (flags & ArchCellInfo::COMB_MUX6) {
+                if (flags & MachXO2CellInfo::COMB_MUX6) {
                     // MUX6+ uses M signal and must be in LC 1
                     comb_m_used = true;
                     if (l != 1)
                         return false;
                     if (comb->combInfo.mux_fxad != nullptr &&
-                        (comb->combInfo.mux_fxad->combInfo.flags & ArchCellInfo::COMB_MUX5)) {
+                        (comb->combInfo.mux_fxad->combInfo.flags & MachXO2CellInfo::COMB_MUX5)) {
                         // LUT6 structure must be rooted at SLICE 0 or 2
                         if (sl != 0 && sl != 2)
                             return false;
                     }
                 }
                 // LUTRAM must be in bottom two SLICEs only
-                if ((flags & ArchCellInfo::COMB_LUTRAM) && (sl > 1))
+                if ((flags & MachXO2CellInfo::COMB_LUTRAM) && (sl > 1))
                     return false;
                 if (l == 1) {
                     // Carry usage must be the same for LCs 0 and 1 in a SLICE
-                    CellInfo *comb0 = lts->cells[((sl * 2 + 0) << lc_idx_shift) | BEL_COMB];
+                    const MachXO2CellInfo *comb0 = lts->cells[((sl * 2 + 0) << lc_idx_shift) | BEL_COMB];
                     if (comb0 &&
-                        ((comb0->combInfo.flags & ArchCellInfo::COMB_CARRY) != (flags & ArchCellInfo::COMB_CARRY)))
+                        ((comb0->combInfo.flags & MachXO2CellInfo::COMB_CARRY) != (flags & MachXO2CellInfo::COMB_CARRY)))
                         return false;
                 }
             }
 
-            CellInfo *ff = lts->cells[((sl * 2 + l) << lc_idx_shift) | BEL_FF];
+            const MachXO2CellInfo *ff = lts->cells[((sl * 2 + l) << lc_idx_shift) | BEL_FF];
             if (ff != nullptr) {
                 uint8_t flags = ff->ffInfo.flags;
-                if (comb_m_used && (flags & ArchCellInfo::FF_M_USED))
+                if (comb_m_used && (flags & MachXO2CellInfo::FF_M_USED))
                     return false;
                 if (found_ff) {
-                    if ((flags & ArchCellInfo::FF_GSREN) != (last_ff_flags & ArchCellInfo::FF_GSREN))
+                    if ((flags & MachXO2CellInfo::FF_GSREN) != (last_ff_flags & MachXO2CellInfo::FF_GSREN))
                         return false;
-                    if ((flags & ArchCellInfo::FF_CECONST) != (last_ff_flags & ArchCellInfo::FF_CECONST))
+                    if ((flags & MachXO2CellInfo::FF_CECONST) != (last_ff_flags & MachXO2CellInfo::FF_CECONST))
                         return false;
-                    if ((flags & ArchCellInfo::FF_CEINV) != (last_ff_flags & ArchCellInfo::FF_CEINV))
+                    if ((flags & MachXO2CellInfo::FF_CEINV) != (last_ff_flags & MachXO2CellInfo::FF_CEINV))
                         return false;
                     if (ff->ffInfo.ce_sig != last_ce_sig)
                         return false;
@@ -789,41 +783,41 @@ bool Arch::slices_compatible(LogicTileStatus *lts) const
         for (int i = 0; i < 8; i++) {
             if (i < 4) {
                 // DPRAM
-                CellInfo *comb = lts->cells[(i << lc_idx_shift) | BEL_COMB];
-                if (comb != nullptr && (comb->combInfo.flags & ArchCellInfo::COMB_LUTRAM)) {
+                const MachXO2CellInfo *comb = lts->cells[(i << lc_idx_shift) | BEL_COMB];
+                if (comb != nullptr && (comb->combInfo.flags & MachXO2CellInfo::COMB_LUTRAM)) {
                     if (found_global_dpram) {
-                        CHECK_EQUAL(bool(comb->combInfo.flags & ArchCellInfo::COMB_RAM_WCKINV), global_clkinv);
-                        CHECK_EQUAL(bool(comb->combInfo.flags & ArchCellInfo::COMB_RAM_WREINV), global_lsrinv);
+                        CHECK_EQUAL(bool(comb->combInfo.flags & MachXO2CellInfo::COMB_RAM_WCKINV), global_clkinv);
+                        CHECK_EQUAL(bool(comb->combInfo.flags & MachXO2CellInfo::COMB_RAM_WREINV), global_lsrinv);
                     } else {
-                        global_clkinv = bool(comb->combInfo.flags & ArchCellInfo::COMB_RAM_WCKINV);
-                        global_lsrinv = bool(comb->combInfo.flags & ArchCellInfo::COMB_RAM_WREINV);
+                        global_clkinv = bool(comb->combInfo.flags & MachXO2CellInfo::COMB_RAM_WCKINV);
+                        global_lsrinv = bool(comb->combInfo.flags & MachXO2CellInfo::COMB_RAM_WREINV);
                         found_global_dpram = true;
                     }
                 }
             }
             // FF
-            CellInfo *ff = lts->cells[(i << lc_idx_shift) | BEL_FF];
+            const MachXO2CellInfo *ff = lts->cells[(i << lc_idx_shift) | BEL_FF];
             if (ff != nullptr) {
                 if (found_global_dpram) {
                     // Do not allow SLICEC to have FF if there is already RAMW in it
                     if (i == 4 || i == 5)
                         return false;
-                    CHECK_EQUAL(bool(ff->ffInfo.flags & ArchCellInfo::FF_CLKINV), global_clkinv);
-                    CHECK_EQUAL(bool(ff->ffInfo.flags & ArchCellInfo::FF_LSRINV), global_lsrinv);
+                    CHECK_EQUAL(bool(ff->ffInfo.flags & MachXO2CellInfo::FF_CLKINV), global_clkinv);
+                    CHECK_EQUAL(bool(ff->ffInfo.flags & MachXO2CellInfo::FF_LSRINV), global_lsrinv);
                 }
                 if (found_global_ff) {
                     CHECK_EQUAL(ff->ffInfo.clk_sig, clk_sig);
                     CHECK_EQUAL(ff->ffInfo.lsr_sig, lsr_sig);
-                    CHECK_EQUAL(bool(ff->ffInfo.flags & ArchCellInfo::FF_CLKINV), global_clkinv);
-                    CHECK_EQUAL(bool(ff->ffInfo.flags & ArchCellInfo::FF_LSRINV), global_lsrinv);
-                    CHECK_EQUAL(bool(ff->ffInfo.flags & ArchCellInfo::FF_ASYNC), global_async);
+                    CHECK_EQUAL(bool(ff->ffInfo.flags & MachXO2CellInfo::FF_CLKINV), global_clkinv);
+                    CHECK_EQUAL(bool(ff->ffInfo.flags & MachXO2CellInfo::FF_LSRINV), global_lsrinv);
+                    CHECK_EQUAL(bool(ff->ffInfo.flags & MachXO2CellInfo::FF_ASYNC), global_async);
 
                 } else {
                     clk_sig = ff->ffInfo.clk_sig;
                     lsr_sig = ff->ffInfo.lsr_sig;
-                    global_clkinv = bool(ff->ffInfo.flags & ArchCellInfo::FF_CLKINV);
-                    global_lsrinv = bool(ff->ffInfo.flags & ArchCellInfo::FF_LSRINV);
-                    global_async = bool(ff->ffInfo.flags & ArchCellInfo::FF_ASYNC);
+                    global_clkinv = bool(ff->ffInfo.flags & MachXO2CellInfo::FF_CLKINV);
+                    global_lsrinv = bool(ff->ffInfo.flags & MachXO2CellInfo::FF_LSRINV);
+                    global_async = bool(ff->ffInfo.flags & MachXO2CellInfo::FF_ASYNC);
                     found_global_ff = true;
                 }
             }
@@ -838,15 +832,25 @@ bool Arch::slices_compatible(LogicTileStatus *lts) const
     return true;
 }
 
-bool Arch::isBelLocationValid(BelId bel, bool explain_invalid) const
+bool MachXO2Impl::isBelLocationValid(BelId bel, bool explain_invalid) const
 {
-    IdString bel_type = getBelType(bel);
+    IdString bel_type = ctx->getBelType(bel);
     if (bel_type.in(id_TRELLIS_COMB, id_TRELLIS_FF, id_TRELLIS_RAMW)) {
-        return slices_compatible(tile_status.at(tile_index(bel)).lts);
+        return slices_compatible(tile_status.at(bel.tile).lts);
     }
     return true;
 }
 
+void MachXO2Impl::prePlace()
+{
+    assignArchInfo();
+    // Account for cells placed before placement started
+    for (auto &cell : ctx->cells)
+        if (cell.second->bel != BelId())
+            notifyBelChange(cell.second->bel, cell.second.get());
+}
+
+/*
 void Arch::setup_wire_locations()
 {
     wire_loc_overrides.clear();

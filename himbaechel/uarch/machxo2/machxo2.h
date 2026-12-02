@@ -20,6 +20,7 @@
 #ifndef HIMBAECHEL_MACHXO2_H
 #define HIMBAECHEL_MACHXO2_H
 
+#include <array>
 #include <istream>
 #include <set>
 
@@ -28,10 +29,12 @@
 #include "log.h"
 #include "nextpnr.h"
 
+#define HIMBAECHEL_CONSTIDS "uarch/machxo2/constids.inc"
+#include "himbaechel_constids.h"
+
 NEXTPNR_NAMESPACE_BEGIN
 
-/*
-struct ArchCellInfo : BaseClusterInfo
+struct MachXO2CellInfo
 {
     enum CombFlags : uint8_t
     {
@@ -61,7 +64,7 @@ struct ArchCellInfo : BaseClusterInfo
     {
         uint8_t flags;
         IdString ram_wck, ram_wre;
-        CellInfo *mux_fxad;
+        const MachXO2CellInfo *mux_fxad;
     } combInfo;
     struct
     {
@@ -85,7 +88,6 @@ struct ArchCellInfo : BaseClusterInfo
         IdString timing_id;
     } multInfo;
 };
-*/
 
 /*
 inline bool is_lutperm_pip(int16_t flags) { return flags & 0x4000; }
@@ -118,8 +120,8 @@ struct MachXO2Impl : HimbaechelAPI
 
     void pack() override;
 
-    //void prePlace() override;
     //void postPlace() override;
+    void prePlace() override;
     void preRoute() override;
     void postRoute() override;
 
@@ -144,7 +146,6 @@ struct MachXO2Impl : HimbaechelAPI
     const char *package_name = nullptr;
     int device_speed = 0;
 
-/*
     enum class LutPermRule
     {
         NONE,
@@ -155,7 +156,6 @@ struct MachXO2Impl : HimbaechelAPI
     bool disable_router_lutperm = false;
 
     // For fast, incremental validity checking of split SLICE
-*/
 
     // BEL z-position lookup, x-ored with (index in tile) << 2
     enum LogicBELType
@@ -165,7 +165,7 @@ struct MachXO2Impl : HimbaechelAPI
         BEL_RAMW = 2
     };
     static const int lc_idx_shift = 2;
-/*
+
     struct LogicTileStatus
     {
         // Per-SLICE valid and dirty bits
@@ -177,79 +177,78 @@ struct MachXO2Impl : HimbaechelAPI
         bool tile_valid = true;
         bool tile_dirty = true;
         // Fast index from z-pos to cell
-        std::array<CellInfo *, 8 * (1 << lc_idx_shift)> cells;
+        std::array<const MachXO2CellInfo *, 8 * (1 << lc_idx_shift)> cells;
     };
 
     struct TileStatus
     {
-        std::vector<CellInfo *> boundcells;
         LogicTileStatus *lts = nullptr;
         // TODO: use similar mechanism for DSP legality checking
         ~TileStatus() { delete lts; }
     };
 
-    int get_slice_index(int x, int y, int slice) const
-    {
-        NPNR_ASSERT(slice >= 0 && slice < 4);
-        return (y * chip_info->width + x) * 4 + slice;
-    }
-
     void update_bel(BelId bel, CellInfo *old_cell, CellInfo *new_cell)
     {
         CellInfo *act_cell = (old_cell == nullptr) ? new_cell : old_cell;
         if (act_cell->type.in(id_TRELLIS_FF, id_TRELLIS_COMB, id_TRELLIS_RAMW)) {
-            LogicTileStatus *lts = tile_status.at(tile_index(bel)).lts;
+            LogicTileStatus *lts = tile_status.at(bel.tile).lts;
             NPNR_ASSERT(lts != nullptr);
-            int z = tile_info(bel)->bel_data[bel.index].z;
+            int z = ctx->getBelLocation(bel).z;
             lts->slices[(z >> lc_idx_shift) / 2].dirty = true;
             if (act_cell->type == id_TRELLIS_FF)
                 lts->tile_dirty = true; // because FF CLK/LSR signals are tile-wide
-            if (act_cell->type == id_TRELLIS_COMB && (act_cell->combInfo.flags & ArchCellInfo::COMB_LUTRAM))
+            if (act_cell->type == id_TRELLIS_COMB &&
+                (cell_info.at(act_cell->flat_index).combInfo.flags & MachXO2CellInfo::COMB_LUTRAM))
                 lts->tile_dirty = true; // because RAM shares CLK/LSR signals with FFs
-            lts->cells[z] = new_cell;
+            lts->cells[z] = new_cell ? &cell_info.at(new_cell->flat_index) : nullptr;
         }
     }
 
-    void bindBel(BelId bel, CellInfo *cell, PlaceStrength strength) override
+    void notifyBelChange(BelId bel, CellInfo *cell) override
     {
-        NPNR_ASSERT(bel != BelId());
-        auto &slot = tile_status.at(tile_index(bel)).boundcells.at(bel.index);
-        NPNR_ASSERT(slot == nullptr);
-        slot = cell;
-        cell->bel = bel;
-        cell->belStrength = strength;
-        if (getBelType(bel) == id_TRELLIS_COMB) {
-            int flags = cell->combInfo.flags;
-            lutperm_allowed.at(
-                    get_slice_index(bel.location.x, bel.location.y, (getBelLocation(bel).z >> lc_idx_shift) / 2)) =
-                    (((flags & ArchCellInfo::COMB_LUTRAM) || (flags & ArchCellInfo::COMB_RAMW_BLOCK))
+        if (cell_info.empty())
+            return;
+        if (cell != nullptr && ctx->getBelType(bel) == id_TRELLIS_COMB) {
+            int flags = cell_info.at(cell->flat_index).combInfo.flags;
+            Loc loc = ctx->getBelLocation(bel);
+            lutperm_allowed.at(get_slice_index(loc.x, loc.y, (loc.z >> lc_idx_shift) / 2)) =
+                    (((flags & MachXO2CellInfo::COMB_LUTRAM) || (flags & MachXO2CellInfo::COMB_RAMW_BLOCK))
                              ? LutPermRule::NONE
-                             : ((flags & ArchCellInfo::COMB_CARRY) ? LutPermRule::CARRY : LutPermRule::ALL));
+                             : ((flags & MachXO2CellInfo::COMB_CARRY) ? LutPermRule::CARRY : LutPermRule::ALL));
         }
-        update_bel(bel, nullptr, cell);
-        refreshUiBel(bel);
+        // called before the actual bind/unbind, so bound cell is the old one
+        update_bel(bel, ctx->getBoundBelCell(bel), cell);
     }
 
-    void unbindBel(BelId bel) override
+    // -------------------------------------------------
+    // Placement validity checks
+    bool isBelLocationValid(BelId bel, bool explain_invalid = false) const override;
+
+    // Helper function for above
+    bool slices_compatible(LogicTileStatus *lts) const;
+
+    void assign_arch_info_for_cell(CellInfo *ci, MachXO2CellInfo &info) const;
+    void assignArchInfo();
+
+    // indexed by flat_index
+    std::vector<MachXO2CellInfo> cell_info;
+
+    mutable std::vector<TileStatus> tile_status;
+
+    int get_slice_index(int x, int y, int slice) const
     {
-        NPNR_ASSERT(bel != BelId());
-        auto &slot = tile_status.at(tile_index(bel)).boundcells.at(bel.index);
-        NPNR_ASSERT(slot != nullptr);
-        update_bel(bel, slot, nullptr);
-        slot->bel = BelId();
-        slot->belStrength = STRENGTH_NONE;
-        slot = nullptr;
-        refreshUiBel(bel);
+        NPNR_ASSERT(slice >= 0 && slice < 4);
+        return (y * ctx->chip_info->width + x) * 4 + slice;
     }
 
     bool is_pip_blocked(PipId pip) const
     {
-        auto &pip_data = tile_info(pip)->pip_data[pip.index];
-        int lp = pip_data.lutperm_flags;
+        uint32_t lp = chip_pip_info(ctx->chip_info, pip).flags;
         if (is_lutperm_pip(lp)) {
             if (disable_router_lutperm)
                 return true;
-            auto rule = lutperm_allowed.at(get_slice_index(pip.location.x, pip.location.y, lutperm_lut(lp) / 2));
+            Loc loc = ctx->getPipLocation(pip);
+            auto rule = lutperm_allowed.at(get_slice_index(loc.x, loc.y, lutperm_lut(lp) / 2));
             if (rule == LutPermRule::NONE) {
                 // Permutation not allowed
                 return true;
@@ -262,20 +261,10 @@ struct MachXO2Impl : HimbaechelAPI
         }
         return false;
     }
-    bool checkPipAvail(PipId pip) const override { return (getBoundPipNet(pip) == nullptr) && !is_pip_blocked(pip); }
-    bool checkPipAvailForNet(PipId pip, const NetInfo *net) const override
-    {
-        NetInfo *bound_net = getBoundPipNet(pip);
-        return (bound_net == nullptr || bound_net == net) && !is_pip_blocked(pip);
-    }
+    // bound pip/net checks are done by base arch
+    bool checkPipAvail(PipId pip) const override { return !is_pip_blocked(pip); }
+    bool checkPipAvailForNet(PipId pip, const NetInfo *net) const override { return !is_pip_blocked(pip); }
 
-    // -------------------------------------------------
-    // Placement validity checks
-    bool isBelLocationValid(BelId bel, bool explain_invalid = false) const override;
-
-    // Helper function for above
-    bool slices_compatible(LogicTileStatus *lts) const;
-*/
     // Special case for delay estimates due to its physical location
     // being far from the logical location of its primitive
     WireId gsrclk_wire;
@@ -287,8 +276,6 @@ struct MachXO2Impl : HimbaechelAPI
     void setup_wire_locations();
 
     mutable dict<DelayKey, std::pair<bool, DelayQuad>> celldelay_cache;
-
-    mutable std::vector<TileStatus> tile_status;
 */
 };
 

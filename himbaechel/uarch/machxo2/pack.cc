@@ -55,7 +55,7 @@ private:
     void print_logic_usage();
     void pack_luts();
     int get_macro_cell_z(const CellInfo *ci);
-    //std::pair<int, int> get_macro_cell_xy(const CellInfo *ci);
+    std::pair<int, int> get_macro_cell_xy(const CellInfo *ci);
     void rel_constr_cells(CellInfo *a, CellInfo *b, int dz);
     bool can_add_flipflop_to_macro(CellInfo *comb, CellInfo *ff);
     void pack_ffs();
@@ -242,13 +242,13 @@ void MachXO2Packer::print_logic_usage()
     }
 
     // Gets the relative xy-position of a cell in a macro
-    /*std::pair<int, int> MachXO2Packer::get_macro_cell_xy(const CellInfo *ci)
+    std::pair<int, int> MachXO2Packer::get_macro_cell_xy(const CellInfo *ci)
     {
         if (ci->cluster != ClusterId())
             return {ci->constr_x, ci->constr_y};
         else
             return {0, 0};
-    }*/
+    }
 
     // Relatively constrain one cell to another
     void MachXO2Packer::rel_constr_cells(CellInfo *a, CellInfo *b, int dz)
@@ -296,10 +296,8 @@ void MachXO2Packer::print_logic_usage()
     // This reuses the tile validity code
     bool MachXO2Packer::can_add_flipflop_to_macro(CellInfo *comb, CellInfo *ff)
     {
-        // TODO: tile validity checking
-        return false;
-/*
-        Arch::LogicTileStatus lts;
+        MachXO2Impl::LogicTileStatus lts;
+        std::array<MachXO2CellInfo, 8 * (1 << MachXO2Impl::lc_idx_shift)> infos{};
         std::fill(lts.cells.begin(), lts.cells.end(), nullptr);
         lts.tile_dirty = true;
         for (auto &sl : lts.slices)
@@ -311,9 +309,9 @@ void MachXO2Packer::print_logic_usage()
             int z = get_macro_cell_z(ci);
             auto &slot = lts.cells.at(z);
             NPNR_ASSERT(slot == nullptr);
-            slot = ci;
             // Make sure fields needed for validity checking are set correctly
-            ctx->assign_arch_info_for_cell(ci);
+            uarch->assign_arch_info_for_cell(ci, infos.at(z));
+            slot = &infos.at(z);
         };
 
         if (comb->cluster != ClusterId()) {
@@ -329,10 +327,9 @@ void MachXO2Packer::print_logic_usage()
         int ff_z = get_macro_cell_z(comb) + (MachXO2Impl::BEL_FF - MachXO2Impl::BEL_COMB);
         if (lts.cells.at(ff_z) != nullptr)
             return false;
-        ctx->assign_arch_info_for_cell(ff);
-        lts.cells.at(ff_z) = ff;
-        return ctx->slices_compatible(&lts);
-*/
+        uarch->assign_arch_info_for_cell(ff, infos.at(ff_z));
+        lts.cells.at(ff_z) = &infos.at(ff_z);
+        return uarch->slices_compatible(&lts);
     }
 
     void MachXO2Packer::pack_ffs()
@@ -1763,8 +1760,7 @@ void MachXO2Impl::pack()
     packer.pack();
 }
 
-/*
-void Arch::assign_arch_info_for_cell(CellInfo *ci)
+void MachXO2Impl::assign_arch_info_for_cell(CellInfo *ci, MachXO2CellInfo &info) const
 {
     auto get_port_net = [&](CellInfo *ci, IdString p) {
         NetInfo *n = ci->getPort(p);
@@ -1772,85 +1768,85 @@ void Arch::assign_arch_info_for_cell(CellInfo *ci)
     };
     if (ci->type == id_TRELLIS_COMB) {
         std::string mode = str_or_default(ci->params, id_MODE, "LOGIC");
-        ci->combInfo.flags = ArchCellInfo::COMB_NONE;
+        info.combInfo.flags = MachXO2CellInfo::COMB_NONE;
         if (mode == "CCU2")
-            ci->combInfo.flags |= ArchCellInfo::COMB_CARRY;
+            info.combInfo.flags |= MachXO2CellInfo::COMB_CARRY;
         if (mode == "DPRAM") {
-            ci->combInfo.flags |= ArchCellInfo::COMB_LUTRAM;
+            info.combInfo.flags |= MachXO2CellInfo::COMB_LUTRAM;
             std::string wckmux = str_or_default(ci->params, id_WCKMUX, "WCK");
             if (wckmux == "INV")
-                ci->combInfo.flags |= ArchCellInfo::COMB_RAM_WCKINV;
+                info.combInfo.flags |= MachXO2CellInfo::COMB_RAM_WCKINV;
             std::string wremux = str_or_default(ci->params, id_WREMUX, "WRE");
             if (wremux == "INV" || wremux == "0")
-                ci->combInfo.flags |= ArchCellInfo::COMB_RAM_WREINV;
-            ci->combInfo.ram_wck = get_port_net(ci, id_WCK);
-            ci->combInfo.ram_wre = get_port_net(ci, id_WRE);
+                info.combInfo.flags |= MachXO2CellInfo::COMB_RAM_WREINV;
+            info.combInfo.ram_wck = get_port_net(ci, id_WCK);
+            info.combInfo.ram_wre = get_port_net(ci, id_WRE);
         }
         if (mode == "RAMW_BLOCK")
-            ci->combInfo.flags |= ArchCellInfo::COMB_RAMW_BLOCK;
+            info.combInfo.flags |= MachXO2CellInfo::COMB_RAMW_BLOCK;
         if (ci->getPort(id_F1) != nullptr)
-            ci->combInfo.flags |= ArchCellInfo::COMB_MUX5;
+            info.combInfo.flags |= MachXO2CellInfo::COMB_MUX5;
         if (ci->getPort(id_FXA) != nullptr || ci->getPort(id_FXB) != nullptr) {
-            ci->combInfo.flags |= ArchCellInfo::COMB_MUX6;
+            info.combInfo.flags |= MachXO2CellInfo::COMB_MUX6;
             NetInfo *fxa = ci->getPort(id_FXA);
-            if (fxa != nullptr)
-                ci->combInfo.mux_fxad = fxa->driver.cell;
+            if (fxa != nullptr && fxa->driver.cell != nullptr && !cell_info.empty())
+                info.combInfo.mux_fxad = &cell_info.at(fxa->driver.cell->flat_index);
         }
     } else if (ci->type == id_TRELLIS_FF) {
-        ci->ffInfo.flags = ArchCellInfo::FF_NONE;
+        info.ffInfo.flags = MachXO2CellInfo::FF_NONE;
         if (str_or_default(ci->params, id_GSR, "ENABLED") == "ENABLED")
-            ci->ffInfo.flags |= ArchCellInfo::FF_GSREN;
+            info.ffInfo.flags |= MachXO2CellInfo::FF_GSREN;
         if (str_or_default(ci->params, id_SRMODE, "LSR_OVER_CE") == "ASYNC")
-            ci->ffInfo.flags |= ArchCellInfo::FF_ASYNC;
+            info.ffInfo.flags |= MachXO2CellInfo::FF_ASYNC;
         if (ci->getPort(id_M) != nullptr)
-            ci->ffInfo.flags |= ArchCellInfo::FF_M_USED;
+            info.ffInfo.flags |= MachXO2CellInfo::FF_M_USED;
         std::string clkmux = str_or_default(ci->params, id_CLKMUX, "CLK");
         std::string cemux = str_or_default(ci->params, id_CEMUX, "CE");
         std::string lsrmux = str_or_default(ci->params, id_LSRMUX, "LSR");
         if (clkmux == "INV" || clkmux == "0")
-            ci->ffInfo.flags |= ArchCellInfo::FF_CLKINV;
+            info.ffInfo.flags |= MachXO2CellInfo::FF_CLKINV;
         if (cemux == "INV" || cemux == "0")
-            ci->ffInfo.flags |= ArchCellInfo::FF_CEINV;
+            info.ffInfo.flags |= MachXO2CellInfo::FF_CEINV;
         if (cemux == "1" || cemux == "0")
-            ci->ffInfo.flags |= ArchCellInfo::FF_CECONST;
+            info.ffInfo.flags |= MachXO2CellInfo::FF_CECONST;
         if (lsrmux == "INV")
-            ci->ffInfo.flags |= ArchCellInfo::FF_LSRINV;
-        ci->ffInfo.clk_sig = get_port_net(ci, id_CLK);
-        ci->ffInfo.ce_sig = get_port_net(ci, id_CE);
-        ci->ffInfo.lsr_sig = get_port_net(ci, id_LSR);
+            info.ffInfo.flags |= MachXO2CellInfo::FF_LSRINV;
+        info.ffInfo.clk_sig = get_port_net(ci, id_CLK);
+        info.ffInfo.ce_sig = get_port_net(ci, id_CE);
+        info.ffInfo.lsr_sig = get_port_net(ci, id_LSR);
     } else if (ci->type == id_DP8KC) {
-        ci->ramInfo.is_pdp = (int_or_default(ci->params, id_DATA_WIDTH_A, 0) == 18);
+        info.ramInfo.is_pdp = (int_or_default(ci->params, id_DATA_WIDTH_A, 0) == 18);
 
         // Output register mode (REGMODE_{A,B}). Valid options are 'NOREG' and 'OUTREG'.
         std::string regmode_a = str_or_default(ci->params, id_REGMODE_A, "NOREG");
         if (regmode_a != "NOREG" && regmode_a != "OUTREG")
-            log_error("DP8KC %s has invalid REGMODE_A configuration '%s'\n", ci->name.c_str(this), regmode_a.c_str());
+            log_error("DP8KC %s has invalid REGMODE_A configuration '%s'\n", ci->name.c_str(ctx), regmode_a.c_str());
         std::string regmode_b = str_or_default(ci->params, id_REGMODE_B, "NOREG");
         if (regmode_b != "NOREG" && regmode_b != "OUTREG")
-            log_error("DP8KC %s has invalid REGMODE_B configuration '%s'\n", ci->name.c_str(this), regmode_b.c_str());
-        ci->ramInfo.is_output_a_registered = regmode_a == "OUTREG";
-        ci->ramInfo.is_output_b_registered = regmode_b == "OUTREG";
+            log_error("DP8KC %s has invalid REGMODE_B configuration '%s'\n", ci->name.c_str(ctx), regmode_b.c_str());
+        info.ramInfo.is_output_a_registered = regmode_a == "OUTREG";
+        info.ramInfo.is_output_b_registered = regmode_b == "OUTREG";
 
         // Based on the REGMODE, we have different timing lookup tables.
-        if (!ci->ramInfo.is_output_a_registered && !ci->ramInfo.is_output_b_registered) {
-            ci->ramInfo.regmode_timing_id = id_DP8KC_REGMODE_A_NOREG_REGMODE_B_NOREG;
-        } else if (!ci->ramInfo.is_output_a_registered && ci->ramInfo.is_output_b_registered) {
-            ci->ramInfo.regmode_timing_id = id_DP8KC_REGMODE_A_NOREG_REGMODE_B_OUTREG;
-        } else if (ci->ramInfo.is_output_a_registered && !ci->ramInfo.is_output_b_registered) {
-            ci->ramInfo.regmode_timing_id = id_DP8KC_REGMODE_A_OUTREG_REGMODE_B_NOREG;
-        } else if (ci->ramInfo.is_output_a_registered && ci->ramInfo.is_output_b_registered) {
-            ci->ramInfo.regmode_timing_id = id_DP8KC_REGMODE_A_OUTREG_REGMODE_B_OUTREG;
+        if (!info.ramInfo.is_output_a_registered && !info.ramInfo.is_output_b_registered) {
+            info.ramInfo.regmode_timing_id = id_DP8KC_REGMODE_A_NOREG_REGMODE_B_NOREG;
+        } else if (!info.ramInfo.is_output_a_registered && info.ramInfo.is_output_b_registered) {
+            info.ramInfo.regmode_timing_id = id_DP8KC_REGMODE_A_NOREG_REGMODE_B_OUTREG;
+        } else if (info.ramInfo.is_output_a_registered && !info.ramInfo.is_output_b_registered) {
+            info.ramInfo.regmode_timing_id = id_DP8KC_REGMODE_A_OUTREG_REGMODE_B_NOREG;
+        } else if (info.ramInfo.is_output_a_registered && info.ramInfo.is_output_b_registered) {
+            info.ramInfo.regmode_timing_id = id_DP8KC_REGMODE_A_OUTREG_REGMODE_B_OUTREG;
         }
     }
 }
 
-void Arch::assignArchInfo()
+void MachXO2Impl::assignArchInfo()
 {
-    for (auto &cell : cells) {
+    cell_info.resize(ctx->cells.size());
+    for (auto &cell : ctx->cells) {
         CellInfo *ci = cell.second.get();
-        assign_arch_info_for_cell(ci);
+        assign_arch_info_for_cell(ci, cell_info.at(ci->flat_index));
     }
 }
-*/
 
 NEXTPNR_NAMESPACE_END
