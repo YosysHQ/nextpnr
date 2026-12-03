@@ -218,7 +218,7 @@ std::string MachXO2Impl::get_pip_tilename(PipId pip) const
 {
     auto tileloc = tile_extra_data(ctx->chip_info, pip.tile);
     for (auto &tn : tileloc->tiles) {
-        if (tn.type == chip_pip_info(ctx->chip_info, pip).type)
+        if (tn.type == int32_t(chip_pip_info(ctx->chip_info, pip).type))
             return IdString(tn.name).str(ctx);
     }
     NPNR_ASSERT_FALSE("failed to find Pip tile");
