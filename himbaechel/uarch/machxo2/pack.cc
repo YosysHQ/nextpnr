@@ -96,19 +96,6 @@ private:
     void place_globals();
 
     // Constraints
-    //bool equal_constant(NetInfo *a, NetInfo *b);
-    //struct EdgeClockInfo
-    //{
-    //    CellInfo *buffer = nullptr;
-    //    NetInfo *unbuf = nullptr;
-    //    NetInfo *buf = nullptr;
-    //};
-
-    //std::map<std::pair<int, int>, EdgeClockInfo> eclks;
-    //std::map<NetInfo *, int> bridge_side_hint;
-
-    //void tie_zero(CellInfo *ci, IdString port);
-
     void generate_constraints();
 
 
@@ -117,21 +104,6 @@ private:
 
     pool<IdString> packed_cells;
     std::vector<std::unique_ptr<CellInfo>> new_cells;
-
-/*
-    struct SliceUsage
-    {
-        bool lut0_used = false, lut1_used = false;
-        bool ccu2_used = false, dpram_used = false, ramw_used = false;
-        bool ff0_used = false, ff1_used = false;
-        bool mux5_used = false, muxx_used = false;
-    };
-
-    dict<IdString, SliceUsage> sliceUsage;
-    dict<IdString, IdString> lutffPairs;
-    dict<IdString, IdString> fflutPairs;
-    dict<IdString, IdString> lutPairs;
-*/
 };
 
 void MachXO2Packer::read_lpf()
@@ -1251,37 +1223,6 @@ void MachXO2Packer::pack_io()
         }
     }
 
-    // Check if two nets have identical constant drivers
-/*    bool MachXO2Packer::equal_constant(NetInfo *a, NetInfo *b)
-    {
-        if (a == nullptr && b == nullptr)
-            return true;
-        if ((a == nullptr) != (b == nullptr))
-            return false;
-        if (a->driver.cell == nullptr || b->driver.cell == nullptr)
-            return (a->driver.cell == nullptr && b->driver.cell == nullptr);
-        if (a->driver.cell->type != id_GND && a->driver.cell->type != id_VCC)
-            return false;
-        return a->driver.cell->type == b->driver.cell->type;
-    }
-
-    void MachXO2Packer::tie_zero(CellInfo *ci, IdString port)
-    {
-
-        if (!ci->ports.count(port)) {
-            ci->ports[port].name = port;
-            ci->ports[port].type = PORT_IN;
-        }
-        IdString name = ctx->id(ci->name.str(ctx) + "$zero$" + port.str(ctx));
-
-        auto zero_cell = std::make_unique<CellInfo>(ctx, name, id_GND);
-        NetInfo *zero_net = ctx->createNet(name);
-        zero_cell->addOutput(id_GND);
-        zero_cell->connectPort(id_GND, zero_net);
-        ci->connectPort(port, zero_net);
-        new_cells.push_back(std::move(zero_cell));
-    }
-*/
     void MachXO2Packer::generate_constraints()
     {
         log_info("Generating derived timing constraints...\n");
