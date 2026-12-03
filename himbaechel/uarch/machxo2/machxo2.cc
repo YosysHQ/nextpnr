@@ -42,17 +42,15 @@ NEXTPNR_NAMESPACE_BEGIN
 
 namespace {
 
-const void *get_himbaechel_chipdb(const std::string &filename)
+const void *get_himbaechel_chipdb(boost::iostreams::mapped_file_source &file, const std::string &filename)
 {
-    static std::map<std::string, boost::iostreams::mapped_file_source> files;
-    if (!files.count(filename)) {
-        std::string full_filename = proc_share_dirname() + "himbaechel/" + filename;
-        if (std::filesystem::exists(full_filename))
-            files[filename].open(full_filename);
-    }
-    if (files.count(filename))
-        return files.at(filename).data();
-    return nullptr;
+    std::string full_filename = proc_share_dirname() + "himbaechel/" + filename;
+    if (!std::filesystem::exists(full_filename))
+        return nullptr;
+    file.open(full_filename);
+    if (!file.is_open())
+        return nullptr;
+    return file.data();
 }
 
 const MachXO2ChipExtraDataPOD *get_extra_data(const RelPtr<ChipInfoPOD> *db_ptr)
@@ -60,14 +58,15 @@ const MachXO2ChipExtraDataPOD *get_extra_data(const RelPtr<ChipInfoPOD> *db_ptr)
     return reinterpret_cast<const MachXO2ChipExtraDataPOD *>(db_ptr->get()->extra_data.get());
 }
 
-static void get_chip_info(std::string device, std::string *chipdb_name, const char **device_name,
-                          const char **package_name, int *device_speed)
+static void get_chip_info(std::string device, std::string *chipdb_name, std::string *device_name,
+                          std::string *package_name, int *device_speed)
 {
     std::stringstream ss(available_devices);
     std::string name;
     while (getline(ss, name, ';')) {
         std::string chipdb = stringf("machxo2/chipdb-%s.bin", name.c_str());
-        auto db_ptr = reinterpret_cast<const RelPtr<ChipInfoPOD> *>(get_himbaechel_chipdb(chipdb));
+        boost::iostreams::mapped_file_source file;
+        auto db_ptr = reinterpret_cast<const RelPtr<ChipInfoPOD> *>(get_himbaechel_chipdb(file, chipdb));
         if (!db_ptr)
             continue; // chipdb not available
         for (auto &chip : get_extra_data(db_ptr)->variants) {
@@ -97,7 +96,8 @@ static void list_devices()
     std::string name;
     while (getline(ss, name, ';')) {
         std::string chipdb = stringf("machxo2/chipdb-%s.bin", name.c_str());
-        auto db_ptr = reinterpret_cast<const RelPtr<ChipInfoPOD> *>(get_himbaechel_chipdb(chipdb));
+        boost::iostreams::mapped_file_source file;
+        auto db_ptr = reinterpret_cast<const RelPtr<ChipInfoPOD> *>(get_himbaechel_chipdb(file, chipdb));
         if (!db_ptr)
             continue; // chipdb not available
         for (auto &chip : get_extra_data(db_ptr)->variants) {

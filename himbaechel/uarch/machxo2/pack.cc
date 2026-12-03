@@ -678,7 +678,7 @@ void MachXO2Packer::pack_io()
                     BelId pinBel = ctx->get_package_pin_bel(ctx->id(pin));
                     if (pinBel == BelId()) {
                         log_error("IO pin '%s' constrained to pin '%s', which does not exist for package '%s'.\n",
-                                    trio->name.c_str(ctx), pin.c_str(), uarch->package_name);
+                                    trio->name.c_str(ctx), pin.c_str(), uarch->package_name.c_str());
                     } else {
                         log_info("pin '%s' constrained to Bel '%s'.\n", trio->name.c_str(ctx),
                                     ctx->nameOfBel(pinBel));

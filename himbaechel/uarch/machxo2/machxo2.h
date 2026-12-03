@@ -141,8 +141,8 @@ struct MachXO2Impl : HimbaechelAPI
                  int32_t src_id, WireId dst, IdString dst_type, int32_t dst_id) override;
 
     std::string device;
-    const char *device_name = nullptr;
-    const char *package_name = nullptr;
+    std::string device_name;
+    std::string package_name;
     int device_speed = 0;
 
     enum class LutPermRule
