@@ -25,6 +25,8 @@
 
 NEXTPNR_NAMESPACE_BEGIN
 
+namespace machxo2 {
+
 std::unique_ptr<CellInfo> create_machxo2_cell(Context *ctx, IdString type, std::string name)
 {
     static int auto_idx = 0;
@@ -311,5 +313,7 @@ void nxio_to_tr(Context *ctx, CellInfo *nxio, CellInfo *trio, std::vector<std::u
         todelete_cells.insert(tbuf->name);
     }
 }
+
+} // namespace machxo2
 
 NEXTPNR_NAMESPACE_END

@@ -28,6 +28,7 @@
 
 NEXTPNR_NAMESPACE_BEGIN
 
+namespace machxo2 {
 // Create a MachXO2 arch cell and return it
 // Name will be automatically assigned if not specified
 std::unique_ptr<CellInfo> create_machxo2_cell(Context *ctx, IdString type, std::string name = "");
@@ -56,6 +57,8 @@ void dram_to_comb(Context *ctx, CellInfo *ram, CellInfo *comb, CellInfo *ramw, i
 // Convert a nextpnr IO buffer to a TRELLIS_IO
 void nxio_to_tr(Context *ctx, CellInfo *nxio, CellInfo *trio, std::vector<std::unique_ptr<CellInfo>> &created_cells,
                 pool<IdString> &todelete_cells);
+
+}; // namespace machxo2
 
 NEXTPNR_NAMESPACE_END
 

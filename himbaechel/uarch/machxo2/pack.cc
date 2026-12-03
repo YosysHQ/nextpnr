@@ -34,6 +34,8 @@
 
 NEXTPNR_NAMESPACE_BEGIN
 
+using namespace machxo2;
+
 namespace {
 
 static bool is_nextpnr_iob(Context *ctx, CellInfo *cell)
