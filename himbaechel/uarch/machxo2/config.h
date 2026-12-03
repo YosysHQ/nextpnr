@@ -39,8 +39,6 @@ struct ConfigArc
 
 std::ostream &operator<<(std::ostream &out, const ConfigArc &arc);
 
-std::istream &operator>>(std::istream &in, ConfigArc &arc);
-
 // A configuration setting in a tile that takes one or more bits (such as LUT init)
 struct ConfigWord
 {
@@ -50,8 +48,6 @@ struct ConfigWord
 };
 
 std::ostream &operator<<(std::ostream &out, const ConfigWord &cw);
-
-std::istream &operator>>(std::istream &in, ConfigWord &cw);
 
 // A configuration setting in a tile that takes an enumeration value (such as IO type)
 struct ConfigEnum
@@ -63,8 +59,6 @@ struct ConfigEnum
 
 std::ostream &operator<<(std::ostream &out, const ConfigEnum &ce);
 
-std::istream &operator>>(std::istream &in, ConfigEnum &ce);
-
 // An unknown bit, specified by position only
 struct ConfigUnknown
 {
@@ -73,8 +67,6 @@ struct ConfigUnknown
 };
 
 std::ostream &operator<<(std::ostream &out, const ConfigUnknown &tc);
-
-std::istream &operator>>(std::istream &in, ConfigUnknown &ce);
 
 struct TileConfig
 {
@@ -90,14 +82,11 @@ struct TileConfig
     void add_unknown(int frame, int bit);
 
     std::string to_string() const;
-    static TileConfig from_string(const std::string &str);
 
     bool empty() const;
 };
 
 std::ostream &operator<<(std::ostream &out, const TileConfig &tc);
-
-std::istream &operator>>(std::istream &in, TileConfig &ce);
 
 // A group of tiles to configure at once for a particular feature that is split across tiles
 // TileGroups are currently for non-routing configuration only
@@ -121,8 +110,6 @@ class ChipConfig
 };
 
 std::ostream &operator<<(std::ostream &out, const ChipConfig &cc);
-
-std::istream &operator>>(std::istream &in, ChipConfig &cc);
 
 NEXTPNR_NAMESPACE_END
 
