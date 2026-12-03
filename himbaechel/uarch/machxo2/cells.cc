@@ -31,7 +31,7 @@ std::unique_ptr<CellInfo> create_machxo2_cell(Context *ctx, IdString type, std::
 {
     static int auto_idx = 0;
     IdString name_id =
-            name.empty() ? ctx->id("$nextpnr_" + type.str(ctx) + "_" + std::to_string(auto_idx++)) : ctx->id(name);
+            name.empty() ? ctx->idf("$nextpnr_%s_%d", type.c_str(ctx), auto_idx++) : ctx->id(name);
     auto new_cell = std::make_unique<CellInfo>(ctx, name_id, type);
 
     if (type == id_TRELLIS_COMB) {
@@ -164,20 +164,19 @@ void dram_to_ramw_split(Context *ctx, CellInfo *ram, CellInfo *ramw)
 
 void ccu2_to_comb(Context *ctx, CellInfo *ccu, CellInfo *comb, NetInfo *internal_carry, int i)
 {
-    std::string ii = std::to_string(i);
     if (comb->hierpath == IdString())
         comb->hierpath = ccu->hierpath;
 
     comb->params[id_MODE] = std::string("CCU2");
-    comb->params[id_INITVAL] = get_or_default(ccu->params, ctx->id("INIT" + ii), Property(0, 16));
-    comb->params[id_CCU2_INJECT1] = str_or_default(ccu->params, ctx->id("INJECT1_" + ii), "YES");
+    comb->params[id_INITVAL] = get_or_default(ccu->params, ctx->idf("INIT%d", i), Property(0, 16));
+    comb->params[id_CCU2_INJECT1] = str_or_default(ccu->params, ctx->idf("INJECT1_%d", i), "YES");
 
-    ccu->movePortTo(ctx->id("A" + ii), comb, id_A);
-    ccu->movePortTo(ctx->id("B" + ii), comb, id_B);
-    ccu->movePortTo(ctx->id("C" + ii), comb, id_C);
-    ccu->movePortTo(ctx->id("D" + ii), comb, id_D);
+    ccu->movePortTo(ctx->idf("A%d", i), comb, id_A);
+    ccu->movePortTo(ctx->idf("B%d", i), comb, id_B);
+    ccu->movePortTo(ctx->idf("C%d", i), comb, id_C);
+    ccu->movePortTo(ctx->idf("D%d", i), comb, id_D);
 
-    ccu->movePortTo(ctx->id("S" + ii), comb, id_F);
+    ccu->movePortTo(ctx->idf("S%d", i), comb, id_F);
 
     if (i == 0) {
         ccu->movePortTo(id_CIN, comb, id_FCI);
@@ -228,9 +227,8 @@ void dram_to_comb(Context *ctx, CellInfo *ram, CellInfo *comb, CellInfo *ramw, i
     ramw->connectPorts(id_WADO3, comb, id_WAD3);
 
     NPNR_ASSERT(index < 4);
-    std::string ii = std::to_string(index);
-    ramw->connectPorts(ctx->id("WDO" + ii), comb, id_WD);
-    ram->movePortTo(ctx->id("DO[" + ii + "]"), comb, id_F);
+    ramw->connectPorts(ctx->idf("WDO%d", index), comb, id_WD);
+    ram->movePortTo(ctx->idf("DO[%d]", index), comb, id_F);
 
     for (auto &attr : ram->attrs)
         comb->attrs[attr.first] = attr.second;
@@ -264,16 +262,16 @@ void nxio_to_tr(Context *ctx, CellInfo *nxio, CellInfo *trio, std::vector<std::u
     // Rename I/O nets to avoid conflicts
     if (donet != nullptr && donet->name == nxio->name)
         if (donet)
-            ctx->renameNet(donet->name, ctx->id(donet->name.str(ctx) + "$TRELLIS_IO_OUT"));
+            ctx->renameNet(donet->name, ctx->idf("%s$TRELLIS_IO_OUT", donet->name.c_str(ctx)));
     if (dinet != nullptr && dinet->name == nxio->name)
         if (dinet)
-            ctx->renameNet(dinet->name, ctx->id(dinet->name.str(ctx) + "$TRELLIS_IO_IN"));
+            ctx->renameNet(dinet->name, ctx->idf("%s$TRELLIS_IO_IN", dinet->name.c_str(ctx)));
 
     if (ctx->nets.count(nxio->name)) {
         int i = 0;
         IdString new_name;
         do {
-            new_name = ctx->id(nxio->name.str(ctx) + "$rename$" + std::to_string(i++));
+            new_name = ctx->idf("%s$rename$%d", nxio->name.c_str(ctx), i++);
         } while (ctx->nets.count(new_name));
         if (ctx->nets.at(nxio->name).get())
             ctx->renameNet(ctx->nets.at(nxio->name).get()->name, new_name);
