@@ -115,7 +115,6 @@ Arch::Arch(ArchArgs args) : args(args)
         }
     }
 
-    BaseArch::init_cell_types();
     BaseArch::init_bel_buckets();
 
     for (int i = 0; i < chip_info->width; i++)

@@ -140,7 +140,6 @@ Arch::Arch(ArchArgs args)
 
     log_info("    imported %d wires and %d pips\n", int(wires.size()), pip_count);
 
-    BaseArch::init_cell_types();
     BaseArch::init_bel_buckets();
 }
 
