@@ -81,7 +81,6 @@ struct HimbaechelAPI
     // bound (which the base generic will deal with)
     virtual bool checkBelAvail(BelId bel) const { return true; }
     // Mirror the ArchAPI functions - see archapi.md
-    virtual std::vector<IdString> getCellTypes() const;
     virtual BelBucketId getBelBucketForBel(BelId bel) const;
     virtual BelBucketId getBelBucketForCellType(IdString cell_type) const;
     virtual bool isValidBelForCellType(IdString cell_type, BelId bel) const;

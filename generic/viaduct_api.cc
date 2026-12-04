@@ -26,14 +26,14 @@ NEXTPNR_NAMESPACE_BEGIN
 
 void ViaductAPI::init(Context *ctx) { this->ctx = ctx; }
 
-std::vector<IdString> ViaductAPI::getCellTypes() const
+std::vector<IdString> ViaductAPI::getBelBuckets() const
 {
-    pool<IdString> cell_types;
-    for (auto bel : ctx->bels) {
-        cell_types.insert(bel.type);
+    pool<IdString> bel_types;
+    for (auto &bel : ctx->bels) {
+        bel_types.insert(bel.type);
     }
 
-    return std::vector<IdString>{cell_types.begin(), cell_types.end()};
+    return std::vector<IdString>{bel_types.begin(), bel_types.end()};
 }
 BelBucketId ViaductAPI::getBelBucketForBel(BelId bel) const { return ctx->getBelType(bel); }
 BelBucketId ViaductAPI::getBelBucketForCellType(IdString cell_type) const { return cell_type; }

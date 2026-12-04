@@ -129,7 +129,6 @@ Arch::Arch(ArchArgs args) : args(args)
     pip_to_net.resize(chip_info->pip_data.size());
     switches_locked.resize(chip_info->num_switches);
 
-    BaseArch::init_cell_types();
     BaseArch::init_bel_buckets();
 }
 
