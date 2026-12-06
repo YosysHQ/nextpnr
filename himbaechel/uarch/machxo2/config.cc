@@ -26,6 +26,8 @@
 
 NEXTPNR_NAMESPACE_BEGIN
 
+namespace machxo2 {
+
 #define fmt(x) (static_cast<const std::ostringstream &>(std::ostringstream() << x).str())
 
 inline std::string to_string(const std::vector<bool> &bv)
@@ -147,5 +149,7 @@ std::ostream &operator<<(std::ostream &out, const ChipConfig &cc)
     }
     return out;
 }
+
+} // namespace machxo2
 
 NEXTPNR_NAMESPACE_END

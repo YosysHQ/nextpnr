@@ -26,6 +26,8 @@
 
 NEXTPNR_NAMESPACE_BEGIN
 
+namespace machxo2 {
+
 // This represents configuration at "FASM" level, in terms of routing arcs and non-routing configuration settings -
 // either words or enums.
 
@@ -110,6 +112,8 @@ class ChipConfig
 };
 
 std::ostream &operator<<(std::ostream &out, const ChipConfig &cc);
+
+} // namespace machxo2
 
 NEXTPNR_NAMESPACE_END
 

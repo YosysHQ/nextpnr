@@ -37,6 +37,8 @@
 
 NEXTPNR_NAMESPACE_BEGIN
 
+using namespace machxo2;
+
 // These seem simple enough to do inline for now.
 namespace BaseConfigs {
 void config_empty_lcmxo2_256(ChipConfig &cc);

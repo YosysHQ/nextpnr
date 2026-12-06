@@ -2,6 +2,9 @@
 #include "nextpnr.h"
 
 NEXTPNR_NAMESPACE_BEGIN
+
+using namespace machxo2;
+
 namespace BaseConfigs {
 void config_empty_lcmxo2_256(ChipConfig &cc)
 {
