@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import json
+import re
 import sys
 from os import path
 
@@ -254,6 +255,16 @@ def get_pip_class(wire_from, wire_to):
     return class_name
 
 PIN_DIRS = {0: PinType.INPUT, 1: PinType.OUTPUT, 2: PinType.INOUT}
+GLOBAL_WIRE = re.compile(r"^(G_|BRANCH_|[UDLR]_)")
+# CIB_PIC_T_DUMMY and CIB_PIC_B_DUMMY tiles with bels of neighbouring tile placed in them
+BEL_TILE_TYPES = {
+    "LPLL": "CIB_PIC_T_DUMMY_LPLL",
+    "RPLL": "CIB_PIC_T_DUMMY_RPLL",
+    "TCLKDIV0": "CIB_PIC_T_DUMMY_CLKDIV",
+    "TDQSDLL": "CIB_PIC_T_DUMMY_DQSDLL",
+    "BCLKDIV0": "CIB_PIC_B_DUMMY_CLKDIV",
+    "BDQSDLL": "CIB_PIC_B_DUMMY_DQSDLL",
+}
 PIP_FLAG_FIXED = 0x10000
 
 @dataclass
@@ -320,52 +331,69 @@ def main():
     def get_wire_name(loc, idx):
         return "R{}C{}_{}".format(loc.y, loc.x + 1, rg.to_str(rg.tiles[loc].wires[idx].name))
 
+    def get_tile_type_name(x, y):
+        for bel in rg.tiles[pytrellis.Location(x, y)].bels:
+            if rg.to_str(bel.name) in BEL_TILE_TYPES:
+                return BEL_TILE_TYPES[rg.to_str(bel.name)]
+        return "+".join(t.info.type for t in chip.get_tiles_by_position(y, x))
+
+    # tile type is shared and wires are copied in tile when needed to
+    # connect out of tile, nodes will keep these connected
     nodes = {}
     def get_local_wire(tt, x, y, wire):
+        name = rg.to_str(rg.tiles[wire.rel].wires[wire.id].name)
         # NOTE: rel.x, rel.y are absolute coordinates
-        if (wire.rel.x, wire.rel.y) == (x, y):
-            return rg.to_str(rg.tiles[wire.rel].wires[wire.id].name)
-        # Wire that is in another tile gets copy, and
-        # we create node that connect all of them
-        name = get_wire_name(wire.rel, wire.id)
+        if (wire.rel.x, wire.rel.y) != (x, y):
+            node = nodes.setdefault((wire.rel.x, wire.rel.y, wire.id), {(wire.rel.x, wire.rel.y): name})
+            if not GLOBAL_WIRE.match(name):
+                name = f"X{wire.rel.x - x}Y{wire.rel.y - y}_{name}"
+            node[(x, y)] = name
         if not tt.has_wire(name):
             tt.create_wire(name)
-            key = (wire.rel.x, wire.rel.y, wire.id)
-            if key not in nodes:
-                nodes[key] = [NodeWire(wire.rel.x, wire.rel.y, rg.to_str(rg.tiles[wire.rel].wires[wire.id].name))]
-            nodes[key].append(NodeWire(x, y, name))
         return name
 
+    tile_types = {}
+    pips = set()
     for y in range(height):
         for x in range(width):
             tile = rg.tiles[pytrellis.Location(x, y)]
-            # TODO: fix with proper tile type
-            tt = ch.create_tile_type(f"R{y}C{x}")
+            tt_name = get_tile_type_name(x, y)
+            is_new = tt_name not in tile_types
+            if is_new:
+                tile_types[tt_name] = ch.create_tile_type(tt_name)
+            tt = tile_types[tt_name]
             for wire in tile.wires:
-                tt.create_wire(rg.to_str(wire.name))
-            for bel in tile.bels:
-                bel_type = rg.to_str(bel.type)
-                if bel_type == "PIO":
-                    bel_type = "TRELLIS_IO"
-                b = tt.create_bel(rg.to_str(bel.name), bel_type, bel.z)
-                if bel_type == "DCCA":
-                    b.flags |= BEL_FLAG_GLOBAL
-                for pin in bel.wires:
-                    tt.add_bel_pin(b, rg.to_str(pin.pin), rg.to_str(tile.wires[pin.wire.id].name), PIN_DIRS[pin.dir])
+                if not tt.has_wire(rg.to_str(wire.name)):
+                    tt.create_wire(rg.to_str(wire.name))
+            if is_new:
+                for bel in tile.bels:
+                    bel_type = rg.to_str(bel.type)
+                    if bel_type == "PIO":
+                        bel_type = "TRELLIS_IO"
+                    b = tt.create_bel(rg.to_str(bel.name), bel_type, bel.z)
+                    if bel_type == "DCCA":
+                        b.flags |= BEL_FLAG_GLOBAL
+                    for pin in bel.wires:
+                        tt.add_bel_pin(b, rg.to_str(pin.pin), rg.to_str(tile.wires[pin.wire.id].name), PIN_DIRS[pin.dir])
+            assert len(tile.bels) == len(tt.bels), tt_name
             for arc in tile.arcs:
-                pip = tt.create_pip(get_local_wire(tt, x, y, arc.srcWire), get_local_wire(tt, x, y, arc.sinkWire),
-                                    get_pip_class(get_wire_name(arc.srcWire.rel, arc.srcWire.id),
-                                                  get_wire_name(arc.sinkWire.rel, arc.sinkWire.id)))
+                src = get_local_wire(tt, x, y, arc.srcWire)
+                dst = get_local_wire(tt, x, y, arc.sinkWire)
+                if (tt_name, src, dst) in pips:
+                    continue
+                pips.add((tt_name, src, dst))
+                pip = tt.create_pip(src, dst, get_pip_class(get_wire_name(arc.srcWire.rel, arc.srcWire.id),
+                                                            get_wire_name(arc.sinkWire.rel, arc.sinkWire.id)))
                 pip.pip_type = ch.strs.id(rg.to_str(arc.tiletype))
                 pip.flags = arc.lutperm_flags & 0xFFFF
                 if arc.cls != 0:
                     pip.flags |= PIP_FLAG_FIXED
-            inst = ch.set_tile_type(x, y, f"R{y}C{x}")
+            inst = ch.set_tile_type(x, y, tt_name)
             inst.extra_data = TileExtraData([(ch.strs.id(t.info.name), ch.strs.id(t.info.type))
                                              for t in chip.get_tiles_by_position(y, x)])
 
     for node in nodes.values():
-        ch.add_node(node)
+        ch.add_node([NodeWire(x, y, name) for (x, y), name in node.items()])
 
     process_pio_db(ch, rg, chip.info.family, chip.info.name)
     process_devices_db(chip.info.family, chip.info.name)
