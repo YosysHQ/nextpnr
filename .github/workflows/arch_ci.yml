@@ -9,13 +9,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: [mistral, ice40, ecp5, generic, nexus, machxo2, himbaechel, rust]
+        arch: [mistral, ice40, ecp5, generic, nexus, himbaechel, rust]
     runs-on: ubuntu-latest
     env:
       DEPS_PATH: ${{ github.workspace }}/deps
       YOSYS_REVISION: 730d71aa76472ca83352e621c5da7636e71bb01b
       ICESTORM_REVISION: 68044cc4dac829729ccd0ee88d0780525b515746
-      TRELLIS_REVISION: 2d12005ab9703ff60603d7ae91dca254939e671f
+      TRELLIS_REVISION: 40ce64597a881040964a1f737af36f2dd351d4df
       PRJOXIDE_REVISION: be5891272a783f6c7d890da7f8dbf663dcaf61f4
       MISTRAL_REVISION: ebfc0dd2cc7d6d2159b641a397c88554840e93c9
       APYCULA_REVISION: 0.8.2a1
@@ -65,13 +65,13 @@ jobs:
       with:
         path: .trellis
         key: cache-trellis-${{ env.TRELLIS_REVISION }}-r4
-      if: matrix.arch == 'ecp5' || matrix.arch == 'machxo2'
+      if: matrix.arch == 'ecp5' || matrix.arch == 'himbaechel'
 
     - name: Build trellis
       run: |
         source ./.github/ci/build_common.sh
         build_trellis
-      if: (matrix.arch == 'ecp5' || matrix.arch == 'machxo2') && steps.cache-trellis.outputs.cache-hit != 'true'
+      if: (matrix.arch == 'ecp5' || matrix.arch == 'himbaechel') && steps.cache-trellis.outputs.cache-hit != 'true'
 
     - name: Cache prjoxide installation
       uses: actions/cache@v4
