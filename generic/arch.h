@@ -332,19 +332,17 @@ struct Arch : BaseArch<ArchRanges>
     bool place() override;
     bool route() override;
 
-    std::vector<IdString> getCellTypes() const override
-    {
+
+    std::vector<BelBucketId> getBelBuckets() const override {
         if (uarch)
-            return uarch->getCellTypes();
-        pool<IdString> cell_types;
-        for (auto bel : bels) {
-            cell_types.insert(bel.type);
+            return uarch->getBelBuckets();
+        pool<IdString> bel_types;
+        for (auto &bel : bels) {
+            bel_types.insert(bel.type);
         }
 
-        return std::vector<IdString>{cell_types.begin(), cell_types.end()};
-    }
-
-    std::vector<BelBucketId> getBelBuckets() const override { return getCellTypes(); }
+        return std::vector<IdString>{bel_types.begin(), bel_types.end()};
+    };
 
     IdString getBelBucketName(BelBucketId bucket) const override { return bucket; }
 

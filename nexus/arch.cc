@@ -178,7 +178,6 @@ Arch::Arch(ArchArgs args) : args(args)
     if (!speed_grade)
         log_error("Unknown speed grade '%s'.\n", speed.c_str());
 
-    BaseArch::init_cell_types();
     BaseArch::init_bel_buckets();
 
     if (device == "LIFCL-17") {

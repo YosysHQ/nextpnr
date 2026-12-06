@@ -25,13 +25,6 @@ NEXTPNR_NAMESPACE_BEGIN
 
 void HimbaechelAPI::init(Context *ctx) { this->ctx = ctx; }
 
-std::vector<IdString> HimbaechelAPI::getCellTypes() const
-{
-    std::vector<IdString> result;
-    // TODO
-    return result;
-}
-
 BelBucketId HimbaechelAPI::getBelBucketForBel(BelId bel) const { return ctx->getBelType(bel); }
 
 BelBucketId HimbaechelAPI::getBelBucketForCellType(IdString cell_type) const { return cell_type; }

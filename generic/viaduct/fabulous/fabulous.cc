@@ -105,7 +105,7 @@ struct FabulousImpl : ViaductAPI
         carry_predict_delay = pe_or("carryPredictDelay", 0.5);
         ctx->delay_epsilon = pe_or("delayEpsilon", 0.25);
         ctx->ripup_penalty = pe_or("ripupPenalty", 0.5);
-        // nanoseconds per unit of the pips file's integer delay column
+        // nanoseconds per unit of the pips file's delay column
         double pip_delay_scale = pe_or("pipDelayScale", 0.05);
         for (auto &kv : pe)
             if (!known_keys.count(kv.first))
@@ -560,7 +560,7 @@ struct FabulousImpl : ViaductAPI
             IdString src_port = csv.next_field().to_id(ctx);
             IdString dst_tile = csv.next_field().to_id(ctx);
             IdString dst_port = csv.next_field().to_id(ctx);
-            int delay = csv.next_field().to_int();
+            float delay = parse_float(csv.next_field()); // fractional ns, see pipDelayScale
             IdString pip_name = csv.next_field().to_id(ctx);
             WireId src_wire = get_wire(src_tile, src_port, src_port);
             WireId dst_wire = get_wire(dst_tile, dst_port, dst_port);

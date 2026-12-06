@@ -145,6 +145,61 @@ IdString ff_clock_port(const CellInfo *cell)
             return p;
     return id_CLK_INT;
 }
+
+IdString cplines_source(const CellInfo *cell, IdString out)
+{
+    auto p = [&](IdString id) { return int_or_default(cell->params, id, 0) != 0; };
+    bool sel_x = p(id_C_SELX);
+    bool sel_y1 = p(id_C_SELY1);
+    bool sel_y2 = p(id_C_SELY2);
+    bool sel_c = p(id_C_SEL_C);
+    bool sel_p = p(id_C_SEL_P);
+    bool y12 = p(id_C_Y12);
+
+    if (out == id_COUTX) {
+        if (!p(id_C_CX_I))
+            return id_CINX;
+        if (!sel_c)
+            return sel_x ? id_OUT2 : id_OUT1;
+        return sel_x ? (y12 ? id_CINY2 : id_CINY1) : id_COMPOUT;
+    }
+    if (out == id_COUTY1) {
+        if (!p(id_C_CY1_I))
+            return id_CINY1;
+        if (!sel_c)
+            return sel_y1 ? id_OUT1 : id_OUT2;
+        return sel_y1 ? id_CINX : id_COMPOUT;
+    }
+    if (out == id_COUTY2) {
+        if (!p(id_C_CY2_I))
+            return id_CINY2;
+        if (!sel_c)
+            return sel_y2 ? id_OUT2 : id_OUT1;
+        return sel_y2 ? id_CINX : id_COMPOUT;
+    }
+    if (out == id_POUTX) {
+        if (!p(id_C_PX_I))
+            return id_PINX;
+        if (!sel_p)
+            return sel_x ? id_OUT1 : id_OUT2;
+        return sel_x ? (y12 ? id_PINY2 : id_PINY1) : id_COMPOUT;
+    }
+    if (out == id_POUTY1) {
+        if (!p(id_C_PY1_I))
+            return id_PINY1;
+        if (!sel_p)
+            return sel_y1 ? id_OUT2 : id_OUT1;
+        return sel_y1 ? id_PINX : id_COMPOUT;
+    }
+    if (out == id_POUTY2) {
+        if (!p(id_C_PY2_I))
+            return id_PINY2;
+        if (!sel_p)
+            return sel_y2 ? id_OUT1 : id_OUT2;
+        return sel_y2 ? id_PINX : id_COMPOUT;
+    }
+    return IdString();
+}
 } // namespace
 
 bool GateMateImpl::getCellDelay(const CellInfo *cell, IdString fromPort, IdString toPort, DelayQuad &delay) const
@@ -209,10 +264,19 @@ bool GateMateImpl::getCellDelay(const CellInfo *cell, IdString fromPort, IdStrin
         return false;
     } else if (cell->type.in(id_CPE_CPLINES)) {
         // Only report the input->output connection the router actually configured
+        bool routed = false;
         auto bt = pass_backtrace.find(cell->name);
         if (bt != pass_backtrace.end()) {
             auto src = bt->second.find(toPort);
-            if (src != bt->second.end() && cell->getPort(src->second) != nullptr && src->second != fromPort)
+            if (src != bt->second.end() && cell->getPort(src->second) != nullptr) {
+                if (src->second != fromPort)
+                    return false;
+                routed = true;
+            }
+        }
+        if (!routed) {
+            IdString src = cplines_source(cell, toPort);
+            if (src != IdString() && src != fromPort)
                 return false;
         }
         if (fromPort.in(id_OUT1, id_OUT2)) {

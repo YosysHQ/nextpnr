@@ -81,6 +81,7 @@ struct GowinImpl : HimbaechelAPI
         const NetInfo *dsp_5a_clk0 = nullptr, *dsp_5a_clk1 = nullptr, *dsp_5a_ce0 = nullptr, *dsp_5a_ce1 = nullptr,
                       *dsp_5a_reset0 = nullptr, *dsp_5a_reset1 = nullptr;
         bool dsp_soa_reg;
+        bool dsp_soreg;
     };
     std::vector<GowinCellInfo> fast_cell_info;
     void assign_cell_info();
@@ -1190,6 +1191,7 @@ void GowinImpl::assign_cell_info()
             fc.dsp_asel = get_net(id_ASEL);
             fc.dsp_bsel = get_net(id_BSEL);
             fc.dsp_soa_reg = ci->params.count(id_SOA_REG) && ci->params.at(id_SOA_REG).as_int64() == 1;
+            fc.dsp_soreg = ci->params.count(id_SOREG) && ci->params.at(id_SOREG).as_int64() == 1;
             fc.dsp_5a_clk0 = get_net(id_CLK0);
             fc.dsp_5a_clk1 = get_net(id_CLK1);
             fc.dsp_5a_ce0 = get_net(id_CE0);
@@ -1300,11 +1302,21 @@ bool GowinImpl::dsp_valid(Loc l, IdString bel_type, bool explain_invalid) const
 
     // check for shift out register - there is only one for macro
     if (dsp_data.dsp_soa_reg) {
-        if (l.z == BelZ::MULT18X18_0_1_Z || l.z == BelZ::MULT18X18_1_1_Z || l.z == BelZ::MULT9X9_0_0_Z ||
+        if (l.z == BelZ::MULT18X18_0_0_Z || l.z == BelZ::MULT18X18_1_0_Z || l.z == BelZ::MULT9X9_0_0_Z ||
             l.z == BelZ::MULT9X9_0_1_Z || l.z == BelZ::MULT9X9_1_0_Z || l.z == BelZ::MULT9X9_1_1_Z) {
             if (explain_invalid) {
                 log_nonfatal_error(
-                        "It is not possible to place the DSP so that the SOA register is on the macro boundary.\n");
+                        "It is not possible to place the DSP SOA register on pair 0 of the macro.\n");
+            }
+            return false;
+        }
+    }
+    // PADD SOREG has the same pair 0 restriction as MULT
+    if (dsp_data.dsp_soreg) {
+        if (l.z == BelZ::PADD18_0_0_Z || l.z == BelZ::PADD18_1_0_Z || l.z == BelZ::PADD9_0_0_Z ||
+            l.z == BelZ::PADD9_0_1_Z || l.z == BelZ::PADD9_1_0_Z || l.z == BelZ::PADD9_1_1_Z) {
+            if (explain_invalid) {
+                log_nonfatal_error("It is not possible to place the PADD SOREG register on pair 0 of the macro.\n");
             }
             return false;
         }

@@ -347,37 +347,12 @@ void archcheck_buckets(const Context *ctx)
     // In particular that means cell types in a bucket should only be
     // placable in that bucket.
     for (BelBucketId bucket : ctx->getBelBuckets()) {
-
-        // Find out which cell types are in this bucket.
-        pool<IdString> cell_types_in_bucket;
-        for (IdString cell_type : ctx->getCellTypes()) {
-            if (ctx->getBelBucketForCellType(cell_type) == bucket) {
-                cell_types_in_bucket.insert(cell_type);
-            }
-        }
-
-        // Make sure that all cell types in this bucket have at least one
-        // BelId they can be placed at.
-        pool<IdString> cell_types_unused;
-
         pool<BelId> bels_in_bucket;
         for (BelId bel : ctx->getBelsInBucket(bucket)) {
             BelBucketId bucket2 = ctx->getBelBucketForBel(bel);
             log_assert(bucket == bucket2);
 
             bels_in_bucket.insert(bel);
-
-            // Check to see if a cell type not in this bucket can be
-            // placed at a BEL in this bucket.
-            for (IdString cell_type : ctx->getCellTypes()) {
-                if (ctx->getBelBucketForCellType(cell_type) == bucket) {
-                    if (ctx->isValidBelForCellType(cell_type, bel)) {
-                        cell_types_unused.erase(cell_type);
-                    }
-                } else {
-                    log_assert(!ctx->isValidBelForCellType(cell_type, bel));
-                }
-            }
         }
 
         // Verify that any BEL not in this bucket reports a different
@@ -387,8 +362,6 @@ void archcheck_buckets(const Context *ctx)
                 log_assert(bels_in_bucket.count(bel) == 0);
             }
         }
-
-        log_assert(cell_types_unused.empty());
     }
 }
 
