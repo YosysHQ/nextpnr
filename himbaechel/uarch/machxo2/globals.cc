@@ -30,6 +30,8 @@
 
 NEXTPNR_NAMESPACE_BEGIN
 
+namespace machxo2 {
+
 struct MachxoGlobalRouter
 {
     Context *ctx;
@@ -178,5 +180,7 @@ void MachXO2Impl::route_globals()
     MachxoGlobalRouter glb_router(ctx);
     glb_router();
 }
+
+} // namespace machxo2
 
 NEXTPNR_NAMESPACE_END

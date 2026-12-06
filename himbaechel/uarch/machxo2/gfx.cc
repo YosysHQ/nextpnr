@@ -24,6 +24,8 @@
 
 NEXTPNR_NAMESPACE_BEGIN
 
+namespace machxo2 {
+
 const float slice_x1 = 0.800;
 const float slice_x2_comb = 0.927;
 // const float slice_x1_ff = 0.933;
@@ -99,5 +101,7 @@ void MachXO2Impl::drawPip(std::vector<GraphicElement> &g, GraphicElement::style_
                           IdString src_type, int32_t src_id, WireId dst, IdString dst_type, int32_t dst_id)
 {
 }
+
+} // namespace machxo2
 
 NEXTPNR_NAMESPACE_END

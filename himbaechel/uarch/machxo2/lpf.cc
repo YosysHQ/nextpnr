@@ -29,6 +29,8 @@
 
 NEXTPNR_NAMESPACE_BEGIN
 
+namespace machxo2 {
+
 static const pool<std::string> sysconfig_keys = {
         "SLAVE_SPI_PORT",      "MASTER_SPI_PORT", "SLAVE_PARALLEL_PORT",
         "BACKGROUND_RECONFIG", "DONE_EX",         "DONE_OD",
@@ -178,5 +180,7 @@ bool MachXO2Impl::apply_lpf(const std::string &filename, std::istream &in)
         return false;
     }
 }
+
+} // namespace machxo2
 
 NEXTPNR_NAMESPACE_END

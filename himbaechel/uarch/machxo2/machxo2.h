@@ -35,6 +35,8 @@
 
 NEXTPNR_NAMESPACE_BEGIN
 
+namespace machxo2 {
+
 struct MachXO2CellInfo
 {
     enum CombFlags : uint8_t
@@ -291,6 +293,8 @@ struct MachXO2Impl : HimbaechelAPI
     TimingPortClass getPortTimingClass(const CellInfo *cell, IdString port, int &clockInfoCount) const override;
     TimingClockingInfo getPortClockingInfo(const CellInfo *cell, IdString port, int index) const override;
 };
+
+} // namespace machxo2
 
 NEXTPNR_NAMESPACE_END
 

@@ -24,6 +24,8 @@
 
 NEXTPNR_NAMESPACE_BEGIN
 
+namespace machxo2 {
+
 enum class IOVoltage
 {
     VCC_3V3,
@@ -54,6 +56,8 @@ bool is_referenced(IOType type);
 bool is_lvcmos(IOType type);
 bool is_drive_ok(IOType type, std::string d);
 bool opendrain_capable(IOType type, std::string dir);
+
+} // namespace machxo2
 
 NEXTPNR_NAMESPACE_END
 

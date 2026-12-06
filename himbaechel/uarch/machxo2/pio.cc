@@ -21,6 +21,8 @@
 
 NEXTPNR_NAMESPACE_BEGIN
 
+namespace machxo2 {
+
 std::string iovoltage_to_str(IOVoltage v)
 {
     switch (v) {
@@ -212,5 +214,7 @@ bool opendrain_capable(IOType type, std::string dir)
 
     return is_lvcmos(type);
 }
+
+} // namespace machxo2
 
 NEXTPNR_NAMESPACE_END

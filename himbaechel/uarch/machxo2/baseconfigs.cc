@@ -3,7 +3,7 @@
 
 NEXTPNR_NAMESPACE_BEGIN
 
-using namespace machxo2;
+namespace machxo2 {
 
 namespace BaseConfigs {
 void config_empty_lcmxo2_256(ChipConfig &cc)
@@ -271,4 +271,7 @@ void config_empty_lcmxo3_9400(ChipConfig &cc)
     cc.tiles["PT7:CFG3"].add_unknown(5, 18);
 }
 } // namespace BaseConfigs
+
+} // namespace machxo2
+
 NEXTPNR_NAMESPACE_END

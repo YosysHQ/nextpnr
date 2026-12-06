@@ -34,7 +34,7 @@
 
 NEXTPNR_NAMESPACE_BEGIN
 
-using namespace machxo2;
+namespace machxo2 {
 
 namespace {
 
@@ -1790,5 +1790,7 @@ void MachXO2Impl::assignArchInfo()
         assign_arch_info_for_cell(ci, cell_info.at(ci->flat_index));
     }
 }
+
+} // namespace machxo2
 
 NEXTPNR_NAMESPACE_END

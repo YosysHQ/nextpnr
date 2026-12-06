@@ -40,6 +40,8 @@
 
 NEXTPNR_NAMESPACE_BEGIN
 
+namespace machxo2 {
+
 namespace {
 
 const void *get_himbaechel_chipdb(boost::iostreams::mapped_file_source &file, const std::string &filename)
@@ -835,5 +837,7 @@ struct MachXO2Arch : HimbaechelArch
         return std::make_unique<MachXO2Impl>(device);
     }
 } machXO2Arch;
+
+} // namespace machxo2
 
 NEXTPNR_NAMESPACE_END

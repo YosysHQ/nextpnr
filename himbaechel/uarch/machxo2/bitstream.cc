@@ -37,7 +37,7 @@
 
 NEXTPNR_NAMESPACE_BEGIN
 
-using namespace machxo2;
+namespace machxo2 {
 
 // These seem simple enough to do inline for now.
 namespace BaseConfigs {
@@ -822,5 +822,7 @@ void MachXO2Impl::write_bitstream(const std::string &text_config_file)
         out_config << bitgen.cc;
     }
 }
+
+} // namespace machxo2
 
 NEXTPNR_NAMESPACE_END

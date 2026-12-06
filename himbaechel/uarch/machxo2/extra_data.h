@@ -25,6 +25,8 @@
 
 NEXTPNR_NAMESPACE_BEGIN
 
+namespace machxo2 {
+
 NPNR_PACKED_STRUCT(struct PackageSupportedPOD {
     RelPtr<char> name;
     RelPtr<char> short_name;
@@ -63,6 +65,8 @@ inline uint8_t lutperm_in(uint32_t flags) { return flags & 0x3; }
 
 static constexpr uint32_t PIP_FLAG_FIXED = 0x10000;
 inline bool is_fixed_pip(uint32_t flags) { return flags & PIP_FLAG_FIXED; }
+
+} // namespace machxo2
 
 NEXTPNR_NAMESPACE_END
 
