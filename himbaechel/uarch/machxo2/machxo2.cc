@@ -242,15 +242,10 @@ delay_t MachXO2Impl::estimateDelay(WireId src, WireId dst) const
 {
     int num_uh = 0;
     for (auto uh : ctx->getPipsUphill(dst)) {
-        (void)uh;
         if (++num_uh >= 6)
             break;
-    }
-    if (num_uh < 6) {
-        for (auto uh : ctx->getPipsUphill(dst)) {
-            if (ctx->getPipSrcWire(uh) == src)
-                return ctx->getPipDelay(uh).maxDelay();
-        }
+        if (ctx->getPipSrcWire(uh) == src)
+            return ctx->getPipDelay(uh).maxDelay();
     }
 
     auto est_location = [&](WireId w) -> std::pair<int, int> {
