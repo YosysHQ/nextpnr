@@ -139,6 +139,8 @@ struct TimingAnalyser
     // get the N worst endpoints for a given domain pair
     std::vector<CellPortKey> get_worst_eps(domain_id_t domain_pair, int count);
 
+    DelayPair endpoint_required_time(domain_id_t dom_id, const std::pair<CellPortKey, IdString> &ep) const;
+
     // Set arrival/required times if more/less than the current value
     void set_arrival_time(CellPortKey target, domain_id_t domain, DelayPair arrival, int path_length,
                           CellPortKey prev = CellPortKey());

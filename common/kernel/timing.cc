@@ -614,6 +614,38 @@ void TimingAnalyser::walk_forward()
     }
 }
 
+DelayPair TimingAnalyser::endpoint_required_time(domain_id_t dom_id, const std::pair<CellPortKey, IdString> &ep) const
+{
+    const auto &dom = domains.at(dom_id);
+    const auto &pd = ports.at(ep.first);
+    DelayPair init_required(0);
+    if (ep.second != IdString() && !dom.key.is_async()) {
+        bool matched_setup = false;
+        delay_t max_setup = std::numeric_limits<delay_t>::lowest();
+        bool matched_hold = false;
+        delay_t max_hold = std::numeric_limits<delay_t>::lowest();
+        for (auto &fanin : pd.cell_arcs) {
+            if (fanin.other_port != ep.second || fanin.edge != dom.key.edge)
+                continue;
+            if (fanin.type == CellArc::SETUP) {
+                matched_setup = true;
+                max_setup = std::max(max_setup, fanin.value.maxDelay());
+            } else if (fanin.type == CellArc::HOLD) {
+                matched_hold = true;
+                max_hold = std::max(max_hold, fanin.value.maxDelay());
+            }
+        }
+        if ((matched_setup || matched_hold) && with_clock_skew) {
+            init_required += ports.at(CellPortKey(ep.first.cell, ep.second)).route_delay;
+        }
+        if (matched_setup)
+            init_required.min_delay -= max_setup;
+        if (matched_hold)
+            init_required.max_delay += max_hold;
+    }
+    return init_required;
+}
+
 void TimingAnalyser::walk_backward()
 {
     // Assign initial required time to domain endpoints
@@ -622,25 +654,8 @@ void TimingAnalyser::walk_backward()
     for (domain_id_t dom_id = 0; dom_id < domain_id_t(domains.size()); ++dom_id) {
         auto &dom = domains.at(dom_id);
         for (auto &ep : dom.endpoints) {
-            auto &pd = ports.at(ep.first);
-            DelayPair init_required(0);
-            CellPortKey clock_key;
-            // TODO: clock routing delay, if analysis of that is enabled
-            if (ep.second != IdString()) {
-                // Add setup/hold time, if this endpoint is clocked
-                for (auto &fanin : pd.cell_arcs) {
-
-                    if (fanin.type == CellArc::SETUP && fanin.other_port == ep.second) {
-                        if (with_clock_skew) {
-                            init_required += ports.at(CellPortKey(ep.first.cell, fanin.other_port)).route_delay;
-                        }
-                        init_required.min_delay -= fanin.value.maxDelay();
-                    }
-                    if (fanin.type == CellArc::HOLD && fanin.other_port == ep.second)
-                        init_required.max_delay += fanin.value.maxDelay();
-                }
-                clock_key = CellPortKey(ep.first.cell, ep.second);
-            }
+            DelayPair init_required = endpoint_required_time(dom_id, ep);
+            CellPortKey clock_key = (ep.second != IdString()) ? CellPortKey(ep.first.cell, ep.second) : CellPortKey();
             set_required_time(ep.first, dom_id, init_required, 1, clock_key);
         }
     }
@@ -679,10 +694,10 @@ dict<domain_id_t, delay_t> TimingAnalyser::max_delay_by_domain_pairs()
         for (auto &ep : capture.endpoints) {
             auto &ep_port = ports.at(ep.first);
 
-            auto &req = ep_port.required.at(capture_id);
+            DelayPair req = endpoint_required_time(capture_id, ep);
 
             for (auto &[launch_id, arr] : ep_port.arrival) {
-                const auto &launch = domains.at(capture_id);
+                const auto &launch = domains.at(launch_id);
 
                 auto dp = domain_pair_id(launch_id, capture_id);
 
@@ -694,29 +709,44 @@ dict<domain_id_t, delay_t> TimingAnalyser::max_delay_by_domain_pairs()
                     clock_to_clock = clock_delays.at(clocks);
                 }
 
-                auto delay = arr.value.maxDelay() - req.value.minDelay() + clock_to_clock;
+                auto delay = arr.value.maxDelay() - req.minDelay() + clock_to_clock;
 
                 // If domains are unrelated or not the same clock we need to make sure
                 // to remove the clock delays from the arrival and required times
                 // because the delays have no common reference.
                 if (with_clock_skew && !same_clock && !related_clocks) {
-                    for (auto &fanin : ep_port.cell_arcs) {
-                        if (fanin.type == CellArc::SETUP) {
-                            auto clock_delay = ports.at(CellPortKey(ep.first.cell, fanin.other_port)).route_delay;
+                    if (ep.second != IdString() && !capture.key.is_async()) {
+                        bool has_matching_setup = false;
+                        for (auto &fanin : ep_port.cell_arcs) {
+                            if (fanin.type == CellArc::SETUP && fanin.other_port == ep.second &&
+                                fanin.edge == capture.key.edge) {
+                                has_matching_setup = true;
+                                break;
+                            }
+                        }
+                        if (has_matching_setup) {
+                            auto clock_delay = ports.at(CellPortKey(ep.first.cell, ep.second)).route_delay;
                             delay += clock_delay.minDelay();
                         }
                     }
 
                     // walk back to startpoint
                     auto crit_path = walk_crit_path(domain_pair_id(launch_id, capture_id), ep.first, true);
-                    auto first_inp = crit_path.back();
-                    const auto &sp = first_inp.cell->ports.at(first_inp.port).net->driver;
-                    auto &sp_port = ports.at(CellPortKey{sp.cell->name, sp.port});
-
-                    for (auto &fanin : sp_port.cell_arcs) {
-                        if (fanin.type == CellArc::CLK_TO_Q) {
-                            auto clock_delay = ports.at(CellPortKey(sp.cell->name, fanin.other_port)).route_delay;
-                            delay -= clock_delay.maxDelay();
+                    if (!crit_path.empty()) {
+                        auto first_inp = crit_path.back();
+                        const auto &sp = first_inp.cell->ports.at(first_inp.port).net->driver;
+                        if (sp.cell != nullptr && !launch.key.is_async()) {
+                            auto &sp_port = ports.at(CellPortKey{sp.cell->name, sp.port});
+                            for (auto &fanin : sp_port.cell_arcs) {
+                                if (fanin.type == CellArc::CLK_TO_Q && sp.cell->getPort(fanin.other_port) != nullptr &&
+                                    sp.cell->getPort(fanin.other_port)->name == launch.key.clock &&
+                                    fanin.edge == launch.key.edge) {
+                                    auto clock_delay =
+                                            ports.at(CellPortKey(sp.cell->name, fanin.other_port)).route_delay;
+                                    delay -= clock_delay.maxDelay();
+                                    break;
+                                }
+                            }
                         }
                     }
                 }
@@ -825,16 +855,28 @@ std::vector<CellPortKey> TimingAnalyser::get_worst_eps(domain_id_t domain_pair, 
     std::vector<CellPortKey> worst_eps;
     delay_t last_slack = std::numeric_limits<delay_t>::lowest();
     auto &dp = domain_pairs.at(domain_pair);
+    const auto &launch_clock = domains.at(dp.key.launch).key.clock;
+    const auto &capture_clock = domains.at(dp.key.capture).key.clock;
+    delay_t clock_to_clock = 0;
+    auto clocks = std::make_pair(launch_clock, capture_clock);
+    if (clock_delays.count(clocks)) {
+        clock_to_clock = clock_delays.at(clocks);
+    }
     auto &cap_d = domains.at(dp.key.capture);
+    pool<CellPortKey> seen;
     while (int(worst_eps.size()) < count) {
         CellPortKey next;
         delay_t next_slack = std::numeric_limits<delay_t>::max();
-        for (auto ep : cap_d.endpoints) {
-            auto &pd = ports.at(ep.first);
-            if (!pd.domain_pairs.count(domain_pair))
+        for (auto &ep : cap_d.endpoints) {
+            if (seen.count(ep.first))
                 continue;
-            delay_t ep_slack = pd.domain_pairs.at(domain_pair).setup_slack;
-            if (ep_slack < next_slack && ep_slack > last_slack) {
+            auto &pd = ports.at(ep.first);
+            if (!pd.arrival.count(dp.key.launch))
+                continue;
+            auto &arr = pd.arrival.at(dp.key.launch);
+            DelayPair ep_req = endpoint_required_time(dp.key.capture, ep);
+            delay_t ep_slack = 0 - (arr.value.maxDelay() - ep_req.minDelay() + clock_to_clock);
+            if (ep_slack < next_slack && ep_slack >= last_slack) {
                 next = ep.first;
                 next_slack = ep_slack;
             }
@@ -842,6 +884,7 @@ std::vector<CellPortKey> TimingAnalyser::get_worst_eps(domain_id_t domain_pair, 
         if (next == CellPortKey())
             break;
         worst_eps.push_back(next);
+        seen.insert(next);
         last_slack = next_slack;
     }
     return worst_eps;
@@ -933,16 +976,21 @@ CriticalPath TimingAnalyser::build_critical_path_report(domain_id_t domain_pair,
 
     if (register_start) {
         // If we don't find a clock we don't consider this startpoint to be registered.
-        register_start = sp_clocks > 0;
+        bool found_sp_clk = false;
         for (int i = 0; i < sp_clocks; i++) {
-            sp_clk_info = ctx->getPortClockingInfo(sp_cell, sp_port.name, i);
-            const auto clk_net = sp_cell->getPort(sp_clk_info.clock_port);
-            register_start = clk_net != nullptr && clk_net->name == launch.clock && sp_clk_info.edge == launch.edge;
-            if (register_start) {
-                sp_clk_net = clk_net;
-                break;
+            auto cand = ctx->getPortClockingInfo(sp_cell, sp_port.name, i);
+            const auto clk_net = sp_cell->getPort(cand.clock_port);
+            if (clk_net != nullptr && clk_net->name == launch.clock && cand.edge == launch.edge) {
+                if (!found_sp_clk ||
+                    (longest_path ? (cand.clockToQ.maxDelay() > sp_clk_info.clockToQ.maxDelay())
+                                  : (cand.clockToQ.minDelay() < sp_clk_info.clockToQ.minDelay()))) {
+                    sp_clk_info = cand;
+                    sp_clk_net = clk_net;
+                    found_sp_clk = true;
+                }
             }
         }
+        register_start = found_sp_clk;
     }
 
     // Get timing and clocking info on the endpoint
@@ -957,18 +1005,22 @@ CriticalPath TimingAnalyser::build_critical_path_report(domain_id_t domain_pair,
     bool register_end = ep_portClass == TMG_REGISTER_INPUT;
 
     if (register_end) {
-        // If we don't find a clock we don't consider this startpoint to be registered.
-        register_end = ep_clocks > 0;
+        // If we don't find a clock we don't consider this endpoint to be registered.
+        bool found_ep_clk = false;
         for (int i = 0; i < ep_clocks; i++) {
-            ep_clk_info = ctx->getPortClockingInfo(ep_cell, ep_port.name, i);
-            const auto clk_net = ep_cell->getPort(ep_clk_info.clock_port);
-
-            register_end = clk_net != nullptr && clk_net->name == capture.clock && ep_clk_info.edge == capture.edge;
-            if (register_end) {
-                ep_clk_net = clk_net;
-                break;
+            auto cand = ctx->getPortClockingInfo(ep_cell, ep_port.name, i);
+            const auto clk_net = ep_cell->getPort(cand.clock_port);
+            if (clk_net != nullptr && clk_net->name == capture.clock && cand.edge == capture.edge) {
+                if (!found_ep_clk ||
+                    (longest_path ? (cand.setup.maxDelay() > ep_clk_info.setup.maxDelay())
+                                  : (cand.hold.maxDelay() > ep_clk_info.hold.maxDelay()))) {
+                    ep_clk_info = cand;
+                    ep_clk_net = clk_net;
+                    found_ep_clk = true;
+                }
             }
         }
+        register_end = found_ep_clk;
     }
 
     auto clock_pair = std::make_pair(launch.clock, capture.clock);
@@ -1171,30 +1223,29 @@ void TimingAnalyser::build_slack_histogram_report()
     auto &slack_histogram = result.slack_histogram;
 
     for (domain_id_t dom_id = 0; dom_id < domain_id_t(domains.size()); ++dom_id) {
+        const auto &capture = domains.at(dom_id).key;
         for (auto &ep : domains.at(dom_id).endpoints) {
             auto &pd = ports.at(ep.first);
+            DelayPair ep_req = endpoint_required_time(dom_id, ep);
 
-            for (auto &req : pd.required) {
-                auto &capture = domains.at(req.first).key;
-                for (auto &arr : pd.arrival) {
-                    auto &launch = domains.at(arr.first).key;
+            for (auto &arr : pd.arrival) {
+                auto &launch = domains.at(arr.first).key;
 
-                    if (launch.clock != capture.clock || launch.is_async())
-                        continue;
+                if (launch.clock != capture.clock || launch.is_async())
+                    continue;
 
-                    float clk_period = ctx->getDelayFromNS(1.0e9 / ctx->setting<float>("target_freq"));
-                    if (ctx->nets.at(launch.clock)->clkconstr)
-                        clk_period = ctx->nets.at(launch.clock)->clkconstr->period.minDelay();
+                float clk_period = ctx->getDelayFromNS(1.0e9 / ctx->setting<float>("target_freq"));
+                if (ctx->nets.at(launch.clock)->clkconstr)
+                    clk_period = ctx->nets.at(launch.clock)->clkconstr->period.minDelay();
 
-                    if (launch.edge != capture.edge)
-                        clk_period = clk_period / 2;
+                if (launch.edge != capture.edge)
+                    clk_period = clk_period / 2;
 
-                    delay_t delay = arr.second.value.maxDelay() - req.second.value.minDelay();
-                    delay_t slack = clk_period - delay;
+                delay_t delay = arr.second.value.maxDelay() - ep_req.minDelay();
+                delay_t slack = clk_period - delay;
 
-                    int slack_ps = ctx->getDelayNS(slack) * 1000;
-                    slack_histogram[slack_ps]++;
-                }
+                int slack_ps = ctx->getDelayNS(slack) * 1000;
+                slack_histogram[slack_ps]++;
             }
         }
     }
@@ -1217,7 +1268,7 @@ std::vector<CriticalPath> TimingAnalyser::get_min_delay_violations()
 
             const auto &port = ports.at(ep.first);
 
-            const auto &req = port.required.at(capture_id);
+            DelayPair req = endpoint_required_time(capture_id, ep);
 
             for (auto &[launch_id, arr] : port.arrival) {
                 const auto &launch = domains.at(launch_id);
@@ -1236,7 +1287,7 @@ std::vector<CriticalPath> TimingAnalyser::get_min_delay_violations()
                     clock_to_clock = clock_delays.at(clocks);
                 }
 
-                auto hold_slack = arr.value.minDelay() - req.value.maxDelay() + clock_to_clock;
+                auto hold_slack = arr.value.minDelay() - req.maxDelay() + clock_to_clock;
 
                 if (hold_slack <= 0) {
                     auto report = build_critical_path_report(dom_pair_id, ep.first, false);
