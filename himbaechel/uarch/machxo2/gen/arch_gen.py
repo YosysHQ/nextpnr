@@ -61,8 +61,8 @@ def package_shortname(long_name, family):
             else:
                 return "SG" + long_name[3:]
     else:
-        print("unknown package name " + long_name)
-        sys.exit(-1)
+        print("unknown package name " + long_name, file=sys.stderr)
+        sys.exit(1)
 
 def get_bel_index(rg, loc, name):
     tile = rg.tiles[loc]
@@ -91,6 +91,7 @@ def process_pio_db(ch, rg, family, device):
         pio_metadata = {}
         for metaitem in piodb["pio_metadata"]:
             pio_metadata[(metaitem["col"], metaitem["row"], metaitem["pio"])] = metaitem
+        missing = []
         for pkgname, pkgdata in sorted(piodb["packages"].items()):
             pkg = ch.create_package(pkgname)
             for name, pinloc in sorted(pkgdata.items()):
@@ -99,6 +100,7 @@ def process_pio_db(ch, rg, family, device):
                 loc = pytrellis.Location(x, y)
                 pio = "PIO" + pinloc["pio"]
                 if get_bel_index(rg, loc, pio) is None:
+                    missing.append(f"{pkgname} pin {name} -> X{x}Y{y}/{pio}")
                     continue
                 metaitem = pio_metadata[(x, y, pinloc["pio"])]
                 pinfunc = metaitem.get("function", "")
@@ -106,6 +108,11 @@ def process_pio_db(ch, rg, family, device):
                 if pinfunc == "WRITEN":
                     pinfunc = ""
                 pkg.create_pad(name, f"X{x}Y{y}", pio, pinfunc, metaitem["bank"])
+        if missing:
+            print(f"ERROR: PIO bels are missing for {device}", file=sys.stderr)
+            for m in missing:
+                print(f"  {m}", file=sys.stderr)
+            sys.exit(1)
 
 
 speed_grade_names = { 
