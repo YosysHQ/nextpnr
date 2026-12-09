@@ -33,7 +33,7 @@ float parse_float(parser_view v)
     try {
         return std::stof(s);
     } catch (const std::exception &) {
-        log_error("invalid bel.v3 timing value '%s'\n", s.c_str());
+        log_error("invalid timing value '%s' (bel.v3.txt or pips.txt)\n", s.c_str());
     }
 }
 

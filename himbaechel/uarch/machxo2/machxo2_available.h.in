@@ -1,0 +1,1 @@
+static const char *available_devices = "@HIMBAECHEL_MACHXO2_DEVICES@";

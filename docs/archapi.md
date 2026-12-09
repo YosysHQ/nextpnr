@@ -129,15 +129,6 @@ Returns a delimiter that can be used to build up bel, wire and pip names out of 
 
 *BaseArch default: returns ' '*
 
-Cell Methods
------------
-
-### CellTypeRangeT getCellTypes() const
-
-Get list of cell types that this architecture accepts.
-
-*BaseArch default: returns list derived from bel types set up by `init_cell_types()`*
-
 Bel Methods
 -----------
 
