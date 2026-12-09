@@ -159,3 +159,25 @@ fn_wrapper_3a_v<Context, decltype(&Context::createRegionPlug), &Context::createR
 fn_wrapper_4a_v<Context, decltype(&Context::addPlugPin), &Context::addPlugPin, conv_from_str<IdString>,
                 conv_from_str<IdString>, pass_through<PortType>, conv_from_str<WireId>>::def_wrap(ctx_cls,
                                                                                                   "addPlugPin");
+
+// CellInfo *getClusterRootCell(ClusterId cluster) const
+fn_wrapper_1a<Context, decltype(&Context::getClusterRootCell), &Context::getClusterRootCell, deref_and_wrap<CellInfo>,
+              conv_from_str<ClusterId>>::def_wrap(ctx_cls, "getClusterRootCell");
+// Loc getClusterOffset(const CellInfo *cell) const
+fn_wrapper_1a<Context, decltype(&Context::getClusterOffset), &Context::getClusterOffset, pass_through<Loc>,
+              addr_and_unwrap<CellInfo>>::def_wrap(ctx_cls, "getClusterOffset");
+// bool isClusterStrict(const CellInfo *cell) const
+fn_wrapper_1a<Context, decltype(&Context::isClusterStrict), &Context::isClusterStrict, pass_through<bool>,
+              addr_and_unwrap<CellInfo>>::def_wrap(ctx_cls, "isClusterStrict");
+// getClusterPlacement(cluster, root_bel) returns a list of (cell, bel) tuples, or None if no placement is viable
+ctx_cls.def("getClusterPlacement", [](Context &ctx, std::string cluster, std::string root_bel) -> py::object {
+    std::vector<std::pair<CellInfo *, BelId>> placement;
+    if (!ctx.getClusterPlacement(conv_from_str<ClusterId>()(&ctx, cluster), conv_from_str<BelId>()(&ctx, root_bel),
+                                 placement))
+        return py::none();
+    py::list result;
+    for (auto &entry : placement)
+        result.append(py::make_tuple(deref_and_wrap<CellInfo>()(&ctx, entry.first),
+                                     conv_to_str<BelId>()(&ctx, entry.second)));
+    return result;
+});
