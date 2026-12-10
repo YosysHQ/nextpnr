@@ -228,6 +228,11 @@ template <typename ElementT> class ElementList : public Item
     virtual boost::optional<Item *> getById(IdStringList id) override
     {
         // Search requires us to load all our elements...
+        auto &elems = *elements();
+        // If item we are searching for is not in list just return
+        if (canFetchMore() &&
+            std::none_of(elems.begin(), elems.end(), [&](const ElementT &e) { return getter_(ctx_, e) == id; }))
+            return boost::none;
         while (canFetchMore())
             fetchMore();
 
