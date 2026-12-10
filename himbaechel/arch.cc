@@ -282,10 +282,12 @@ bool Arch::place()
     } else {
         log_error("Himbächel architecture does not support placer '%s'\n", placer.c_str());
     }
-    std::lock_guard<Context> lock{*getCtx()};
-    uarch->postPlace();
-    getCtx()->settings[getCtx()->id("place")] = 1;
-    archInfoToAttributes();
+    {
+        std::lock_guard<Context> lock{*getCtx()};
+        uarch->postPlace();
+        getCtx()->settings[getCtx()->id("place")] = 1;
+        archInfoToAttributes();
+    }
     return retVal;
 }
 
@@ -311,10 +313,12 @@ bool Arch::route()
     } else {
         log_error("Himbächel architecture does not support router '%s'\n", router.c_str());
     }
-    std::lock_guard<Context> lock{*getCtx()};
-    uarch->postRoute();
-    getCtx()->settings[getCtx()->id("route")] = 1;
-    archInfoToAttributes();
+    {
+        std::lock_guard<Context> lock{*getCtx()};
+        uarch->postRoute();
+        getCtx()->settings[getCtx()->id("route")] = 1;
+        archInfoToAttributes();
+    }
     set_fast_pip_delays(false);
     return result;
 }
