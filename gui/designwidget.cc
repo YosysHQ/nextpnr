@@ -402,12 +402,13 @@ QtProperty *DesignWidget::addTopLevelProperty(const QString &id)
     propertyToId[topItem] = id;
     idToProperty[id] = topItem;
     topItem->setSelectable(false);
-    propertyEditor->addProperty(topItem);
+    propertyEditor->setExpanded(propertyEditor->addProperty(topItem), false);
     return topItem;
 }
 
 void DesignWidget::clearProperties()
 {
+    propertyEditor->treeWidget()->reset();
     QMap<QtProperty *, QString>::ConstIterator itProp = propertyToId.constBegin();
     while (itProp != propertyToId.constEnd()) {
         delete itProp.key();
@@ -835,6 +836,8 @@ void DesignWidget::onSelectionChanged(int num, const QItemSelection &, const QIt
                         item.second.is_string ? item.second.as_string().c_str() : item.second.to_string().c_str());
         }
     }
+    for (auto item : propertyEditor->topLevelItems())
+        propertyEditor->setExpanded(item, true);
 }
 
 std::vector<DecalXY> DesignWidget::getDecals(ElementType type, IdStringList value)
