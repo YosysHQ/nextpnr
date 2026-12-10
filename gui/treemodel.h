@@ -330,6 +330,15 @@ template <typename ElementT> class ElementXYRoot : public Item
         // For now, scan linearly all ElementLists.
         // TODO(q3k) fix this once we have tree API from arch
         for (auto &l : managed_lists_) {
+            // First just check those already loaded
+            if (l->canFetchMore())
+                continue;
+            auto res = l->getById(id);
+            if (res) {
+                return res;
+            }
+        }
+        for (auto &l : managed_lists_) {
             auto res = l->getById(id);
             if (res) {
                 return res;
