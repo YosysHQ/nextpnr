@@ -319,7 +319,51 @@ bool GateMateImpl::getClusterPlacement(ClusterId cluster, BelId root_bel,
     return getChildPlacement(root_cell, root_loc, placement);
 }
 
-void GateMateImpl::prePlace() { assign_cell_info(); }
+Loc GateMateImpl::getClusterOffset(const CellInfo *cell) const
+{
+    auto found = approx_offset.find(cell->name);
+    if (found != approx_offset.end())
+        return found->second;
+    else
+        return Loc(cell->constr_x, cell->constr_y, 0);
+}
+
+void GateMateImpl::prepare_approx_offsets()
+{
+    // TODO: are there other macro types than RAMs that might need this
+    std::vector<BelId> candidate_bases;
+    for (auto bel : ctx->getBels()) {
+        if (ctx->getBelBucketForBel(bel) == id_RAM_HALF) {
+            candidate_bases.push_back(bel);
+        }
+    }
+    for (auto &cell : ctx->cells) {
+        CellInfo *ci = cell.second.get();
+        if (ctx->getBelBucketForCellType(ci->type) != id_RAM_HALF || ci->cluster != ci->name)
+            continue; // not a RAM cluster root
+        for (BelId root_bel : candidate_bases) {
+            // find some random bel we could fit this RAM cluster (considering cascade etc) at
+            Loc root_loc = ctx->getBelLocation(root_bel);
+            std::vector<std::pair<CellInfo *, BelId>> placement;
+            if (!getClusterPlacement(ci->cluster, root_bel, placement))
+                continue;
+            for (auto &entry : placement) {
+                Loc entry_loc = ctx->getBelLocation(entry.second);
+                approx_offset[entry.first->name] = Loc(entry_loc.x - root_loc.x, entry_loc.y - root_loc.y, 0);
+            }
+            break;
+        }
+    }
+}
+
+void GateMateImpl::prePlace()
+{
+    if (str_or_default(ctx->settings, ctx->id("placer")) == "static") {
+        // setting correct approx cluster offsets only benefits static (and hurts heap)
+        prepare_approx_offsets();
+    }
+    assign_cell_info();
+}
 
 void GateMateImpl::postPlace()
 {
@@ -1087,7 +1131,7 @@ void GateMateImpl::configurePlacerStatic(PlacerStaticCfg &cfg)
         ram.cell_area[id_RAM_HALF] = StaticRect(1.0f, 8.0f);
         ram.cell_area[id_RAM_HALF_DUMMY] = StaticRect(1.0f, 8.0f);
 
-        ram.spacer_rect = StaticRect(1.0f, 2.0f);
+        ram.spacer_rect = StaticRect(1.0f, 1.0f);
     }
 }
 

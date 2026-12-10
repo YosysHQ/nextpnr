@@ -71,6 +71,8 @@ struct GateMateImpl : HimbaechelAPI
     bool getClusterPlacement(ClusterId cluster, BelId root_bel,
                              std::vector<std::pair<CellInfo *, BelId>> &placement) const override;
 
+    Loc getClusterOffset(const CellInfo *cell) const override;
+
     IdString getBelBucketForCellType(IdString cell_type) const override;
     bool isValidBelForCellType(IdString cell_type, BelId bel) const override;
     BelBucketId getBelBucketForBel(BelId bel) const override;
@@ -124,6 +126,8 @@ struct GateMateImpl : HimbaechelAPI
     pool<IdString> scopenames_used;
     bool ff_init_zero = false;
 
+    dict<IdString, Loc> approx_offset;
+
   private:
     bool getChildPlacement(const BaseClusterInfo *cluster, Loc root_loc,
                            std::vector<std::pair<CellInfo *, BelId>> &placement) const;
@@ -133,6 +137,7 @@ struct GateMateImpl : HimbaechelAPI
     void parse_ccf(const std::string &filename);
 
     void assign_cell_info();
+    void prepare_approx_offsets();
     void route_clock();
     void route_mult();
     void reassign_bridges(NetInfo *start_net, const dict<WireId, PipMap> &net_wires, WireId start_wire,
