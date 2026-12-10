@@ -1766,20 +1766,6 @@ struct Router2
         do {
             ctx->sorted_shuffle(route_queue);
 
-            if (timing_driven && int(route_queue.size()) >= 30) {
-                for (auto n : route_queue) {
-                    NetInfo *ni = nets_by_udata.at(n);
-                    auto &net = nets.at(n);
-                    net.max_crit = 0;
-                    for (auto &usr : ni->users) {
-                        float c = tmg.get_criticality(CellPortKey(usr));
-                        net.max_crit = std::max(net.max_crit, c);
-                    }
-                }
-                std::stable_sort(route_queue.begin(), route_queue.end(),
-                                 [&](int na, int nb) { return nets.at(na).max_crit > nets.at(nb).max_crit; });
-            }
-
             do_route();
             update_route_delays();
             route_queue.clear();
