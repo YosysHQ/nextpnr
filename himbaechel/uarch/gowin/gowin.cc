@@ -1305,8 +1305,7 @@ bool GowinImpl::dsp_valid(Loc l, IdString bel_type, bool explain_invalid) const
         if (l.z == BelZ::MULT18X18_0_0_Z || l.z == BelZ::MULT18X18_1_0_Z || l.z == BelZ::MULT9X9_0_0_Z ||
             l.z == BelZ::MULT9X9_0_1_Z || l.z == BelZ::MULT9X9_1_0_Z || l.z == BelZ::MULT9X9_1_1_Z) {
             if (explain_invalid) {
-                log_nonfatal_error(
-                        "It is not possible to place the DSP SOA register on pair 0 of the macro.\n");
+                log_nonfatal_error("It is not possible to place the DSP SOA register on pair 0 of the macro.\n");
             }
             return false;
         }

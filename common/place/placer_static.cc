@@ -522,8 +522,7 @@ class StaticPlacer
                 if (!ctx->isBelLocationValid(bel)) {
                     ctx->unbindBel(bel);
                 } else {
-                    log_info("    placed potpourri cell '%s' at bel '%s'\n", ctx->nameOf(ci),
-                             ctx->nameOfBel(bel));
+                    log_info("    placed potpourri cell '%s' at bel '%s'\n", ctx->nameOf(ci), ctx->nameOfBel(bel));
                     break;
                 }
             }
@@ -581,7 +580,7 @@ class StaticPlacer
                     if (ci->cluster != ClusterId()) {
                         if (ctx->getClusterRootCell(ci->cluster) == ci)
                             place_clustered_misc(ci);
-                    } else{
+                    } else {
                         place_misc(ci);
                     }
                 }

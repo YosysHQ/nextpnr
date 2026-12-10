@@ -30,8 +30,7 @@ namespace machxo2 {
 std::unique_ptr<CellInfo> create_machxo2_cell(Context *ctx, IdString type, std::string name)
 {
     static int auto_idx = 0;
-    IdString name_id =
-            name.empty() ? ctx->idf("$nextpnr_%s_%d", type.c_str(ctx), auto_idx++) : ctx->id(name);
+    IdString name_id = name.empty() ? ctx->idf("$nextpnr_%s_%d", type.c_str(ctx), auto_idx++) : ctx->id(name);
     auto new_cell = std::make_unique<CellInfo>(ctx, name_id, type);
 
     if (type == id_TRELLIS_COMB) {

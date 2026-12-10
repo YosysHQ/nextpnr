@@ -25,7 +25,7 @@
 #include "nextpnr.h"
 
 #define HIMBAECHEL_CONSTIDS "uarch/machxo2/constids.inc"
-#include "himbaechel_constids.h"    
+#include "himbaechel_constids.h"
 
 NEXTPNR_NAMESPACE_BEGIN
 

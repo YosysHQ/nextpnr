@@ -745,7 +745,6 @@ BoundingBox Arch::getRouteBoundingBox(WireId src, WireId dst) const
 
 // -----------------------------------------------------------------------
 
-
 namespace {
 void configure_static(Arch *arch, PlacerStaticCfg &cfg)
 {

@@ -21,12 +21,12 @@
 #ifndef COMMON_PYCONTAINERS_H
 #define COMMON_PYCONTAINERS_H
 
+#include <functional>
 #include <pybind11/pybind11.h>
 #include <sstream>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
-#include <functional>
 #include "nextpnr.h"
 #include "pywrappers.h"
 

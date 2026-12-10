@@ -332,8 +332,8 @@ struct Arch : BaseArch<ArchRanges>
     bool place() override;
     bool route() override;
 
-
-    std::vector<BelBucketId> getBelBuckets() const override {
+    std::vector<BelBucketId> getBelBuckets() const override
+    {
         if (uarch)
             return uarch->getBelBuckets();
         pool<IdString> bel_types;

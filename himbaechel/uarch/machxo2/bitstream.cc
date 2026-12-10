@@ -335,7 +335,7 @@ struct MachXO2Bitgen
         for (unsigned i = 0; i < 4; i++)
             if (!phys_to_log.at(i).empty())
                 used_phys_pins.insert(ports.at(i));
-        //if (str_or_default(cell->params, id_MODE, "LOGIC") == "CCU2") {
+        // if (str_or_default(cell->params, id_MODE, "LOGIC") == "CCU2") {
         if (uarch->cell_info.at(cell->flat_index).combInfo.flags & MachXO2CellInfo::COMB_CARRY) {
             // Insert dummy entries to ensure we keep the split between the two halves of a CCU2
             for (unsigned i = 0; i < 4; i++) {
@@ -764,19 +764,19 @@ struct MachXO2Bitgen
                 write_pll(ci);
             } else if (ci->type == id_GSR) {
                 cc.tiles[uarch->get_tile_by_type("CFG0")].add_enum("GSR.GSRMODE",
-                                                                 str_or_default(ci->params, id_MODE, "ACTIVE_LOW"));
+                                                                   str_or_default(ci->params, id_MODE, "ACTIVE_LOW"));
                 cc.tiles[uarch->get_tile_by_type("CFG0")].add_enum("GSR.SYNCMODE",
-                                                                 str_or_default(ci->params, id_SYNCMODE, "ASYNC"));
+                                                                   str_or_default(ci->params, id_SYNCMODE, "ASYNC"));
             } else if (ci->type == id_JTAGF) {
                 cc.tiles[uarch->get_tile_by_type("CFG0")].add_enum("JTAG.ER1",
-                                                                 str_or_default(ci->params, id_ER1, "ENABLED"));
+                                                                   str_or_default(ci->params, id_ER1, "ENABLED"));
                 cc.tiles[uarch->get_tile_by_type("CFG0")].add_enum("JTAG.ER2",
-                                                                 str_or_default(ci->params, id_ER2, "ENABLED"));
+                                                                   str_or_default(ci->params, id_ER2, "ENABLED"));
             } else if (ci->type == id_TSALL) {
                 cc.tiles[uarch->get_tile_by_type("CFG0")].add_enum("TSALL.MODE",
-                                                                 str_or_default(ci->params, id_MODE, "TSALL"));
+                                                                   str_or_default(ci->params, id_MODE, "TSALL"));
                 cc.tiles[uarch->get_tile_by_type("CFG0")].add_enum("TSALL.TSALL",
-                                                                 str_or_default(ci->params, id_TSALL, "TSALL"));
+                                                                   str_or_default(ci->params, id_TSALL, "TSALL"));
             } else if (ci->type == id_START) {
                 cc.tiles[uarch->get_tile_by_type("CIB_CFG0")].add_enum(
                         "START.STARTCLK", str_or_default(ci->params, id_STARTCLK, "STARTCLK"));

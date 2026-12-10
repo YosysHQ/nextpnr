@@ -959,9 +959,7 @@ void GateMateImpl::postRoute()
     }
 }
 
-void GateMateImpl::configureRouter2(Router2Cfg &cfg)
-{
-}
+void GateMateImpl::configureRouter2(Router2Cfg &cfg) {}
 
 BoundingBox GateMateImpl::getRouteBoundingBox(WireId src, WireId dst) const
 {

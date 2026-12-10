@@ -549,7 +549,7 @@ void GateMatePacker::pack_mult()
             a_width += 1;
         }
 
-        for(int i=0;i<a_width;i++) {
+        for (int i = 0; i < a_width; i++) {
             if (!mult->getPort(ctx->idf("A[%d]", i)))
                 mult->connectPort(ctx->idf("A[%d]", i), net_PACKER_GND);
         }
@@ -560,7 +560,7 @@ void GateMatePacker::pack_mult()
             b_width += 1;
         }
 
-        for(int i=0;i<b_width;i++) {
+        for (int i = 0; i < b_width; i++) {
             if (!mult->getPort(ctx->idf("B[%d]", i)))
                 mult->connectPort(ctx->idf("B[%d]", i), net_PACKER_GND);
         }

@@ -879,7 +879,8 @@ struct Router2
                         if (fnd == t.wire_by_loc.end())
                             continue;
                         for (WireId wire : fnd->second) {
-                            ROUTE_LOG_DBG("   seeding with %s (cost=%.2f)\n", ctx->nameOfWire(wire), t.in_wire_by_loc.at(wire));
+                            ROUTE_LOG_DBG("   seeding with %s (cost=%.2f)\n", ctx->nameOfWire(wire),
+                                          t.in_wire_by_loc.at(wire));
                             seed_queue_fwd(wire, t.in_wire_by_loc.at(wire));
                         }
                     }
@@ -931,7 +932,8 @@ struct Router2
                         }
                         continue;
                     }
-                    if (curr.score.cost <= curr_data.cost_fwd) { // only expand if this is the cheapest visit of this wire
+                    if (curr.score.cost <=
+                        curr_data.cost_fwd) { // only expand if this is the cheapest visit of this wire
                         for (PipId dh : ctx->getPipsDownhill(curr_data.w)) {
                             // Skip pips outside of box in bounding-box mode
                             if (is_bb && !hit_test_pip(nd.bb, ctx->getPipLocation(dh)))
@@ -941,7 +943,8 @@ struct Router2
                             WireId next = ctx->getPipDstWire(dh);
                             int next_idx = wire_to_idx.at(next);
                             WireScore next_score;
-                            next_score.cost = curr.score.cost + score_wire_for_arc(net, i, phys_pin, next, dh, crit_weight);
+                            next_score.cost =
+                                    curr.score.cost + score_wire_for_arc(net, i, phys_pin, next, dh, crit_weight);
                             next_score.togo_cost =
                                     cfg.estimate_weight * get_togo_cost(net, i, next_idx, dst_wire, false, crit_weight);
                             if (was_visited_fwd(next_idx, next_score.cost)) {
@@ -1021,11 +1024,12 @@ struct Router2
                             WireId next = ctx->getPipSrcWire(uh);
                             int next_idx = wire_to_idx.at(next);
                             WireScore next_score;
-                            next_score.cost = curr.score.cost + score_wire_for_arc(net, i, phys_pin, next, uh, crit_weight);
-                            next_score.togo_cost = const_mode
-                                                           ? 0
-                                                           : cfg.estimate_weight * get_togo_cost(net, i, next_idx, src_wire,
-                                                                                                 true, crit_weight);
+                            next_score.cost =
+                                    curr.score.cost + score_wire_for_arc(net, i, phys_pin, next, uh, crit_weight);
+                            next_score.togo_cost =
+                                    const_mode ? 0
+                                               : cfg.estimate_weight *
+                                                         get_togo_cost(net, i, next_idx, src_wire, true, crit_weight);
                             if (was_visited_bwd(next_idx, next_score.cost)) {
                                 // Don't expand the same node twice.
                                 continue;
@@ -1069,8 +1073,9 @@ struct Router2
                     bind_pip_internal(nd, i, cursor_bwd, pip);
                     if (ctx->debug && !is_mt) {
                         auto &wd = flat_wires.at(cursor_bwd);
-                        ROUTE_LOG_DBG("      fwd wire: %s (cost %.2f curr %d hist %f share %d)\n", ctx->nameOfWire(wd.w),
-                                      wd.cost_fwd, wd.curr_cong - 1, wd.hist_cong_cost, nd.wires.at(wd.w).second);
+                        ROUTE_LOG_DBG("      fwd wire: %s (cost %.2f curr %d hist %f share %d)\n",
+                                      ctx->nameOfWire(wd.w), wd.cost_fwd, wd.curr_cong - 1, wd.hist_cong_cost,
+                                      nd.wires.at(wd.w).second);
                     }
                     if (pip == PipId()) {
                         break;
@@ -1581,7 +1586,8 @@ struct Router2
                             // check every arc that we are actually routing
                             // TODO: reduce wasted work here
                             if (!check_arc_routing(net, usr.index, k) || arc_failed_slack(net, usr.index)) {
-                                auto crit_weight = std::max<float>(0.05f, (1.0f - std::pow(get_arc_crit(net, usr.index), 2)));
+                                auto crit_weight =
+                                        std::max<float>(0.05f, (1.0f - std::pow(get_arc_crit(net, usr.index), 2)));
                                 max_crit_weight = std::max(max_crit_weight, crit_weight);
                             }
                         }
@@ -1830,10 +1836,11 @@ struct Router2
                                                : stringf("resources=%d overused=%d overuse=%d ", total_resource_use,
                                                          overused_resources, total_resource_overuse);
             log_info("    iter=%d wires=%d overused=%d overuse=%d %sarchfail=%s\n", iter, total_wire_use,
-                         overused_wires, total_wire_overuse, resource_str.c_str(),
-                         (overused_wires > 0 || tmgfail > 0) ? "NA" : std::to_string(arch_fail).c_str());
+                     overused_wires, total_wire_overuse, resource_str.c_str(),
+                     (overused_wires > 0 || tmgfail > 0) ? "NA" : std::to_string(arch_fail).c_str());
             if (is_tmg_ripup_iter)
-                log_info("        timing-driven ripup ripped up %d arcs, TNS=%.02fns, WNS=%.02fns\n", tmgfail, tns, wns);
+                log_info("        timing-driven ripup ripped up %d arcs, TNS=%.02fns, WNS=%.02fns\n", tmgfail, tns,
+                         wns);
             ++iter;
             if (is_tmg_ripup_iter)
                 curr_cong_weight = cfg.init_curr_cong_weight;
