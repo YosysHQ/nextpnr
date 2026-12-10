@@ -284,7 +284,7 @@ template <typename ElementT> class ElementXYRoot : public Item
 
   public:
     ElementXYRoot(Context *ctx, ElementMap map, ElementGetter getter, ElementType type)
-            : Item("root", nullptr), ctx_(ctx), map_(map), getter_(getter), child_type_(type)
+            : Item("root", nullptr), ctx_(ctx), map_(std::move(map)), getter_(getter), child_type_(type)
     {
         // Create all X and Y label Items/ElementLists.
 
