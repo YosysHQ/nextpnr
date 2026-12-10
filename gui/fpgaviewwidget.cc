@@ -45,7 +45,8 @@ NEXTPNR_NAMESPACE_BEGIN
 
 FPGAViewWidget::FPGAViewWidget(QWidget *parent)
         : QOpenGLWidget(parent), movieSaving(false), ctx_(nullptr), paintTimer_(this), lineShader_(this), zoom_(10.0f),
-          rendererArgs_(new FPGAViewWidget::RendererArgs), rendererData_(new FPGAViewWidget::RendererData)
+          rendererArgs_(new FPGAViewWidget::RendererArgs), rendererData_(new FPGAViewWidget::RendererData),
+          needsRepaint_(true)
 {
     colors_.background = QColor("#000000");
     colors_.grid = QColor("#333");
@@ -68,7 +69,7 @@ FPGAViewWidget::FPGAViewWidget(QWidget *parent)
     rendererArgs_->gridChanged = false;
     rendererArgs_->zoomOutbound = true;
 
-    connect(&paintTimer_, SIGNAL(timeout()), this, SLOT(update()));
+    connect(&paintTimer_, SIGNAL(timeout()), this, SLOT(repaintIfNeeded()));
     paintTimer_.start(1000 / 20); // paint GL 20 times per second
 
     renderRunner_ = std::unique_ptr<PeriodicRunner>(new PeriodicRunner(this, [this] { renderLines(); }));
@@ -380,6 +381,12 @@ void FPGAViewWidget::paintGL()
 
 void FPGAViewWidget::pokeRenderer(void) { renderRunner_->poke(); }
 
+void FPGAViewWidget::repaintIfNeeded()
+{
+    if (needsRepaint_.exchange(false) || movieSaving)
+        update();
+}
+
 void FPGAViewWidget::enableDisableDecals(bool bels, bool wires, bool pips, bool groups)
 {
     displayBel_ = bels;
@@ -623,6 +630,8 @@ void FPGAViewWidget::renderLines(void)
             rendererArgs_->zoomOutbound = false;
         }
     }
+    if (decalsChanged || gridChanged || highlightedOrSelectedChanged)
+        needsRepaint_ = true;
 }
 
 void FPGAViewWidget::movieStart(QString dir, long frameSkip, bool skipSame)
@@ -940,6 +949,7 @@ void FPGAViewWidget::zoomOutbound()
         zoomToBB(rendererData_->bbGlobal, 1.0f, false);
         zoomFar_ = zoom_;
     }
+    needsRepaint_ = true;
 }
 
 void FPGAViewWidget::leaveEvent(QEvent *event)

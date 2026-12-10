@@ -31,6 +31,7 @@
 #include <QThread>
 #include <QTimer>
 #include <QWaitCondition>
+#include <atomic>
 #include <boost/optional.hpp>
 
 #include "designwidget.h"
@@ -110,6 +111,7 @@ class FPGAViewWidget : public QOpenGLWidget, protected QOpenGLFunctions
     void onHighlightGroupChanged(std::vector<DecalXY> decals, int group);
     void onHoverItemChanged(DecalXY decal);
     void pokeRenderer(void);
+    void repaintIfNeeded();
     void zoomIn();
     void zoomOut();
     void zoomSelected();
@@ -290,6 +292,7 @@ class FPGAViewWidget : public QOpenGLWidget, protected QOpenGLFunctions
     };
     std::unique_ptr<RendererData> rendererData_;
     QMutex rendererDataLock_;
+    std::atomic<bool> needsRepaint_;
 
     void clampZoom();
     void zoomToBB(const PickQuadTree::BoundingBox &bb, float margin, bool clamp);
