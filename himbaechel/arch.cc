@@ -255,6 +255,7 @@ std::vector<IdString> Arch::getBelPins(BelId bel) const
 bool Arch::pack()
 {
     log_break();
+    std::lock_guard<Context> lock{*getCtx()};
     uarch->pack();
     getCtx()->assignArchInfo();
     getCtx()->settings[id("pack")] = 1;
@@ -265,7 +266,10 @@ bool Arch::pack()
 bool Arch::place()
 {
     bool retVal = false;
-    uarch->prePlace();
+    {
+        std::lock_guard<Context> lock{*getCtx()};
+        uarch->prePlace();
+    }
     std::string placer = str_or_default(settings, id("placer"), defaultPlacer);
     if (placer == "heap") {
         PlacerHeapCfg cfg(getCtx());
@@ -281,6 +285,7 @@ bool Arch::place()
     } else {
         log_error("Himbächel architecture does not support placer '%s'\n", placer.c_str());
     }
+    std::lock_guard<Context> lock{*getCtx()};
     uarch->postPlace();
     getCtx()->settings[getCtx()->id("place")] = 1;
     archInfoToAttributes();
@@ -290,7 +295,10 @@ bool Arch::place()
 bool Arch::route()
 {
     set_fast_pip_delays(true);
-    uarch->preRoute();
+    {
+        std::lock_guard<Context> lock{*getCtx()};
+        uarch->preRoute();
+    }
     std::string router = str_or_default(settings, id("router"), defaultRouter);
     if (router == "default") {
         router = uarch->getDefaultRouter();
@@ -306,6 +314,7 @@ bool Arch::route()
     } else {
         log_error("Himbächel architecture does not support router '%s'\n", router.c_str());
     }
+    std::lock_guard<Context> lock{*getCtx()};
     uarch->postRoute();
     getCtx()->settings[getCtx()->id("route")] = 1;
     archInfoToAttributes();
