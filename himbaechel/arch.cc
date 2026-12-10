@@ -255,9 +255,11 @@ std::vector<IdString> Arch::getBelPins(BelId bel) const
 bool Arch::pack()
 {
     log_break();
-    std::lock_guard<Context> lock{*getCtx()};
-    uarch->pack();
-    getCtx()->assignArchInfo();
+    {
+        std::lock_guard<Context> lock{*getCtx()};
+        uarch->pack();
+        getCtx()->assignArchInfo();
+    }
     getCtx()->settings[id("pack")] = 1;
     log_info("Checksum: 0x%08x\n", getCtx()->checksum());
     return true;
