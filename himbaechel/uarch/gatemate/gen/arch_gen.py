@@ -281,9 +281,10 @@ def main():
     for d in sorted(dev.dies):
         ch.extra_data.add_die(ch.strs.id(dev.dies[d].name), dev.dies[d].offset_x, dev.dies[d].offset_y, dev.dies[d].offset_x + die.num_cols() - 1, dev.dies[d].offset_y + die.num_rows()-1)
 
+    connections = dev.get_connections()
     new_wires = dict()
     wire_delay = dict()
-    for _,nodes in dev.get_connections():
+    for _,nodes in connections:
         for conn in nodes:
             if conn.endpoint:
                 t_name = dev.get_tile_type(conn.x,conn.y)
@@ -365,7 +366,7 @@ def main():
             ti.extra_data = TileExtraData(tileinfo.die, tileinfo.bit_x, tileinfo.bit_y, tileinfo.tile_x, tileinfo.tile_y, tileinfo.prim_index)
 
     # Create nodes between tiles
-    for _,nodes in dev.get_connections():
+    for _,nodes in connections:
         node = []
         for conn in sorted(nodes):
             node.append(NodeWire(conn.x + 2, conn.y + 2, (conn.name + "_n") if conn.endpoint else conn.name))
