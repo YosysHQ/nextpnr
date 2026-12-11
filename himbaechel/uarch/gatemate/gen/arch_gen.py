@@ -21,6 +21,9 @@ from os import path
 import re
 import sys
 import argparse
+import gc
+
+gc.disable()
 
 sys.path.append(path.join(path.dirname(__file__), "../../.."))
 from himbaechel_dbgen.chip import *
@@ -229,6 +232,7 @@ def set_timings(ch):
         for k in pip_tmg_names:
             assert k in timing, f"pip class {k} not found in timing data"
             tmg.set_pip_class(grade=speed, name=k, delay=convert_timing(timing[k]))
+        del timing
 
 EXPECTED_VERSION = 1.15
 
@@ -281,12 +285,14 @@ def main():
     for d in sorted(dev.dies):
         ch.extra_data.add_die(ch.strs.id(dev.dies[d].name), dev.dies[d].offset_x, dev.dies[d].offset_y, dev.dies[d].offset_x + die.num_cols() - 1, dev.dies[d].offset_y + die.num_rows()-1)
 
+    connections = dev.get_connections()
     new_wires = dict()
+    node_srcs = dict()
     wire_delay = dict()
-    for _,nodes in dev.get_connections():
+    for _,nodes in connections:
         for conn in nodes:
+            t_name = dev.get_tile_type(conn.x,conn.y)
             if conn.endpoint:
-                t_name = dev.get_tile_type(conn.x,conn.y)
                 if t_name not in new_wires:
                     new_wires[t_name] = set()
                 new_wires[t_name].add(conn.name)
@@ -294,6 +300,10 @@ def main():
                 if conn.name in wire_delay:
                     assert wire_delay[conn.name] == conn.delay, f"conflict delay {conn.name}"
                 wire_delay[conn.name] = conn.delay
+            else:
+                if t_name not in node_srcs:
+                    node_srcs[t_name] = set()
+                node_srcs[t_name].add(conn.name)
 
     for type_name in sorted(die.get_tile_type_list()):
         tt = ch.create_tile_type(type_name)
@@ -302,11 +312,19 @@ def main():
         if ("CPE" in type_name):
             for name in RESOURCE_NAMES.values():
                 tt.create_group(name, "RESOURCE")
-        for wire in sorted(die.get_endpoints_for_type(type_name)):
-            tt.create_wire(wire.name, wire.type)
+        srcs = node_srcs.get(type_name, set())
+        endpoints = sorted(die.get_endpoints_for_type(type_name))
+        # Add node related wires first
         if type_name in new_wires:
             for wire in sorted(new_wires[type_name]):
                 tt.create_wire(wire+"_n", "NODE_WIRE")
+        for wire in endpoints:
+            if wire.name in srcs:
+                tt.create_wire(wire.name, wire.type)
+        # Keep internal wires at the end
+        for wire in endpoints:
+            if wire.name not in srcs:
+                tt.create_wire(wire.name, wire.type)
         for prim in sorted(die.get_primitives_for_type(type_name)):
             bel = tt.create_bel(prim.name, prim.type, prim.z)
             if (prim.name in ["CPE_LT_FULL", "CPE_BRIDGE"]):
@@ -365,7 +383,7 @@ def main():
             ti.extra_data = TileExtraData(tileinfo.die, tileinfo.bit_x, tileinfo.bit_y, tileinfo.tile_x, tileinfo.tile_y, tileinfo.prim_index)
 
     # Create nodes between tiles
-    for _,nodes in dev.get_connections():
+    for _,nodes in connections:
         node = []
         for conn in sorted(nodes):
             node.append(NodeWire(conn.x + 2, conn.y + 2, (conn.name + "_n") if conn.endpoint else conn.name))
@@ -379,6 +397,8 @@ def main():
             pp.extra_data = PadExtraData(pad.ddr.x+2, pad.ddr.y+2, 4 if pad.ddr.z==0 else 5)
 
     ch.write_bba(args.bba)
+    sys.stdout.flush()
+    os._exit(0)
 
 if __name__ == '__main__':
     main()
