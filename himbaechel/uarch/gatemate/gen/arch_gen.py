@@ -21,6 +21,9 @@ from os import path
 import re
 import sys
 import argparse
+import gc
+
+gc.disable()
 
 sys.path.append(path.join(path.dirname(__file__), "../../.."))
 from himbaechel_dbgen.chip import *
@@ -393,6 +396,8 @@ def main():
             pp.extra_data = PadExtraData(pad.ddr.x+2, pad.ddr.y+2, 4 if pad.ddr.z==0 else 5)
 
     ch.write_bba(args.bba)
+    sys.stdout.flush()
+    os._exit(0)
 
 if __name__ == '__main__':
     main()
