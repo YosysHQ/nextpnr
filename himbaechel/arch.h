@@ -561,6 +561,20 @@ struct Arch : BaseArch<ArchRanges>
     }
     void unbindWire(WireId wire) override
     {
+        // BaseArch::unbindWire also releases the pip that drives the wire, without going through unbindPip: outside
+        // the fast mode its load must come off the source wire here, or a router that rips up with unbindWire and
+        // binds the pip again (router2) counts its input capacitance twice
+        const bool load_tables_live = !fast_pip_delays;
+        if (load_tables_live) {
+            NetInfo *net = getBoundWireNet(wire);
+            NPNR_ASSERT(net != nullptr);
+            PipId pip = net->wires.at(wire).pip;
+            const bool driven_by_pip = pip != PipId();
+            const PipTimingPOD *pip_tmg = driven_by_pip ? get_pip_timing(chip_pip_info(chip_info, pip)) : nullptr;
+            const bool pip_is_timed = pip_tmg != nullptr;
+            if (pip_is_timed)
+                load_cap[getPipSrcWire(pip)] -= pip_tmg->in_cap.slow_max;
+        }
         uarch->notifyWireChange(wire, nullptr);
         BaseArch::unbindWire(wire);
     }
