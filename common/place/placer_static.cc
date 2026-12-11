@@ -119,6 +119,7 @@ struct PlacerMacro
     std::vector<int32_t> conc_cells;
     dict<ClusterGroupKey, std::vector<CellInfo *>> cells;
     RealPair centroid;
+    int total_cell_count = 0;
 };
 
 struct PlacerBin
@@ -596,6 +597,7 @@ class StaticPlacer
                 auto &m = macros.at(c_idx);
                 Loc delta = ctx->getClusterOffset(ci);
                 m.cells[ClusterGroupKey(delta.x, delta.y, cell_group)].push_back(ci);
+                m.total_cell_count += 1;
             } else {
                 // Non-clustered cells can be processed already
                 int idx = add_cell(rect, cell_group, rand_loc(ci->region), ci);
@@ -1409,7 +1411,7 @@ class StaticPlacer
         if (ccell.macro_idx != -1) {
             // is a macro
             auto &macro = macros.at(ccell.macro_idx);
-            to_legalise.emplace(int(macro.cells.size()), macro.root->name);
+            to_legalise.emplace(macro.total_cell_count, macro.root->name);
         } else {
             to_legalise.emplace(1, ccell.base_cell->name);
         }
