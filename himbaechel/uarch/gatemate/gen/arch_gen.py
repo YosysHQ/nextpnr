@@ -283,11 +283,12 @@ def main():
 
     connections = dev.get_connections()
     new_wires = dict()
+    node_srcs = dict()
     wire_delay = dict()
     for _,nodes in connections:
         for conn in nodes:
+            t_name = dev.get_tile_type(conn.x,conn.y)
             if conn.endpoint:
-                t_name = dev.get_tile_type(conn.x,conn.y)
                 if t_name not in new_wires:
                     new_wires[t_name] = set()
                 new_wires[t_name].add(conn.name)
@@ -295,6 +296,10 @@ def main():
                 if conn.name in wire_delay:
                     assert wire_delay[conn.name] == conn.delay, f"conflict delay {conn.name}"
                 wire_delay[conn.name] = conn.delay
+            else:
+                if t_name not in node_srcs:
+                    node_srcs[t_name] = set()
+                node_srcs[t_name].add(conn.name)
 
     for type_name in sorted(die.get_tile_type_list()):
         tt = ch.create_tile_type(type_name)
@@ -303,11 +308,19 @@ def main():
         if ("CPE" in type_name):
             for name in RESOURCE_NAMES.values():
                 tt.create_group(name, "RESOURCE")
-        for wire in sorted(die.get_endpoints_for_type(type_name)):
-            tt.create_wire(wire.name, wire.type)
+        srcs = node_srcs.get(type_name, set())
+        endpoints = sorted(die.get_endpoints_for_type(type_name))
+        # Add node related wires first
         if type_name in new_wires:
             for wire in sorted(new_wires[type_name]):
                 tt.create_wire(wire+"_n", "NODE_WIRE")
+        for wire in endpoints:
+            if wire.name in srcs:
+                tt.create_wire(wire.name, wire.type)
+        # Keep internal wires at the end
+        for wire in endpoints:
+            if wire.name not in srcs:
+                tt.create_wire(wire.name, wire.type)
         for prim in sorted(die.get_primitives_for_type(type_name)):
             bel = tt.create_bel(prim.name, prim.type, prim.z)
             if (prim.name in ["CPE_LT_FULL", "CPE_BRIDGE"]):
