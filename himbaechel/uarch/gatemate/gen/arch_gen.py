@@ -232,6 +232,7 @@ def set_timings(ch):
         for k in pip_tmg_names:
             assert k in timing, f"pip class {k} not found in timing data"
             tmg.set_pip_class(grade=speed, name=k, delay=convert_timing(timing[k]))
+        del timing
 
 EXPECTED_VERSION = 1.15
 
