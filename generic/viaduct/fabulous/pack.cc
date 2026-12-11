@@ -450,9 +450,39 @@ struct FabulousPacker
 
     void constrain_carries()
     {
+        dict<IdString, int> custom_carry_bels_per_tile;
+        for (BelId bel : ctx->getBels()) {
+            const auto &bi = ctx->bel_info(bel);
+            if (bi.type.in(id_FABULOUS_LC, id_FABULOUS_COMB))
+                continue;
+            if (bi.pins.count(id_Ci) && bi.pins.count(id_Co)) {
+                int z_count = bi.z + 1;
+                auto it = custom_carry_bels_per_tile.find(bi.type);
+                if (it == custom_carry_bels_per_tile.end() || z_count > it->second)
+                    custom_carry_bels_per_tile[bi.type] = z_count;
+            }
+        }
+        auto is_const_net = [&](const NetInfo *net) {
+            return net && net->driver.cell && net->driver.cell->type.in(id__CONST0_DRV, id__CONST1_DRV);
+        };
         std::vector<CellInfo *> carry_roots;
         for (auto &cell : ctx->cells) {
             CellInfo *ci = cell.second.get();
+            if (custom_carry_bels_per_tile.count(ci->type)) {
+                NetInfo *ci_net = ci->getPort(id_Ci);
+                NetInfo *co_net = ci->getPort(id_Co);
+                bool has_ci_chain = ci_net && ci_net->driver.cell && !is_const_net(ci_net);
+                bool has_co_chain = co_net && !co_net->users.empty();
+                if (has_ci_chain) {
+                    auto &drv = ci_net->driver;
+                    if (drv.port != id_Co || drv.cell->type != ci->type)
+                        log_error("Carry cell '%s' has Ci driven by illegal port '%s.%s'\n", ctx->nameOf(ci),
+                                  ctx->nameOf(drv.cell), ctx->nameOf(drv.port));
+                } else if (has_co_chain) {
+                    carry_roots.push_back(ci);
+                }
+                continue;
+            }
             if (!ci->type.in(id_FABULOUS_LC, id_FABULOUS_COMB))
                 continue;
             if (!ci->getPort(id_Ci) && ci->getPort(id_Co))
@@ -465,38 +495,54 @@ struct FabulousPacker
             }
         }
         for (auto root : carry_roots) {
+            bool is_custom = custom_carry_bels_per_tile.count(root->type) > 0;
+            int tile_bels = is_custom ? custom_carry_bels_per_tile.at(root->type) : int(cfg.clb.lc_per_clb);
+            std::vector<CellInfo *> chain;
             CellInfo *cursor = root;
-            int dy = 0, dz = 0;
             while (true) {
-                // create cluster
-                cursor->cluster = root->name;
-                cursor->constr_z = dz;
-                cursor->constr_abs_z = true;
-                if (cursor != root) {
-                    cursor->constr_x = 0;
-                    cursor->constr_y = -dy;
-                    root->constr_children.push_back(cursor);
-                }
+                chain.push_back(cursor);
                 NetInfo *co = cursor->getPort(id_Co);
                 if (co && !co->users.empty()) {
                     if (co->users.entries() > 1)
                         log_error("Carry cell '%s' has illegal multiple fanout on Co net '%s'\n", ctx->nameOf(cursor),
                                   ctx->nameOf(co));
                     auto &usr = *(co->users.begin());
-                    if (usr.port != id_Ci || !usr.cell->type.in(id_FABULOUS_LC, id_FABULOUS_COMB))
+                    bool valid_usr = (usr.port == id_Ci) &&
+                                     (is_custom ? (usr.cell->type == root->type)
+                                                : usr.cell->type.in(id_FABULOUS_LC, id_FABULOUS_COMB));
+                    if (!valid_usr)
                         log_error("Carry cell '%s' has illegal fanout '%s.%s' on Co net '%s'\n", ctx->nameOf(cursor),
                                   ctx->nameOf(usr.cell), ctx->nameOf(usr.port), ctx->nameOf(co));
                     cursor = usr.cell;
                 } else {
                     break;
                 }
+            }
+            bool multi_tile = int(chain.size()) > tile_bels;
+            int dy = 0, dz = 0;
+            for (CellInfo *member : chain) {
+                member->cluster = root->name;
+                if (multi_tile || !is_custom) {
+                    member->constr_z = dz;
+                    member->constr_abs_z = true;
+                } else if (member != root) {
+                    member->constr_z = dz;
+                    member->constr_abs_z = false;
+                }
+                if (member != root) {
+                    member->constr_x = 0;
+                    member->constr_y = -dy;
+                    root->constr_children.push_back(member);
+                }
                 ++dz;
-                if (dz == int(cfg.clb.lc_per_clb)) {
+                if (dz == tile_bels) {
                     dz = 0;
                     ++dy;
                 }
             }
         }
+        if (!carry_roots.empty())
+            log_info("Constrained %d carry chains.\n", int(carry_roots.size()));
     }
 
     void run()
