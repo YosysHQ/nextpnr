@@ -119,6 +119,7 @@ class FPGAViewWidget : public QOpenGLWidget, protected QOpenGLFunctions
     void enableDisableDecals(bool bels, bool wires, bool pips, bool groups);
     void movieStart(QString dir, long frameSkip, bool skipSame);
     void movieStop();
+    void stopRenderer();
   Q_SIGNALS:
     void clickedBel(BelId bel, bool add);
     void clickedWire(WireId wire, bool add);

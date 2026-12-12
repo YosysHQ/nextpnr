@@ -123,7 +123,13 @@ BaseMainWindow::BaseMainWindow(std::unique_ptr<Context> context, CommandHandler 
     createMenusAndBars();
 }
 
-BaseMainWindow::~BaseMainWindow() { delete task; }
+BaseMainWindow::~BaseMainWindow()
+{
+    // Stop the background device-view renderer before Context is destroyed.
+    if (fpgaView != nullptr)
+        fpgaView->stopRenderer();
+    delete task;
+}
 
 void BaseMainWindow::closeTab(int index) { delete centralTabWidget->widget(index); }
 

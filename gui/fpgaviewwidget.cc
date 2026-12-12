@@ -85,6 +85,13 @@ FPGAViewWidget::FPGAViewWidget(QWidget *parent)
 
 FPGAViewWidget::~FPGAViewWidget() {}
 
+void FPGAViewWidget::stopRenderer()
+{
+    paintTimer_.stop();
+    renderRunner_.reset();
+    ctx_ = nullptr;
+}
+
 void FPGAViewWidget::newContext(Context *ctx)
 {
     ctx_ = ctx;
