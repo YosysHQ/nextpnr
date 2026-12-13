@@ -152,6 +152,14 @@ void GateMateImpl::init(Context *ctx)
         std::map<IdString, const GateMateBelPinConstraintPOD *> pins;
         for (const auto &p : ptr->constraints)
             pins.emplace(IdString(p.name), &p);
+        if (ctx->getBelType(bel) == id_RAM_HALF_L) {
+            if (pins.count(ctx->id("ECC1B_ERRB[0]"))) {
+                pins[ctx->id("ECC1B_ERRA[0]")] = pins.at(ctx->id("ECC1B_ERRB[0]"));
+            }
+            if (pins.count(ctx->id("ECC2B_ERRB[0]"))) {
+                pins[ctx->id("ECC2B_ERRA[0]")] = pins.at(ctx->id("ECC2B_ERRB[0]"));
+            }
+        }
         pin_to_constr.emplace(bel, pins);
         if (ctx->getBelType(bel).in(id_CLKIN, id_GLBOUT, id_PLL, id_USR_RSTN, id_CFG_CTRL, id_SERDES)) {
             locations.emplace(std::make_pair(ctx->getBelName(bel)[1], tile_extra_data(bel.tile)->die),
@@ -168,10 +176,6 @@ void GateMateImpl::init(Context *ctx)
         ram_signal_clk.emplace(ctx->idf("ENB[%d]", index), RamPinInfo{RamPinKind::CTRL, true, num});
         ram_signal_clk.emplace(ctx->idf("GLWEA[%d]", index), RamPinInfo{RamPinKind::CTRL, false, num});
         ram_signal_clk.emplace(ctx->idf("GLWEB[%d]", index), RamPinInfo{RamPinKind::CTRL, true, num});
-        ram_signal_clk.emplace(ctx->idf("ECC1B_ERRA[%d]", index), RamPinInfo{RamPinKind::ECC_STATUS, false, num});
-        ram_signal_clk.emplace(ctx->idf("ECC1B_ERRB[%d]", index), RamPinInfo{RamPinKind::ECC_STATUS, true, num});
-        ram_signal_clk.emplace(ctx->idf("ECC2B_ERRA[%d]", index), RamPinInfo{RamPinKind::ECC_STATUS, false, num});
-        ram_signal_clk.emplace(ctx->idf("ECC2B_ERRB[%d]", index), RamPinInfo{RamPinKind::ECC_STATUS, true, num});
         for (int i = 0; i < 20; i++) {
             ram_signal_clk.emplace(ctx->idf("WEA[%d]", i + num * 20), RamPinInfo{RamPinKind::BITMASK, false, num});
             ram_signal_clk.emplace(ctx->idf("WEB[%d]", i + num * 20), RamPinInfo{RamPinKind::BITMASK, true, num});
@@ -189,6 +193,15 @@ void GateMateImpl::init(Context *ctx)
             ram_signal_clk.emplace(ctx->idf("DOB[%d]", i + num * 20), RamPinInfo{RamPinKind::DATA_OUT, true, num});
         }
     }
+    // The RAM has one pair of ECC flags per error type
+    // ECC*_ERRA reports port A (TDP 40K), the SDP 40K RAM half #0 (SDP 20K)
+    // ECC*_ERRB reports port B (TDP 40K) or half #1 (SDP 20K)
+    ram_signal_clk.emplace(ctx->id("ECC1B_ERRA[0]"), RamPinInfo{RamPinKind::ECC_STATUS, false, 0});
+    ram_signal_clk.emplace(ctx->id("ECC2B_ERRA[0]"), RamPinInfo{RamPinKind::ECC_STATUS, false, 0});
+    ram_signal_clk.emplace(ctx->id("ECC1B_ERRB[0]"), RamPinInfo{RamPinKind::ECC_STATUS, true, 1});
+    ram_signal_clk.emplace(ctx->id("ECC2B_ERRB[0]"), RamPinInfo{RamPinKind::ECC_STATUS, true, 1});
+    ram_signal_clk.emplace(ctx->id("ECC1B_ERRB[1]"), RamPinInfo{RamPinKind::ECC_STATUS, true, 1});
+    ram_signal_clk.emplace(ctx->id("ECC2B_ERRB[1]"), RamPinInfo{RamPinKind::ECC_STATUS, true, 1});
 
     const GateMateChipExtraDataPOD *extra =
             reinterpret_cast<const GateMateChipExtraDataPOD *>(ctx->chip_info->extra_data.get());

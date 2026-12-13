@@ -545,11 +545,10 @@ void GateMatePacker::remap_ram_half(CellInfo *half, CellInfo *cell, int num)
         rename_or_move(half, cell, ctx->idf("ADDRB0[%d]", i), ctx->idf("ADDRB%d[%d]", num, i));
     }
 
-    index = num ? 1 : 0;
-    rename_or_move(half, cell, ctx->id("ECC1B_ERRA[0]"), ctx->idf("ECC1B_ERRA[%d]", index));
-    rename_or_move(half, cell, ctx->id("ECC1B_ERRB[0]"), ctx->idf("ECC1B_ERRB[%d]", index));
-    rename_or_move(half, cell, ctx->id("ECC2B_ERRA[0]"), ctx->idf("ECC2B_ERRA[%d]", index));
-    rename_or_move(half, cell, ctx->id("ECC2B_ERRB[0]"), ctx->idf("ECC2B_ERRB[%d]", index));
+    // A 20K RAM has its ECC flags on ECC*_ERRA[0]
+    // Half #0 reports them on the A status outputs, half #1 on the B status outputs
+    rename_or_move(half, cell, ctx->id("ECC1B_ERRA[0]"), ctx->id(num ? "ECC1B_ERRB[1]" : "ECC1B_ERRA[0]"));
+    rename_or_move(half, cell, ctx->id("ECC2B_ERRA[0]"), ctx->id(num ? "ECC2B_ERRB[1]" : "ECC2B_ERRA[0]"));
 
     for (int i = 1; i < 5; i++)
         if (!cell->getPort(ctx->idf("CLOCK%d", i)))
