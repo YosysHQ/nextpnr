@@ -635,6 +635,15 @@ void GateMatePacker::repack_ram()
             packed_cells.insert(ram.second.second->name);
         }
 
+        int ecc_enable = 0;
+        if (ram.second.first) {
+            ecc_enable |= int_or_default(ram.second.first->params, id_RAM_cfg_ecc_enable, 0) & 1;
+        }
+        if (ram.second.second) {
+            ecc_enable |= (int_or_default(ram.second.second->params, id_RAM_cfg_ecc_enable, 0) & 1) << 1;
+        }
+        cell->params[id_RAM_cfg_ecc_enable] = Property(ecc_enable, 2);
+
         for (int i = 63; i >= 0; i--) {
             std::vector<bool> orig_first;
             if (ram.second.first)
