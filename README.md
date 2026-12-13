@@ -13,6 +13,7 @@ Currently nextpnr supports:
  * Cologne Chip GateMate devices supported by [Project Peppercorn](https://github.com/YosysHQ/prjpeppercorn)
  * *(experimental)* Cyclone V devices supported by [Mistral](https://github.com/Ravenslofty/mistral)
  * *(experimental)* Lattice MachXO2, MachXO3 and MachXO3D devices supported by [Project Trellis](https://github.com/YosysHQ/prjtrellis)
+ * *(experimental)* Renesas ForgeFPGA SLG47910 supported by [Project Inkwell](https://github.com/Project-Inkwell/forgefpga-db)
  * *(experimental)* Xilinx 7-series devices supported by [Project X-Ray](https://github.com/F4PGA/prjxray)
  * *(experimental)* a "generic" back-end for user-defined architectures
 
@@ -203,6 +204,19 @@ cmake .. -DARCH="himbaechel" -DHIMBAECHEL_UARCH="machxo2" -DTRELLIS_INSTALL_PREF
 make -j$(nproc)
 sudo make install
 ```
+
+#### slg47910
+
+For Renesas ForgeFPGA SLG47910 support, clone [forgefpga-db](https://github.com/Project-Inkwell/forgefpga-db).
+
+```
+mkdir -p build && cd build
+cmake .. -DARCH="himbaechel" -DHIMBAECHEL_UARCH="slg47910" -DHIMBAECHEL_SLG47910_DB=/path/to/forgefpga-db
+make -j$(nproc)
+sudo make install
+```
+
+Try the [counter example](himbaechel/uarch/slg47910/examples). For bitstream generation, see [forgefpga-flow](https://github.com/Project-Inkwell/forgefpga-flow).
 
 ### GUI
 
