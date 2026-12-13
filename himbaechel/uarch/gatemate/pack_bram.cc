@@ -378,7 +378,7 @@ void GateMatePacker::pack_ram()
             a_ecc_en = int_or_default(ci.params, id_ECC_EN, 0);
         }
         ci.params[id_RAM_cfg_ecc_enable] = Property(b_ecc_en << 1 | a_ecc_en, 2);
-        if (a_ecc_en) {
+        if (a_ecc_en && uarch->ram_ecc_init_encode) {
             encode_ram_ecc_init(ci, split ? 64 : 128);
         }
 

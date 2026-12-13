@@ -123,6 +123,7 @@ struct GateMateImpl : HimbaechelAPI
     pool<IdString> scopenames;
     pool<IdString> scopenames_used;
     bool ff_init_zero = false;
+    bool ram_ecc_init_encode = true;
 
   private:
     bool getChildPlacement(const BaseClusterInfo *cluster, Loc root_loc,
