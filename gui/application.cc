@@ -119,6 +119,7 @@ void do_error()
 
 Application::Application(int &argc, char **argv, bool noantialiasing) : QApplication(argc, argv)
 {
+    setCursorFlashTime(0);
     QSurfaceFormat fmt;
     if (!noantialiasing)
         fmt.setSamples(10);
