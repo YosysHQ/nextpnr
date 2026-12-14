@@ -270,6 +270,9 @@ bool Arch::place()
         uarch->prePlace();
     }
     std::string placer = str_or_default(settings, id("placer"), defaultPlacer);
+    if (placer == "default") {
+        placer = uarch->getDefaultPlacer();
+    }
     if (placer == "heap") {
         PlacerHeapCfg cfg(getCtx());
         uarch->configurePlacerHeap(cfg);
@@ -420,9 +423,8 @@ IdString Arch::archArgsToId(ArchArgs args) const
 
 void IdString::initialize_arch(const BaseCtx *ctx) {}
 
-const std::string Arch::defaultPlacer = "heap";
-
-const std::vector<std::string> Arch::availablePlacers = {"sa", "heap", "static"};
+const std::string Arch::defaultPlacer = "default";
+const std::vector<std::string> Arch::availablePlacers = {"default", "sa", "heap", "static"};
 
 const std::string Arch::defaultRouter = "default";
 const std::vector<std::string> Arch::availableRouters = {"default", "router1", "router2"};
