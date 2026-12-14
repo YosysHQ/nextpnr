@@ -84,9 +84,17 @@ FPGAViewWidget::FPGAViewWidget(QWidget *parent)
 
 FPGAViewWidget::~FPGAViewWidget() {}
 
+void FPGAViewWidget::stopRenderer()
+{
+    renderRunner_->stop();
+    ctx_ = nullptr;
+}
+
 void FPGAViewWidget::newContext(Context *ctx)
 {
+    renderRunner_->stop();
     ctx_ = ctx;
+    renderRunner_->start();
     {
         QMutexLocker lock(&rendererArgsLock_);
 
@@ -495,24 +503,32 @@ void FPGAViewWidget::renderLines(void)
         // Draw Bels.
         if (displayBel_) {
             for (auto const &decal : belDecals) {
+                if (QThread::currentThread()->isInterruptionRequested())
+                    return;
                 renderArchDecal(data->gfxByStyle, data->bbGlobal, decal.first);
             }
         }
         // Draw Wires.
         if (displayWire_) {
             for (auto const &decal : wireDecals) {
+                if (QThread::currentThread()->isInterruptionRequested())
+                    return;
                 renderArchDecal(data->gfxByStyle, data->bbGlobal, decal.first);
             }
         }
         // Draw Pips.
         if (displayPip_) {
             for (auto const &decal : pipDecals) {
+                if (QThread::currentThread()->isInterruptionRequested())
+                    return;
                 renderArchDecal(data->gfxByStyle, data->bbGlobal, decal.first);
             }
         }
         // Draw Groups.
         if (displayGroup_) {
             for (auto const &decal : groupDecals) {
+                if (QThread::currentThread()->isInterruptionRequested())
+                    return;
                 renderArchDecal(data->gfxByStyle, data->bbGlobal, decal.first);
             }
         }
