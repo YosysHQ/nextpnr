@@ -150,6 +150,7 @@ struct HimbaechelAPI
     virtual void configurePlacerStatic(PlacerStaticCfg &cfg);
     virtual void configureRouter2(Router2Cfg &cfg) {};
 
+    virtual std::string getDefaultPlacer() const { return "heap"; };
     virtual std::string getDefaultRouter() const { return "router1"; };
 
     virtual ~HimbaechelAPI() {};
