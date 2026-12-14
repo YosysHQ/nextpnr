@@ -1607,8 +1607,9 @@ class StaticPlacer
                                     CellInfo *drv = p.net->driver.cell;
                                     if (drv->udata == -1)
                                         continue;
-                                    auto drv_loc = mcells.at(drv->udata);
-                                    input_len += std::abs(int(drv_loc.pos.x) - nx) + std::abs(int(drv_loc.pos.y) - ny);
+                                    const auto &drv_data = mcells.at(drv->udata);
+                                    auto drv_bel_loc = get_bel_loc(Loc(int(drv_data.pos.x), int(drv_data.pos.y), 0));
+                                    input_len += std::abs(drv_bel_loc.x - nx) + std::abs(drv_bel_loc.y - ny);
                                 }
                                 if (input_len < best_inp_len) {
                                     best_inp_len = input_len;
