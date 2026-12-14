@@ -44,9 +44,8 @@
 NEXTPNR_NAMESPACE_BEGIN
 
 FPGAViewWidget::FPGAViewWidget(QWidget *parent)
-        : QOpenGLWidget(parent), movieSaving(false), ctx_(nullptr), paintTimer_(this), lineShader_(this), zoom_(10.0f),
-          rendererArgs_(new FPGAViewWidget::RendererArgs), rendererData_(new FPGAViewWidget::RendererData),
-          needsRepaint_(true)
+        : QOpenGLWidget(parent), movieSaving(false), ctx_(nullptr), movieTimer_(this), lineShader_(this), zoom_(10.0f),
+          rendererArgs_(new FPGAViewWidget::RendererArgs), rendererData_(new FPGAViewWidget::RendererData)
 {
     colors_.background = QColor("#000000");
     colors_.grid = QColor("#333");
@@ -69,8 +68,8 @@ FPGAViewWidget::FPGAViewWidget(QWidget *parent)
     rendererArgs_->gridChanged = false;
     rendererArgs_->zoomOutbound = true;
 
-    connect(&paintTimer_, SIGNAL(timeout()), this, SLOT(repaintIfNeeded()));
-    paintTimer_.start(1000 / 20); // paint GL 20 times per second
+    connect(this, SIGNAL(repaintNeeded()), this, SLOT(update()));
+    connect(&movieTimer_, SIGNAL(timeout()), this, SLOT(update()));
 
     renderRunner_ = std::unique_ptr<PeriodicRunner>(new PeriodicRunner(this, [this] { renderLines(); }));
     renderRunner_->start();
@@ -381,12 +380,6 @@ void FPGAViewWidget::paintGL()
 
 void FPGAViewWidget::pokeRenderer(void) { renderRunner_->poke(); }
 
-void FPGAViewWidget::repaintIfNeeded()
-{
-    if (needsRepaint_.exchange(false) || movieSaving)
-        update();
-}
-
 void FPGAViewWidget::enableDisableDecals(bool bels, bool wires, bool pips, bool groups)
 {
     displayBel_ = bels;
@@ -631,7 +624,7 @@ void FPGAViewWidget::renderLines(void)
         }
     }
     if (decalsChanged || gridChanged || highlightedOrSelectedChanged)
-        needsRepaint_ = true;
+        Q_EMIT repaintNeeded();
 }
 
 void FPGAViewWidget::movieStart(QString dir, long frameSkip, bool skipSame)
@@ -644,12 +637,14 @@ void FPGAViewWidget::movieStart(QString dir, long frameSkip, bool skipSame)
     movieCounter = 0;
     currentFrameSkip = frameSkip;
     movieSaving = true;
+    movieTimer_.start(1000 / 20); // 20 fps
 }
 
 void FPGAViewWidget::movieStop()
 {
     QMutexLocker locker(&rendererArgsLock_);
     movieSaving = false;
+    movieTimer_.stop();
 }
 
 void FPGAViewWidget::onSelectedArchItem(std::vector<DecalXY> decals, bool keep)
@@ -949,7 +944,7 @@ void FPGAViewWidget::zoomOutbound()
         zoomToBB(rendererData_->bbGlobal, 1.0f, false);
         zoomFar_ = zoom_;
     }
-    needsRepaint_ = true;
+    Q_EMIT repaintNeeded();
 }
 
 void FPGAViewWidget::leaveEvent(QEvent *event)
