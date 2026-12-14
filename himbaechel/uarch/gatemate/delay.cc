@@ -588,6 +588,16 @@ int GateMateImpl::ram_clock_index(const CellInfo *cell, const RamPinInfo &pin) c
     return (domain_b ? 2 : 0) + (split ? pin.half : 0);
 }
 
+bool GateMateImpl::ram_ecc_enabled(const CellInfo *cell, int half) const
+{
+    int ecc = int_or_default(cell->params, id_RAM_cfg_ecc_enable, 0);
+    bool split = int_or_default(cell->params, id_RAM_cfg_sram_mode, 0) & 0b01;
+    if (split) {
+        return (ecc >> half) & 1;
+    }
+    return ecc & 1;
+}
+
 TimingClockingInfo GateMateImpl::getPortClockingInfo(const CellInfo *cell, IdString port, int index) const
 {
     TimingClockingInfo info;
@@ -651,10 +661,10 @@ TimingClockingInfo GateMateImpl::getPortClockingInfo(const CellInfo *cell, IdStr
         }
     } else if (cell->type.in(id_RAM, id_RAM_HALF)) {
         std::string name = port.str(ctx);
-        int is_ecc_a = int_or_default(cell->params, id_A_ECC_EN, 0);
-        int is_ecc_b = int_or_default(cell->params, id_B_ECC_EN, 0);
+        int pin_half = ram_signal_clk.count(port) ? ram_signal_clk.at(port).half : 0;
+        bool is_ecc = ram_ecc_enabled(cell, pin_half);
         if (boost::starts_with(name, "CLOCK")) {
-            if (is_ecc_a || is_ecc_b)
+            if (ram_ecc_enabled(cell, 0) || ram_ecc_enabled(cell, 1))
                 get_delay_from_tmg_db(id_timing_RAM_ECC_IOPATH_1, info.clockToQ);
             else
                 get_delay_from_tmg_db(id_timing_RAM_NOECC_IOPATH_1, info.clockToQ);
@@ -666,7 +676,7 @@ TimingClockingInfo GateMateImpl::getPortClockingInfo(const CellInfo *cell, IdStr
         if (boost::starts_with(name, "DOA")) {
             if (do_reg('a'))
                 get_delay_from_tmg_db(id_timing_RAM_REG_IOPATH_2, info.clockToQ);
-            else if (is_ecc_a)
+            else if (is_ecc)
                 get_delay_from_tmg_db(id_timing_RAM_ECC_IOPATH_2, info.clockToQ);
             else
                 get_delay_from_tmg_db(id_timing_RAM_NOECC_IOPATH_2, info.clockToQ);
@@ -674,79 +684,79 @@ TimingClockingInfo GateMateImpl::getPortClockingInfo(const CellInfo *cell, IdStr
         if (boost::starts_with(name, "DOB")) {
             if (do_reg('b'))
                 get_delay_from_tmg_db(id_timing_RAM_REG_IOPATH_3, info.clockToQ);
-            else if (is_ecc_b)
+            else if (is_ecc)
                 get_delay_from_tmg_db(id_timing_RAM_ECC_IOPATH_3, info.clockToQ);
             else
                 get_delay_from_tmg_db(id_timing_RAM_NOECC_IOPATH_3, info.clockToQ);
         }
         if (boost::starts_with(name, "ECC")) {
-            if (is_ecc_a || is_ecc_b)
+            if (is_ecc)
                 get_delay_from_tmg_db(id_timing_RAM_ECC_IOPATH_4, info.clockToQ);
             else
                 get_delay_from_tmg_db(id_timing_RAM_NOECC_IOPATH_4, info.clockToQ);
         }
         if (boost::starts_with(name, "ADDRA")) {
-            if (is_ecc_a)
+            if (is_ecc)
                 get_setuphold_from_tmg_db(id_timing_RAM_ECC_SETUPHOLD_1, info.setup, info.hold);
             else
                 get_setuphold_from_tmg_db(id_timing_RAM_NOECC_SETUPHOLD_1, info.setup, info.hold);
         }
         if (boost::starts_with(name, "ADDRB")) {
-            if (is_ecc_b)
+            if (is_ecc)
                 get_setuphold_from_tmg_db(id_timing_RAM_ECC_SETUPHOLD_1, info.setup, info.hold);
             else
                 get_setuphold_from_tmg_db(id_timing_RAM_NOECC_SETUPHOLD_1, info.setup, info.hold);
         }
         if (boost::starts_with(name, "CLOCK1")) { // TODO CLOCK1 || CLOCK2 || CLOCK3 || CLOCK4?
-            if (is_ecc_a || is_ecc_b)
+            if (is_ecc)
                 get_setuphold_from_tmg_db(id_timing_RAM_ECC_SETUPHOLD_2, info.setup, info.hold);
             else
                 get_setuphold_from_tmg_db(id_timing_RAM_NOECC_SETUPHOLD_2, info.setup, info.hold);
         }
         if (boost::starts_with(name, "DIA")) {
-            if (is_ecc_a)
+            if (is_ecc)
                 get_setuphold_from_tmg_db(id_timing_RAM_ECC_SETUPHOLD_3, info.setup, info.hold);
             else
                 get_setuphold_from_tmg_db(id_timing_RAM_NOECC_SETUPHOLD_3, info.setup, info.hold);
         }
         if (boost::starts_with(name, "DIB")) {
-            if (is_ecc_b)
+            if (is_ecc)
                 get_setuphold_from_tmg_db(id_timing_RAM_ECC_SETUPHOLD_4, info.setup, info.hold);
             else
                 get_setuphold_from_tmg_db(id_timing_RAM_NOECC_SETUPHOLD_4, info.setup, info.hold);
         }
         if (boost::starts_with(name, "ENA")) {
-            if (is_ecc_a)
+            if (is_ecc)
                 get_setuphold_from_tmg_db(id_timing_RAM_ECC_SETUPHOLD_5, info.setup, info.hold);
             else
                 get_setuphold_from_tmg_db(id_timing_RAM_NOECC_SETUPHOLD_5, info.setup, info.hold);
         }
         if (boost::starts_with(name, "ENB")) {
-            if (is_ecc_b)
+            if (is_ecc)
                 get_setuphold_from_tmg_db(id_timing_RAM_ECC_SETUPHOLD_6, info.setup, info.hold);
             else
                 get_setuphold_from_tmg_db(id_timing_RAM_NOECC_SETUPHOLD_6, info.setup, info.hold);
         }
         if (boost::starts_with(name, "GLWEA")) {
-            if (is_ecc_a)
+            if (is_ecc)
                 get_setuphold_from_tmg_db(id_timing_RAM_ECC_SETUPHOLD_7, info.setup, info.hold);
             else
                 get_setuphold_from_tmg_db(id_timing_RAM_NOECC_SETUPHOLD_7, info.setup, info.hold);
         }
         if (boost::starts_with(name, "GLWEB")) {
-            if (is_ecc_b)
+            if (is_ecc)
                 get_setuphold_from_tmg_db(id_timing_RAM_ECC_SETUPHOLD_8, info.setup, info.hold);
             else
                 get_setuphold_from_tmg_db(id_timing_RAM_NOECC_SETUPHOLD_8, info.setup, info.hold);
         }
         if (boost::starts_with(name, "WEA")) {
-            if (is_ecc_a)
+            if (is_ecc)
                 get_setuphold_from_tmg_db(id_timing_RAM_ECC_SETUPHOLD_9, info.setup, info.hold);
             else
                 get_setuphold_from_tmg_db(id_timing_RAM_NOECC_SETUPHOLD_9, info.setup, info.hold);
         }
         if (boost::starts_with(name, "WEB")) {
-            if (is_ecc_b)
+            if (is_ecc)
                 get_setuphold_from_tmg_db(id_timing_RAM_ECC_SETUPHOLD_10, info.setup, info.hold);
             else
                 get_setuphold_from_tmg_db(id_timing_RAM_NOECC_SETUPHOLD_10, info.setup, info.hold);

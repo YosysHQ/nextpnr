@@ -125,6 +125,7 @@ struct GateMateImpl : HimbaechelAPI
     pool<IdString> scopenames;
     pool<IdString> scopenames_used;
     bool ff_init_zero = false;
+    bool ram_ecc_init_encode = true;
 
     dict<IdString, Loc> approx_offset;
 
@@ -181,6 +182,7 @@ struct GateMateImpl : HimbaechelAPI
     // against, depending on the cell mode.
     int ram_clock_index(const CellInfo *cell, const RamPinInfo &pin) const;
     dict<IdString, RamPinInfo> ram_signal_clk;
+    bool ram_ecc_enabled(const CellInfo *cell, int half) const;
     IdString forced_die;
     bool use_cp_for_clk;
     bool use_cp_for_cpe;
