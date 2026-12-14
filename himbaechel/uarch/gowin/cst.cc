@@ -213,7 +213,8 @@ struct GowinCstReader
 
                         // Replaces _p with _n in the name of the cell found for the _p pin, so a
                         // singleton vector X_p[0] pairs with X_n.
-                        std::string tmp = std::regex_replace(ci->name.str(ctx), std::regex("_p$"), "_n");
+                        std::string tmp =
+                                std::regex_replace(ci->name.str(ctx), std::regex("_p(\\[[0-9]+\\])?$"), "_n$1");
 
                         io_cells[1] = ctx->getCellForPinConstraint(tmp);
                         if (io_cells[1] == nullptr) {
