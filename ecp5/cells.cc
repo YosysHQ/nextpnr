@@ -201,7 +201,7 @@ void lut_to_comb(Context *ctx, CellInfo *lut)
 void dram_to_ramw_split(Context *ctx, CellInfo *ram, CellInfo *ramw)
 {
     if (ramw->hierpath == IdString())
-        ramw->hierpath = ramw->hierpath;
+        ramw->hierpath = ram->hierpath;
     ram->movePortTo(ctx->id("WAD[0]"), ramw, id_D0);
     ram->movePortTo(ctx->id("WAD[1]"), ramw, id_B0);
     ram->movePortTo(ctx->id("WAD[2]"), ramw, id_C0);
