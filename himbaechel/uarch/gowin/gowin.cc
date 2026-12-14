@@ -1440,8 +1440,11 @@ bool GowinImpl::slice_valid(int x, int y, int z) const
         if (lut || alu) {
             if (lut && lut->type != id_BLOCKER_LUT) {
                 src = fast_cell_info.at(lut->flat_index).lut_f;
-            } else {
+            } else if (alu) {
                 src = fast_cell_info.at(alu->flat_index).alu_sum;
+            } else {
+                // just a blocker LUT
+                src = nullptr;
             }
             if (ff_data.ff_d != src) {
                 return false;
