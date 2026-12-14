@@ -123,7 +123,11 @@ BaseMainWindow::BaseMainWindow(std::unique_ptr<Context> context, CommandHandler 
     createMenusAndBars();
 }
 
-BaseMainWindow::~BaseMainWindow() { delete task; }
+BaseMainWindow::~BaseMainWindow()
+{
+    fpgaView->stopRenderer();
+    delete task;
+}
 
 void BaseMainWindow::closeTab(int index) { delete centralTabWidget->widget(index); }
 
