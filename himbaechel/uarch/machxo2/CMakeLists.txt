@@ -38,10 +38,8 @@ endif()
 message(STATUS "Enabled Himbaechel-MachXO2/XO3 devices: ${HIMBAECHEL_MACHXO2_DEVICES}")
 
 configure_file(machxo2_available.h.in ${CMAKE_CURRENT_BINARY_DIR}/machxo2_available.h)
-target_include_directories(nextpnr-${family}-core INTERFACE ${CMAKE_CURRENT_BINARY_DIR})
-if (BUILD_GUI)
-    target_include_directories(nextpnr-${family}-gui PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
-endif()
+
+target_include_directories(nextpnr-${family}-${uarch}-chipdb INTERFACE ${CMAKE_CURRENT_BINARY_DIR})
 
 foreach (device ${HIMBAECHEL_MACHXO2_DEVICES})
     if (NOT device IN_LIST ALL_HIMBAECHEL_MACHXO2_DEVICES)
