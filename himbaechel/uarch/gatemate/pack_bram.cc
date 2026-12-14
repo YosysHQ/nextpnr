@@ -117,23 +117,28 @@ static void rename_or_move(CellInfo *main, CellInfo *other, IdString port, IdStr
 static uint64_t ram_ecc_encode(uint32_t data)
 {
     uint64_t cw = 0;
-    for (int pos = 1, i = 0; pos <= 38; pos++) {
-        if ((pos & (pos - 1)) == 0)
-            continue; // check bit position
-        if ((data >> i++) & 1)
+    int i = 0; // next data bit
+    for (int pos = 1; pos <= 38; pos++) {
+        bool power_of_two = (pos & (pos - 1)) == 0;
+        if (power_of_two) {
+            continue; // skip check bit positions 1, 2, 4, 8, 16, 32
+        }
+        if ((data >> i) & 1) {
             cw |= 1ULL << (pos - 1);
+        }
+        i++;
     }
     for (int c = 1; c <= 32; c <<= 1) {
-        uint64_t par = 0;
+        uint64_t parity = 0;
         for (int pos = 1; pos <= 38; pos++)
             if (pos & c)
-                par ^= (cw >> (pos - 1)) & 1;
-        cw |= par << (c - 1);
+                parity ^= (cw >> (pos - 1)) & 1;
+        cw |= parity << (c - 1);
     }
-    uint64_t par = 0;
-    for (int i = 0; i < 38; i++)
-        par ^= (cw >> i) & 1;
-    return cw | (par << 38);
+    uint64_t parity = 0;
+    for (int bit = 0; bit < 38; bit++)
+        parity ^= (cw >> bit) & 1;
+    return cw | (parity << 38);
 }
 
 void GateMatePacker::encode_ram_ecc_init(CellInfo &ci, int rows)
