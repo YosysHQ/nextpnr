@@ -194,7 +194,7 @@ void GateMateImpl::init(Context *ctx)
         }
     }
     // The RAM has one pair of ECC flags per error type
-    // ECC*_ERRA reports port A (TDP 40K), the SDP 40K RAM half #0 (SDP 20K)
+    // ECC*_ERRA reports port A (TDP 40K), the SDP 40K RAM or half #0 (SDP 20K)
     // ECC*_ERRB reports port B (TDP 40K) or half #1 (SDP 20K)
     ram_signal_clk.emplace(ctx->id("ECC1B_ERRA[0]"), RamPinInfo{RamPinKind::ECC_STATUS, false, 0});
     ram_signal_clk.emplace(ctx->id("ECC2B_ERRA[0]"), RamPinInfo{RamPinKind::ECC_STATUS, false, 0});

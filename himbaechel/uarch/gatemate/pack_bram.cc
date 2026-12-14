@@ -302,9 +302,11 @@ void GateMatePacker::pack_ram()
             CellInfo *lower = nullptr;
             if (cas != "NONE" && ram_mode_str != "TDP")
                 log_error("Cascade feature only supported in TDP mode.\n");
-            int a_rd_width = int_or_default(ci.params, id_A_WIDTH, 0);
-            int b_wr_width = int_or_default(ci.params, id_B_WIDTH, 0);
-            if (cas != "NONE" && (a_rd_width > 1 || b_wr_width > 1))
+            int max_width = 0;
+            for (IdString w : {id_A_RD_WIDTH, id_A_WR_WIDTH, id_B_RD_WIDTH, id_B_WR_WIDTH}) {
+                max_width = std::max(max_width, int_or_default(ci.params, w, 0));
+            }
+            if (cas != "NONE" && max_width > 1)
                 log_error("Cascade feature only supported in 1 bit data width mode.\n");
             if (cas == "UPPER") {
                 if (!net_driven_by(ctx, ci.getPort(id_A_CI), is_bram_40k, id_A_CO))
@@ -376,6 +378,27 @@ void GateMatePacker::pack_ram()
         int b_ecc_en = int_or_default(ci.params, id_B_ECC_EN, 0);
         if (ci.params.count(id_ECC_EN)) {
             a_ecc_en = int_or_default(ci.params, id_ECC_EN, 0);
+        }
+        if (!split) {
+            if (!ram_mode && a_ecc_en != b_ecc_en) {
+                log_warning("ECC of TDP RAM '%s' applies to both ports A and B.\n", ci.name.c_str(ctx));
+            }
+            a_ecc_en |= b_ecc_en;
+            b_ecc_en = 0;
+        }
+        if (a_ecc_en) {
+            int max_width = 0;
+            bool all_40 = true;
+            for (IdString w : {id_A_RD_WIDTH, id_A_WR_WIDTH, id_B_RD_WIDTH, id_B_WR_WIDTH, id_A_WIDTH, id_B_WIDTH}) {
+                int width = int_or_default(ci.params, w, 0);
+                max_width = std::max(max_width, width);
+                all_40 &= (width == 0 || width == 40);
+            }
+            bool valid = ram_mode ? max_width == (split ? 40 : 80) : !split && all_40 && max_width == 40;
+            if (!valid) {
+                log_error("ECC of RAM '%s' is only available for TDP 40K (40 bit), SDP 40K (80 bit) and SDP 20K (40 bit).\n",
+                ci.name.c_str(ctx));
+            }
         }
         ci.params[id_RAM_cfg_ecc_enable] = Property(b_ecc_en << 1 | a_ecc_en, 2);
         if (a_ecc_en && uarch->ram_ecc_init_encode) {
