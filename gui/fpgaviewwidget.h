@@ -48,12 +48,13 @@ class PeriodicRunner : public QThread
     QMutex mutex_;
     QWaitCondition condition_;
     bool abort_;
+    bool pending_;
     std::function<void()> target_;
     QTimer timer_;
 
   public:
     explicit PeriodicRunner(QObject *parent, std::function<void()> target)
-            : QThread(parent), abort_(false), target_(target), timer_(this)
+            : QThread(parent), abort_(false), pending_(false), target_(target), timer_(this)
     {
         connect(&timer_, &QTimer::timeout, this, &PeriodicRunner::poke);
     }
@@ -61,10 +62,13 @@ class PeriodicRunner : public QThread
     void run(void) override
     {
         for (;;) {
-            QMutexLocker locker(&mutex_);
-            condition_.wait(&mutex_);
-            if (abort_) {
-                return;
+            {
+                QMutexLocker locker(&mutex_);
+                while (!abort_ && !pending_)
+                    condition_.wait(&mutex_);
+                if (abort_)
+                    return;
+                pending_ = false;
             }
             target_();
         }
@@ -82,7 +86,12 @@ class PeriodicRunner : public QThread
         wait();
     }
 
-    void poke(void) { condition_.wakeOne(); }
+    void poke(void)
+    {
+        QMutexLocker locker(&mutex_);
+        pending_ = true;
+        condition_.wakeOne();
+    }
 };
 
 class FPGAViewWidget : public QOpenGLWidget, protected QOpenGLFunctions
@@ -240,6 +249,7 @@ class FPGAViewWidget : public QOpenGLWidget, protected QOpenGLFunctions
     bool displayWire_;
     bool displayPip_;
     bool displayGroup_;
+    std::atomic<bool> shuttingDown_;
 
     struct
     {

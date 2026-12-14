@@ -81,12 +81,14 @@ FPGAViewWidget::FPGAViewWidget(QWidget *parent)
     displayWire_ = false;
     displayPip_ = false;
     displayGroup_ = false;
+    shuttingDown_ = false;
 }
 
 FPGAViewWidget::~FPGAViewWidget() {}
 
 void FPGAViewWidget::stopRenderer()
 {
+    shuttingDown_ = true;
     paintTimer_.stop();
     renderRunner_.reset();
     ctx_ = nullptr;
@@ -95,6 +97,7 @@ void FPGAViewWidget::stopRenderer()
 void FPGAViewWidget::newContext(Context *ctx)
 {
     ctx_ = ctx;
+    shuttingDown_ = false;
     {
         QMutexLocker lock(&rendererArgsLock_);
 
@@ -404,7 +407,7 @@ void FPGAViewWidget::enableDisableDecals(bool bels, bool wires, bool pips, bool 
 
 void FPGAViewWidget::renderLines(void)
 {
-    if (ctx_ == nullptr)
+    if (ctx_ == nullptr || shuttingDown_.load())
         return;
 
     // Data from Context needed to render all decals.
@@ -450,21 +453,29 @@ void FPGAViewWidget::renderLines(void)
         if (decalsChanged) {
             if (displayBel_) {
                 for (auto bel : ctx_->getBels()) {
+                    if (shuttingDown_.load())
+                        return;
                     belDecals.push_back({ctx_->getBelDecal(bel), bel});
                 }
             }
             if (displayWire_) {
                 for (auto wire : ctx_->getWires()) {
+                    if (shuttingDown_.load())
+                        return;
                     wireDecals.push_back({ctx_->getWireDecal(wire), wire});
                 }
             }
             if (displayPip_) {
                 for (auto pip : ctx_->getPips()) {
+                    if (shuttingDown_.load())
+                        return;
                     pipDecals.push_back({ctx_->getPipDecal(pip), pip});
                 }
             }
             if (displayGroup_) {
                 for (auto group : ctx_->getGroups()) {
+                    if (shuttingDown_.load())
+                        return;
                     groupDecals.push_back({ctx_->getGroupDecal(group), group});
                 }
             }
@@ -509,24 +520,32 @@ void FPGAViewWidget::renderLines(void)
         // Draw Bels.
         if (displayBel_) {
             for (auto const &decal : belDecals) {
+                if (shuttingDown_.load())
+                    return;
                 renderArchDecal(data->gfxByStyle, data->bbGlobal, decal.first);
             }
         }
         // Draw Wires.
         if (displayWire_) {
             for (auto const &decal : wireDecals) {
+                if (shuttingDown_.load())
+                    return;
                 renderArchDecal(data->gfxByStyle, data->bbGlobal, decal.first);
             }
         }
         // Draw Pips.
         if (displayPip_) {
             for (auto const &decal : pipDecals) {
+                if (shuttingDown_.load())
+                    return;
                 renderArchDecal(data->gfxByStyle, data->bbGlobal, decal.first);
             }
         }
         // Draw Groups.
         if (displayGroup_) {
             for (auto const &decal : groupDecals) {
+                if (shuttingDown_.load())
+                    return;
                 renderArchDecal(data->gfxByStyle, data->bbGlobal, decal.first);
             }
         }
