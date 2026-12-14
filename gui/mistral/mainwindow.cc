@@ -67,9 +67,10 @@ void MainWindow::new_proj()
     if (ok && !item.isEmpty()) {
         ArchArgs chipArgs;
         chipArgs.device = item.toStdString();
-        ctx = std::unique_ptr<Context>(new Context(chipArgs));
+        std::unique_ptr<Context> new_ctx = std::unique_ptr<Context>(new Context(chipArgs));
         actionLoadJSON->setEnabled(true);
-        Q_EMIT contextChanged(ctx.get());
+        Q_EMIT contextChanged(new_ctx.get());
+        ctx = std::move(new_ctx);
     }
 }
 

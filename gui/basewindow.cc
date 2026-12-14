@@ -371,18 +371,16 @@ void BaseMainWindow::open_json()
     QString fileName = QFileDialog::getOpenFileName(this, QString("Open JSON"), QString(), QString("*.json"));
     if (!fileName.isEmpty()) {
         disableActions();
-        if (ctx->settings.find(ctx->id("synth")) == ctx->settings.end()) {
-            ArchArgs chipArgs = ctx->args;
-            std::unique_ptr<Context> new_ctx = std::unique_ptr<Context>(new Context(chipArgs));
+        ArchArgs chipArgs = ctx->args;
+        std::unique_ptr<Context> new_ctx = std::unique_ptr<Context>(new Context(chipArgs));
 #ifdef ARCH_HIMBAECHEL
-            new_ctx->uarch->with_gui = true;
-            new_ctx->uarch->init(new_ctx.get());
-            new_ctx->late_init();
+        new_ctx->uarch->with_gui = true;
+        new_ctx->uarch->init(new_ctx.get());
+        new_ctx->late_init();
 #endif
-            Q_EMIT contextChanged(new_ctx.get());
-            ctx = std::move(new_ctx);
-        }
-        handler->load_json(ctx.get(), fileName.toStdString());
+        handler->load_json(new_ctx.get(), fileName.toStdString());
+        Q_EMIT contextChanged(new_ctx.get());
+        ctx = std::move(new_ctx);
         Q_EMIT updateTreeView();
         log("Loading design successful.\n");
         updateActions();
