@@ -145,7 +145,8 @@ struct XilinxImpl : HimbaechelAPI
     void fixup_routing();
     void route_clocks();
 
-    virtual std::string getDefaultRouter() const override { return "router2"; };
+    std::string getDefaultPlacer() const override { return "static"; };
+    std::string getDefaultRouter() const override { return "router2"; };
 
     // Misc utility functions
     const XlnxTileInstExtraDataPOD *tile_extra_data(int tile) const;
