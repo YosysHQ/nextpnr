@@ -69,7 +69,6 @@ void archcheck_names(const Context *ctx)
         }
     }
 
-#ifndef ARCH_ECP5
     log_info("Checking pip names..\n");
     for (PipId pip : ctx->getPips()) {
         IdStringList name = ctx->getPipName(pip);
@@ -78,7 +77,7 @@ void archcheck_names(const Context *ctx)
             log_error("pip != pip2, name = %s\n", ctx->nameOfPip(pip));
         }
     }
-#endif
+
     log_break();
 }
 
