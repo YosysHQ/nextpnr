@@ -201,7 +201,7 @@ static void log_crit_paths(const Context *ctx, TimingResult &result)
     }
 }
 
-static void log_fmax(Context *ctx, TimingResult &result, bool warn_on_failure)
+static void log_fmax(Context *ctx, TimingResult &result, bool warn_on_failure, const std::string &prefix)
 {
     log_break();
 
@@ -225,14 +225,16 @@ static void log_fmax(Context *ctx, TimingResult &result, bool warn_on_failure)
         bool passed = target < fmax;
 
         if (!warn_on_failure || passed)
-            log_info("Max frequency for clock %*s'%s': %.02f MHz (%s at %.02f MHz)\n", width, "", clock_name.c_str(),
-                     fmax, passed ? "PASS" : "FAIL", target);
+            log_info("%s%cax frequency for clock %*s'%s': %.02f MHz (%s at %.02f MHz)\n", prefix.c_str(),
+                     prefix.empty() ? 'M' : 'm', width, "", clock_name.c_str(), fmax, passed ? "PASS" : "FAIL", target);
         else if (allow_fail)
-            log_warning("Max frequency for clock %*s'%s': %.02f MHz (%s at %.02f MHz)\n", width, "", clock_name.c_str(),
-                        fmax, passed ? "PASS" : "FAIL", target);
+            log_warning("%s%cax frequency for clock %*s'%s': %.02f MHz (%s at %.02f MHz)\n", prefix.c_str(),
+                        prefix.empty() ? 'M' : 'm', width, "", clock_name.c_str(), fmax, passed ? "PASS" : "FAIL",
+                        target);
         else
-            log_nonfatal_error("Max frequency for clock %*s'%s': %.02f MHz (%s at %.02f MHz)\n", width, "",
-                               clock_name.c_str(), fmax, passed ? "PASS" : "FAIL", target);
+            log_nonfatal_error("%s%cax frequency for clock %*s'%s': %.02f MHz (%s at %.02f MHz)\n", prefix.c_str(),
+                               prefix.empty() ? 'M' : 'm', width, "", clock_name.c_str(), fmax,
+                               passed ? "PASS" : "FAIL", target);
     }
     log_break();
 
@@ -310,14 +312,17 @@ static void log_fmax(Context *ctx, TimingResult &result, bool warn_on_failure)
             auto ev_b = clock_event_name(ctx, report.clock_pair.end, max_width_xcb);
 
             if (!warn_on_failure || passed)
-                log_info("Max frequency for %s -> %s: %.02f MHz (%s at %.02f MHz)\n", ev_a.c_str(), ev_b.c_str(), fmax,
-                         passed ? "PASS" : "FAIL", target);
+                log_info("%s%cax frequency for %s -> %s: %.02f MHz (%s at %.02f MHz)\n", prefix.c_str(),
+                         prefix.empty() ? 'M' : 'm', ev_a.c_str(), ev_b.c_str(), fmax, passed ? "PASS" : "FAIL",
+                         target);
             else if (allow_fail || bool_or_default(ctx->settings, ctx->id("timing/ignoreRelClk"), false))
-                log_warning("Max frequency for  %s -> %s: %.02f MHz (%s at %.02f MHz)\n", ev_a.c_str(), ev_b.c_str(),
-                            fmax, passed ? "PASS" : "FAIL", target);
+                log_warning("%s%cax frequency for  %s -> %s: %.02f MHz (%s at %.02f MHz)\n", prefix.c_str(),
+                            prefix.empty() ? 'M' : 'm', ev_a.c_str(), ev_b.c_str(), fmax, passed ? "PASS" : "FAIL",
+                            target);
             else
-                log_nonfatal_error("Max frequency for %s -> %s: %.02f MHz (%s at %.02f MHz)\n", ev_a.c_str(),
-                                   ev_b.c_str(), fmax, passed ? "PASS" : "FAIL", target);
+                log_nonfatal_error("%s%cax frequency for %s -> %s: %.02f MHz (%s at %.02f MHz)\n", prefix.c_str(),
+                                   prefix.empty() ? 'M' : 'm', ev_a.c_str(), ev_b.c_str(), fmax,
+                                   passed ? "PASS" : "FAIL", target);
         }
         log_break();
     }
@@ -359,7 +364,8 @@ static void log_fmax(Context *ctx, TimingResult &result, bool warn_on_failure)
             path_delay += segment.delay;
         }
         auto ev_a = clock_event_name(ctx, a, start_field_width), ev_b = clock_event_name(ctx, b, end_field_width);
-        log_info("Max delay %s -> %s: %0.02f ns\n", ev_a.c_str(), ev_b.c_str(), ctx->getDelayNS(path_delay));
+        log_info("%s%cax delay %s -> %s: %0.02f ns\n", prefix.c_str(), prefix.empty() ? 'M' : 'm', ev_a.c_str(),
+                 ev_b.c_str(), ctx->getDelayNS(path_delay));
     }
     log_break();
 }
@@ -406,13 +412,13 @@ static void log_histogram(Context *ctx, TimingResult &result)
 }
 
 void Context::log_timing_results(TimingResult &result, bool print_histogram, bool print_fmax, bool print_path,
-                                 bool warn_on_failure)
+                                 bool warn_on_failure, const std::string &prefix)
 {
     if (print_path)
         log_crit_paths(this, result);
 
     if (print_fmax)
-        log_fmax(this, result, warn_on_failure);
+        log_fmax(this, result, warn_on_failure, prefix);
 
     if (print_histogram && !result.slack_histogram.empty())
         log_histogram(this, result);

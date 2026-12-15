@@ -529,7 +529,7 @@ bool parallel_refine(Context *ctx, ParallelRefineCfg cfg)
     // TODO
     ParallelRefine refine(ctx, cfg);
     refine.run();
-    timing_analysis(ctx);
+    timing_analysis(ctx, true, true, false, false, false, "Estimated post-place ");
     return true;
 }
 
