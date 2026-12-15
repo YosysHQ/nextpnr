@@ -410,7 +410,7 @@ class SAPlacer
                 }
             }
         }
-        timing_analysis(ctx);
+        timing_analysis(ctx, true, true, false, false, false, "Estimated post-place ");
 
         return true;
     }
