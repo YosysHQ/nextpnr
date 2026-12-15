@@ -1,4 +1,10 @@
 cmake_minimum_required(VERSION 3.25)
+
+# Use the BoostConfig.cmake shipped with Boost
+if (POLICY CMP0167)
+    cmake_policy(SET CMP0167 NEW)
+endif()
+
 project(bba CXX)
 
 set(CMAKE_CXX_STANDARD 17)
