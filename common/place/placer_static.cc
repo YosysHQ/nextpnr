@@ -1485,8 +1485,8 @@ class StaticPlacer
                     cx = bel_width / 2;
                     cy = bel_height / 2;
                 } else {
-                    cx = int(mcells.at(ci->udata).pos.x);
-                    cy = int(mcells.at(ci->udata).pos.y);
+                    cx = int(mcells.at(ci->udata).pos.x - 0.5f);
+                    cy = int(mcells.at(ci->udata).pos.y - 0.5f);
                     cx = place_x_to_bel_x.at(std::max(0, std::min(cx, width - 1)));
                     cy = place_y_to_bel_y.at(std::max(0, std::min(cy, height - 1)));
                 }
