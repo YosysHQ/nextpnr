@@ -631,6 +631,9 @@ class StaticPlacer
                     // Compute an equivalent-area stacked rectange for cells in this cluster group.
                     // There are probably some ugly cases this handles badly.
                     StaticRect r = g.cell_area.at(ci->type);
+                    if (auto rect_override = cfg.get_cell_area_override(ctx, ci)) {
+                        r = *rect_override;
+                    }
                     if (r.w > r.h) {
                         // Long and thin, "stack" vertically
                         // Compute height we add to stack
