@@ -480,10 +480,12 @@ class SAPlacer
             (other_cell->cluster != ClusterId() || other_cell->belStrength > STRENGTH_WEAK)) {
             return false;
         }
-        int old_dist = get_constraints_distance(ctx, cell);
-        int new_dist;
-        if (other_cell != nullptr)
-            old_dist += get_constraints_distance(ctx, other_cell);
+        int old_dist = 0, new_dist = 0;
+        if (require_legal) {
+            old_dist = get_constraints_distance(ctx, cell);
+            if (other_cell != nullptr)
+                old_dist += get_constraints_distance(ctx, other_cell);
+        }
         double delta = 0;
 
         if (!ctx->isValidBelForCellType(cell->type, newBel)) {
@@ -529,9 +531,11 @@ class SAPlacer
         // Recalculate metrics for all nets touched by the perturbation
         compute_cost_changes(moveChange);
 
-        new_dist = get_constraints_distance(ctx, cell);
-        if (other_cell != nullptr)
-            new_dist += get_constraints_distance(ctx, other_cell);
+        if (require_legal) {
+            new_dist = get_constraints_distance(ctx, cell);
+            if (other_cell != nullptr)
+                new_dist += get_constraints_distance(ctx, other_cell);
+        }
         delta = lambda * (moveChange.timing_delta / std::max<double>(last_timing_cost, epsilon)) +
                 (1 - lambda) * (double(moveChange.wirelen_delta) / std::max<double>(last_wirelen_cost, epsilon));
         delta += (cfg.constraintWeight / temp) * (new_dist - old_dist) / last_wirelen_cost;
