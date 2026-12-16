@@ -757,6 +757,8 @@ class StaticPlacer
         cs_table_fft.resize(m * 3 / 2, 0);
         work_area_fft.resize(std::round(std::sqrt(m)) + 2, 0);
         work_area_fft.at(0) = 0;
+        FFTArray init_tables(m, m);
+        ddct2d(m, m, -1, init_tables.data(), nullptr, work_area_fft.data(), cs_table_fft.data());
     }
 
     template <typename TFunc> void iter_slithers(RealPair pos, StaticRect rect, TFunc func)
