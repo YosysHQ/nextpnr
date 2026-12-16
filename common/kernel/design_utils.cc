@@ -31,6 +31,8 @@ void print_utilisation(const Context *ctx)
     // Sort by Bel type
     std::map<IdString, int> used_types;
     for (auto &cell : ctx->cells) {
+        if (cell.second->pseudo_cell)
+            continue;
         used_types[ctx->getBelBucketName(ctx->getBelBucketForCellType(cell.second.get()->type))]++;
     }
     std::map<IdString, int> available_types, total_types;
