@@ -1356,8 +1356,9 @@ class StaticPlacer
             RealPair drv_loc = cell_loc(ni->driver.cell, false);
             for (auto usr : ni->users.enumerate()) {
                 RealPair usr_loc = cell_loc(usr.value.cell, false);
-                delay_t est_delay = cfg.predict_delay(ctx, cfg, Loc(drv_loc.x, drv_loc.y, 0), ni->driver.port,
-                                                      Loc(usr_loc.x, usr_loc.y, 0), usr.value.port);
+                delay_t est_delay =
+                        cfg.predict_delay(ctx, cfg, get_bel_loc(Loc(drv_loc.x, drv_loc.y, 0)), ni->driver.port,
+                                          get_bel_loc(Loc(usr_loc.x, usr_loc.y, 0)), usr.value.port);
                 tmg.set_route_delay(CellPortKey(usr.value), DelayPair(est_delay));
             }
         }
