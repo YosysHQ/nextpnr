@@ -1036,13 +1036,17 @@ class StaticPlacer
     {
         // TODO: skip non-group cells more efficiently?
         pool.run(groups.size(), [&](int group) {
-            compute_density(group, ref);
-            run_fft(group);
+            if (groups.at(group).enabled) {
+                compute_density(group, ref);
+                run_fft(group);
+            }
         });
         update_nets(ref);
         // First loop: back up gradients if required; set to zero; and compute density gradient
         for (auto &cell : mcells) {
             auto &g = groups.at(cell.group);
+            if (!g.enabled)
+                continue;
             if (set_prev && ref) {
                 cell.last_wl_grad = cell.ref_wl_grad;
                 cell.last_dens_grad = cell.ref_dens_grad;
@@ -1105,6 +1109,8 @@ class StaticPlacer
                        cell.ref_dens_grad.y);
             }
 #endif
+            if (!groups.at(cell.group).enabled)
+                continue;
             // Preconditioner from replace for now
 
             float dens_penalty_mult = (cell.group >= cfg.logic_groups) ? 10.f : 1.f;
@@ -1130,7 +1136,7 @@ class StaticPlacer
         float grad_dist = 0;
         int n = 0;
         for (auto &cell : mcells) {
-            if (cell.is_fixed || cell.is_dark)
+            if (cell.is_fixed || cell.is_dark || !groups.at(cell.group).enabled)
                 continue;
             coord_dist += (cell.ref_pos.x - cell.last_ref_pos.x) * (cell.ref_pos.x - cell.last_ref_pos.x);
             coord_dist += (cell.ref_pos.y - cell.last_ref_pos.y) * (cell.ref_pos.y - cell.last_ref_pos.y);
@@ -1313,7 +1319,7 @@ class StaticPlacer
         // Update positions using Nesterov's
         for (int idx = 0; idx < int(mcells.size()); idx++) {
             auto &cell = mcells.at(idx);
-            if (cell.is_fixed || cell.is_dark)
+            if (cell.is_fixed || cell.is_dark || !groups.at(cell.group).enabled)
                 continue;
             // save current position in last_pos
             cell.last_ref_pos = cell.ref_pos;
@@ -1485,8 +1491,8 @@ class StaticPlacer
                     cx = bel_width / 2;
                     cy = bel_height / 2;
                 } else {
-                    cx = int(mcells.at(ci->udata).pos.x - 0.5f);
-                    cy = int(mcells.at(ci->udata).pos.y - 0.5f);
+                    cx = int(mcells.at(ci->udata).pos.x);
+                    cy = int(mcells.at(ci->udata).pos.y);
                     cx = place_x_to_bel_x.at(std::max(0, std::min(cx, width - 1)));
                     cy = place_y_to_bel_y.at(std::max(0, std::min(cy, height - 1)));
                 }
