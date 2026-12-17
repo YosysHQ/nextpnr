@@ -347,10 +347,28 @@ class Device:
         self.width = 0
         self.height = 0
         self.packages = {}
+        self.partnumbers = []
     def tile(self, name):
         return self.tiles_by_name[name]
     def site(self, name):
         return self.sites_by_name[name]
+
+def read_mapping(filename):
+    # minimal reader for prjxray mapping yaml files
+    result = {}
+    with open(filename, "r") as f:
+        for line in f:
+            line = line.split("#")[0].rstrip()
+            if not line:
+                continue
+            key, _, value = line.strip().partition(":")
+            key = key.strip().strip("'\"")
+            value = value.strip().strip("'\"")
+            if line[0].isspace():
+                current[key] = value
+            else:
+                current = result[key] = {}
+    return result
 
 def import_device(fabricname, prjxray_root, metadata_root):
     site_type_cache = {}
@@ -535,6 +553,11 @@ def import_device(fabricname, prjxray_root, metadata_root):
                     continue # header
                 pkg.pin_map[sl[0]] = sl[2]
             d.packages[package_name] = pkg
+    # Partnumbers of all devices using this fabric, for packages known to it
+    devices = read_mapping(prjxray_root + "/mapping/devices.yaml")
+    for part, info in sorted(read_mapping(prjxray_root + "/mapping/parts.yaml").items()):
+        if devices[info["device"]]["fabric"] == fabricname and info["package"] in d.packages:
+            d.partnumbers.append((part, info["package"]))
     with open(prjxray_root + "/" + fabricname + "/tileconn.json", "r") as tcf:
         apply_tileconn(tcf, d)
     return d

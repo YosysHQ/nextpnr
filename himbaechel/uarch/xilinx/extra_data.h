@@ -56,6 +56,13 @@ NPNR_PACKED_STRUCT(struct SiteInstPOD {
     RelSlice<int32_t> variants;
 });
 
+NPNR_PACKED_STRUCT(struct XlnxPartnumberPOD {
+    RelPtr<char> name;
+    RelPtr<char> package;
+});
+
+NPNR_PACKED_STRUCT(struct XlnxChipExtraDataPOD { RelSlice<XlnxPartnumberPOD> partnumbers; });
+
 NPNR_PACKED_STRUCT(struct XlnxTileInstExtraDataPOD {
     int32_t name_prefix;
     int16_t tile_x, tile_y;
