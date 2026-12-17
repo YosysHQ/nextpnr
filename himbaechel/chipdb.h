@@ -129,8 +129,13 @@ NPNR_PACKED_STRUCT(struct RelNodeRefPOD {
     uint16_t wire;   // normally, node index in tile (x+dx, y+dy)
 });
 
+static constexpr int32_t NODE_REF_CHUNK_BITS = 4;
+static constexpr int32_t NODE_REF_CHUNK_SIZE = 1 << NODE_REF_CHUNK_BITS;
+
+NPNR_PACKED_STRUCT(struct NodeRefChunkPOD { RelNodeRefPOD refs[NODE_REF_CHUNK_SIZE]; });
+
 NPNR_PACKED_STRUCT(struct TileRoutingShapePOD {
-    RelSlice<RelNodeRefPOD> wire_to_node;
+    RelSlice<RelPtr<NodeRefChunkPOD>> wire_to_node_chunks;
     int32_t timing_index;
 });
 
