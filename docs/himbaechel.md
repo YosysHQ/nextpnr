@@ -22,6 +22,8 @@ However, the key difference is that you will need to generate a "binary blob" ch
      - Add pips using `TileType.create_pip`
  - For each grid location, use `Chip.set_tile_type` to set its tile type. Every location must have a tile type set, even if it's just an empty "NULL" tile
  - Whenever wires span multiple tiles (i.e. all wires with a length greater than zero), combine the per-tile local wires into a single node using `Chip.add_node` for each case. 
+ - Add at least one part number using `Chip.add_partnumber`.
+ - Part numbers are what users pass as `--device` and what `--list-devices` shows; each one can select a package (created with `Chip.create_package`) and a speed grade. Every installed chipdb of a uarch is searched for the part number; if more than one chipdb has it, the user must pick one.
  - Write out the `.bba` file using `Chip.write_bba`
  - Compile it into a binary that nextpnr can load using `./bba/bbasm --l my_chipdb.bba my_chipdb.bin`
 
