@@ -97,6 +97,18 @@ class TileExtraData(BBAStruct):
         bba.u16(self.tile_y)
         bba.slice(f"{context}_sites", len(self.sites))
 
+@dataclass
+class ChipExtraData(BBAStruct):
+    partnumbers: list[tuple[str, str]] = field(default_factory=list) # (partnumber, package)
+
+    def serialise_lists(self, context: str, bba: BBAWriter):
+        bba.label(f"{context}_partnumbers")
+        for partnumber, package in self.partnumbers:
+            bba.str(partnumber)
+            bba.str(package)
+    def serialise(self, context: str, bba: BBAWriter):
+        bba.slice(f"{context}_partnumbers", len(self.partnumbers))
+
 def timing_pip_classs(pip: xilinx_device.PIP):
     return f"{'buf' if pip.is_buffered() else 'sw'}_d{pip.max_delay()}_r{pip.resistance()}_c{pip.capacitance()}"
 
@@ -386,6 +398,7 @@ def main():
     # Init constant ids
     ch = Chip("xilinx", args.device, d.width, d.height)
     ch.strs.read_constids(path.join(path.dirname(__file__), args.constids))
+    ch.extra_data = ChipExtraData(partnumbers=d.partnumbers)
     ch.set_speed_grades(["DEFAULT", ]) # TODO: figure out how speed grades are supposed to work in prjxray
     # Import tile types
     for tile in d.tiles:

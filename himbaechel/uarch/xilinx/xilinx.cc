@@ -19,7 +19,6 @@
 
 #include <boost/algorithm/string.hpp>
 #include <queue>
-#include <regex>
 
 #include "himbaechel_api.h"
 #include "log.h"
@@ -73,20 +72,33 @@ po::options_description XilinxImpl::getUArchOptions()
     return specific;
 }
 
+static bool find_chipdb(const std::string &partnumber, std::string *chipdb_name, std::string *package_name)
+{
+    bool found = false;
+    for_each_chipdb("xilinx", [&](const std::string &chipdb, const ChipInfoPOD *chip) {
+        auto extra = reinterpret_cast<const XlnxChipExtraDataPOD *>(chip->extra_data.get());
+        if (found || !extra)
+            return;
+        for (const auto &part : extra->partnumbers) {
+            if (partnumber == part.name.get()) {
+                *chipdb_name = chipdb;
+                *package_name = part.package.get();
+                found = true;
+                return;
+            }
+        }
+    });
+    return found;
+}
+
 void XilinxImpl::init_database(Arch *arch)
 {
-    const ArchArgs &args = arch->args;
+    const std::string &device = arch->args.device;
     init_uarch_constids(arch);
-    std::smatch match;
-    std::regex devicere = std::regex("(xc7[azkv]\\d+t?)([a-z0-9]+)-(\\dL?)");
-    if (!std::regex_match(args.device, match, devicere)) {
-        log_error("Invalid device %s\n", args.device.c_str());
-    }
-    std::string die = match[1].str();
-    if (die == "xc7a35t")
-        die = "xc7a50t";
-    arch->load_chipdb(stringf("xilinx/chipdb-%s.bin", die.c_str()));
-    std::string package = match[2].str();
+    std::string chipdb, package;
+    if (!find_chipdb(device, &chipdb, &package))
+        log_error("Unsupported partnumber %s\n", device.c_str());
+    arch->load_chipdb(chipdb);
     arch->set_package(package);
     arch->set_speed_grade("DEFAULT");
 }
@@ -814,6 +826,18 @@ struct XilinxArch : HimbaechelArch
     XilinxArch() : HimbaechelArch("xilinx") {};
     bool match_device(const std::string &device) override { return device.size() > 3 && device.substr(0, 3) == "xc7"; }
     std::unique_ptr<HimbaechelAPI> create(const std::string &device) override { return std::make_unique<XilinxImpl>(); }
+    std::set<std::string> getDevices() const override
+    {
+        std::set<std::string> devices;
+        for_each_chipdb(name, [&](const std::string &, const ChipInfoPOD *chip) {
+            auto extra = reinterpret_cast<const XlnxChipExtraDataPOD *>(chip->extra_data.get());
+            if (!extra)
+                return;
+            for (const auto &partnumber : extra->partnumbers)
+                devices.insert(partnumber.name.get());
+        });
+        return devices;
+    }
 } xilinxArch;
 } // namespace
 
