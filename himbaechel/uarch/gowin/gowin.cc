@@ -11,6 +11,7 @@
 #include "himbaechel_constids.h"
 
 #include "array2d.h"
+#include "command.h"
 #include "cst.h"
 #include "globals.h"
 #include "gowin.h"
@@ -152,11 +153,15 @@ void GowinImpl::init_database(Arch *arch)
 {
     init_uarch_constids(arch);
     const ArchArgs &args = arch->args;
-    std::string family;
-    if (args.options.count("family"))
-        family = args.options["family"].as<std::string>();
-    arch->load_partnumber(family, "Specify the family with --vopt family=<family>.");
-    family = arch->chip_info->name.get();
+    // --vopt family=<family> is a compatibility way of setting --chipdb
+    if (args.options.count("family")) {
+        if (!args.chipdb_override.empty())
+            log_error("Use either --chipdb or --vopt family, not both.\n");
+        arch->args.chipdb_override =
+                proc_share_dirname() + "himbaechel/gowin/chipdb-" + args.options["family"].as<std::string>() + ".bin";
+    }
+    arch->load_partnumber("Specify the family with --vopt family=<family>.");
+    std::string family = arch->chip_info->name.get();
 
     // These fields go in the header of the output JSON file and can help
     // gowin_pack support different architectures

@@ -151,21 +151,14 @@ void Arch::load_chipdb(const std::string &path)
     }
 }
 
-const PartnumberPOD &Arch::load_partnumber(const std::string &chip_name, const std::string &hint)
+const PartnumberPOD &Arch::load_partnumber(const std::string &hint)
 {
     const std::string &partnumber = args.device;
     std::string path;
     if (args.chipdb_override.empty()) {
         std::map<std::string, std::string> found = find_partnumber(args.uarch, partnumber);
-        if (!chip_name.empty()) {
-            for (auto it = found.begin(); it != found.end();)
-                it = (it->second == chip_name) ? std::next(it) : found.erase(it);
-        }
-        if (found.empty()) {
-            if (chip_name.empty())
-                log_error("Unsupported part number '%s'.\n", partnumber.c_str());
-            log_error("Part number '%s' is not supported for '%s'.\n", partnumber.c_str(), chip_name.c_str());
-        }
+        if (found.empty())
+            log_error("Unsupported part number '%s'.\n", partnumber.c_str());
         if (found.size() > 1) {
             std::string chips;
             for (const auto &f : found)
@@ -176,8 +169,6 @@ const PartnumberPOD &Arch::load_partnumber(const std::string &chip_name, const s
         path = found.begin()->first;
     }
     load_chipdb(path);
-    if (!chip_name.empty() && chip_name != chip_info->name.get())
-        log_error("Chipdb is for '%s', not '%s'.\n", chip_info->name.get(), chip_name.c_str());
     for (const auto &part : chip_info->partnumbers) {
         if (partnumber == part.name.get()) {
             set_package(part.package.get());

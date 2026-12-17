@@ -472,7 +472,7 @@ struct Arch : BaseArch<ArchRanges>
     ~Arch() {};
 
     void load_chipdb(const std::string &path);
-    const PartnumberPOD &load_partnumber(const std::string &chip_name = "", const std::string &hint = "");
+    const PartnumberPOD &load_partnumber(const std::string &hint = "");
     void set_speed_grade(const std::string &speed);
     void set_package(const std::string &package);
 
