@@ -3,7 +3,6 @@ from .bba import BBAWriter
 from enum import Enum
 from typing import Optional
 import abc
-import struct, hashlib
 from array import array
 
 """
@@ -377,10 +376,7 @@ class NodeShape(BBAStruct):
     timing_index: int = -1
 
     def key(self):
-        m = hashlib.md5()
-        m.update(struct.pack("h"*len(self.wires), *self.wires))
-        m.update(struct.pack("i", self.timing_index))
-        return m.digest()
+        return (tuple(self.wires), self.timing_index)
 
     def serialise_lists(self, context: str, bba: BBAWriter):
         bba.label(f"{context}_wires")
@@ -396,18 +392,6 @@ MODE_TILE_WIRE = 0x7000
 MODE_IS_ROOT = 0x7001
 MODE_ROW_CONST = 0x7002
 MODE_GLB_CONST = 0x7003
-
-@dataclass
-class RelNodeRef(BBAStruct):
-    dx_mode: int = MODE_TILE_WIRE
-    dy: int = 0
-    wire: int = 0
-    def serialise_lists(self, context: str, bba: BBAWriter):
-        pass
-    def serialise(self, context: str, bba: BBAWriter):
-        bba.u16(self.dx_mode)
-        bba.u16(self.dy)
-        bba.u16(self.wire)
 
 NODE_REF_CHUNK_SIZE = 16
 
