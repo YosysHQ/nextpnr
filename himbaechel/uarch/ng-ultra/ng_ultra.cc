@@ -58,9 +58,7 @@ po::options_description NgUltraImpl::getUArchOptions()
 void NgUltraImpl::init_database(Arch *arch)
 {
     init_uarch_constids(arch);
-    arch->load_chipdb("ng-ultra/chipdb-ng-ultra.bin");
-    arch->set_package("FF-1760");
-    arch->set_speed_grade("DEFAULT");
+    arch->load_partnumber();
 }
 
 void NgUltraImpl::init(Context *ctx)

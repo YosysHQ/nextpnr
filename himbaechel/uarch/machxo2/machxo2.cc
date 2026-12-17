@@ -38,62 +38,6 @@ NEXTPNR_NAMESPACE_BEGIN
 
 namespace machxo2 {
 
-namespace {
-
-const MachXO2ChipExtraDataPOD *get_extra_data(const ChipInfoPOD *chip)
-{
-    return reinterpret_cast<const MachXO2ChipExtraDataPOD *>(chip->extra_data.get());
-}
-
-static bool get_chip_info(const std::string &device, std::string *chipdb_name, std::string *device_name,
-                          std::string *package_name, int *device_speed)
-{
-    bool found = false;
-    for_each_chipdb("machxo2", [&](const std::string &chipdb, const ChipInfoPOD *db) {
-        if (found)
-            return;
-        for (auto &chip : get_extra_data(db)->variants) {
-            for (auto &pkg : chip.packages) {
-                for (auto &speedgrade : chip.speeds) {
-                    for (auto &rating : chip.suffixes) {
-                        std::string devname = stringf("%s-%d%s%s", chip.name.get(), speedgrade.speed,
-                                                      pkg.short_name.get(), rating.suffix.get());
-                        if (device == devname) {
-                            *chipdb_name = chipdb;
-                            *package_name = pkg.name.get();
-                            *device_name = chip.name.get();
-                            *device_speed = speedgrade.speed;
-                            found = true;
-                            return;
-                        }
-                    }
-                }
-            }
-        }
-    });
-    return found;
-}
-
-static std::set<std::string> get_devices()
-{
-    std::set<std::string> devices;
-    for_each_chipdb("machxo2", [&](const std::string &, const ChipInfoPOD *db) {
-        for (auto &chip : get_extra_data(db)->variants) {
-            for (auto &pkg : chip.packages) {
-                for (auto &speedgrade : chip.speeds) {
-                    for (auto &rating : chip.suffixes) {
-                        devices.insert(stringf("%s-%d%s%s", chip.name.get(), speedgrade.speed, pkg.short_name.get(),
-                                               rating.suffix.get()));
-                    }
-                }
-            }
-        }
-    });
-    return devices;
-}
-
-} // namespace
-
 po::options_description MachXO2Impl::getUArchOptions()
 {
     po::options_description specific("MachXO2 specific options");
@@ -110,12 +54,10 @@ po::options_description MachXO2Impl::getUArchOptions()
 void MachXO2Impl::init_database(Arch *arch)
 {
     init_uarch_constids(arch);
-    std::string chipdb;
-    if (!get_chip_info(device, &chipdb, &device_name, &package_name, &device_speed))
-        log_error("Unsupported MachXO2/XO3 device.\n");
-    arch->load_chipdb(chipdb);
-    arch->set_speed_grade(std::to_string(device_speed));
-    arch->set_package(package_name);
+    const PartnumberPOD &part = arch->load_partnumber();
+    device_name = part.device.get();
+    package_name = part.package.get();
+    device_speed = std::stoi(part.speed_grade.get());
 }
 
 void MachXO2Impl::init(Context *ctx)
@@ -805,7 +747,6 @@ struct MachXO2Arch : HimbaechelArch
     {
         return std::make_unique<MachXO2Impl>(device);
     }
-    std::set<std::string> getDevices() const override { return get_devices(); }
 } machXO2Arch;
 
 } // namespace machxo2

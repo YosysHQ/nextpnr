@@ -27,29 +27,7 @@ NEXTPNR_NAMESPACE_BEGIN
 
 namespace machxo2 {
 
-NPNR_PACKED_STRUCT(struct PackageSupportedPOD {
-    RelPtr<char> name;
-    RelPtr<char> short_name;
-});
-
-NPNR_PACKED_STRUCT(struct SuffixeSupportedPOD { RelPtr<char> suffix; });
-
-NPNR_PACKED_STRUCT(struct SpeedSupportedPOD {
-    int16_t speed;
-    int16_t index;
-});
-
-NPNR_PACKED_STRUCT(struct VariantInfoPOD {
-    RelPtr<char> name;
-    RelSlice<PackageSupportedPOD> packages;
-    RelSlice<SpeedSupportedPOD> speeds;
-    RelSlice<SuffixeSupportedPOD> suffixes;
-});
-
-NPNR_PACKED_STRUCT(struct MachXO2ChipExtraDataPOD {
-    RelSlice<VariantInfoPOD> variants;
-    RelSlice<int32_t> spines;
-});
+NPNR_PACKED_STRUCT(struct MachXO2ChipExtraDataPOD { RelSlice<int32_t> spines; });
 
 NPNR_PACKED_STRUCT(struct TileNamePOD {
     int32_t name;

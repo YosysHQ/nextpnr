@@ -256,6 +256,7 @@ def main():
     # they are starting from -2 instead of zero required for nextpnr
     dev = chip.get_device(args.device)
     ch = Chip("gatemate", args.device, dev.max_col() + 3, dev.max_row() + 3)
+    ch.add_partnumber(args.device, package="FBGA324")
     # Init constant ids
     ch.strs.read_constids(path.join(path.dirname(__file__), "..", "constids.inc"))
     ch.read_gfxids(path.join(path.dirname(__file__), "..", "gfxids.inc"))

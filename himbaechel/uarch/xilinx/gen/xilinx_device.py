@@ -557,7 +557,7 @@ def import_device(fabricname, prjxray_root, metadata_root):
     devices = read_mapping(prjxray_root + "/mapping/devices.yaml")
     for part, info in sorted(read_mapping(prjxray_root + "/mapping/parts.yaml").items()):
         if devices[info["device"]]["fabric"] == fabricname and info["package"] in d.packages:
-            d.partnumbers.append((part, info["package"]))
+            d.partnumbers.append((part, info["package"], info["device"]))
     with open(prjxray_root + "/" + fabricname + "/tileconn.json", "r") as tcf:
         apply_tileconn(tcf, d)
     return d

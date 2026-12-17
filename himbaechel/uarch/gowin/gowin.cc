@@ -1,6 +1,5 @@
 #include <algorithm>
 #include <map>
-#include <regex>
 
 #include "himbaechel_api.h"
 #include "himbaechel_helpers.h"
@@ -133,17 +132,6 @@ struct GowinArch : HimbaechelArch
     bool match_device(const std::string &device) override { return device.size() > 2 && device.substr(0, 2) == "GW"; }
 
     std::unique_ptr<HimbaechelAPI> create(const std::string &device) override { return std::make_unique<GowinImpl>(); }
-
-    std::set<std::string> getDevices() const override
-    {
-        std::set<std::string> devices;
-        for_each_chipdb(name, [&](const std::string &, const ChipInfoPOD *chip) {
-            auto extra = reinterpret_cast<const Extra_chip_data_POD *>(chip->extra_data.get());
-            for (const auto &partnumber : extra->partnumbers)
-                devices.insert(partnumber.get());
-        });
-        return devices;
-    }
 } gowinArch;
 
 po::options_description GowinImpl::getUArchOptions()
@@ -160,44 +148,15 @@ po::options_description GowinImpl::getUArchOptions()
     return specific;
 }
 
-static std::vector<std::string> find_families(const std::string &partnumber)
-{
-    std::vector<std::string> families;
-    for_each_chipdb("gowin", [&](const std::string &, const ChipInfoPOD *chip) {
-        auto extra = reinterpret_cast<const Extra_chip_data_POD *>(chip->extra_data.get());
-        for (const auto &part : extra->partnumbers) {
-            if (partnumber == part.get()) {
-                families.push_back(chip->name.get());
-                break;
-            }
-        }
-    });
-    std::sort(families.begin(), families.end());
-    return families;
-}
-
 void GowinImpl::init_database(Arch *arch)
 {
     init_uarch_constids(arch);
     const ArchArgs &args = arch->args;
     std::string family;
-    if (args.options.count("family")) {
+    if (args.options.count("family"))
         family = args.options["family"].as<std::string>();
-    } else {
-        std::vector<std::string> families = find_families(args.device);
-        if (families.empty())
-            log_error("Unsupported partnumber %s\n", args.device.c_str());
-        if (families.size() > 1) {
-            std::string list;
-            for (const auto &f : families)
-                list += (list.empty() ? "" : ", ") + f;
-            log_error("Partnumber %s is available in families %s, specify one with --vopt family=<family>\n",
-                      args.device.c_str(), list.c_str());
-        }
-        family = families.front();
-    }
-
-    arch->load_chipdb(stringf("gowin/chipdb-%s.bin", family.c_str()));
+    arch->load_partnumber(family, "Specify the family with --vopt family=<family>.");
+    family = arch->chip_info->name.get();
 
     // These fields go in the header of the output JSON file and can help
     // gowin_pack support different architectures
@@ -219,33 +178,7 @@ void GowinImpl::init(Context *ctx)
 
     const ArchArgs &args = ctx->args;
 
-    // package and speed class
-    std::regex speedre = std::regex("(.*)(C[0-9]/I[0-9])$");
-    std::smatch match;
-
-    IdString spd;
-    IdString package_idx;
-    std::string pn = args.device;
-    if (std::regex_match(pn, match, speedre)) {
-        package_idx = ctx->id(match[1]);
-        spd = ctx->id(match[2]);
-        ctx->set_speed_grade(match[2]);
-    } else {
-        if (pn.length() > 2 && pn.compare(pn.length() - 3, 2, "ES")) {
-            package_idx = ctx->id(pn.substr(0, pn.length() - 2));
-            spd = ctx->id("ES");
-            ctx->set_speed_grade("ES");
-        }
-    }
-
-    // log_info("search for %s, packages:%ld\n", package_idx.c_str(ctx), ctx->chip_info->packages.ssize());
-    for (int i = 0; i < ctx->chip_info->packages.ssize(); ++i) {
-        // log_info("i:%d %s\n", i, IdString(ctx->chip_info->packages[i].name).c_str(ctx));
-        if (IdString(ctx->chip_info->packages[i].name) == package_idx) {
-            ctx->package_info = &ctx->chip_info->packages[i];
-            break;
-        }
-    }
+    // package and speed class are selected by the partnumber
     if (ctx->package_info == nullptr) {
         log_error("No package for partnumber %s\n", partno.c_str(ctx));
     }

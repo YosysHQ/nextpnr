@@ -344,7 +344,6 @@ class ChipExtraData(BBAStruct):
     spine_select_wires_bottom: list[SpineSelectWire] = field(default_factory = list)
     io_to_hclk: list[Io2Hclk] = field(default_factory = list)
     hclk_div2: list[HclkDiv2] = field(default_factory = list)
-    partnumbers: list[str] = field(default_factory = list)
 
     def set_dcs_prefix(self, prefix: str):
         self.dcs_prefix = self.strs.id(prefix)
@@ -431,9 +430,6 @@ class ChipExtraData(BBAStruct):
         bba.label(f"{context}_hclk_div2")
         for i, t in enumerate(self.hclk_div2):
             t.serialise(f"{context}_hclk_div2{i}", bba)
-        bba.label(f"{context}_partnumbers")
-        for partnumber in self.partnumbers:
-            bba.str(partnumber)
 
     def serialise(self, context: str, bba: BBAWriter):
         bba.u32(self.flags)
@@ -451,7 +447,6 @@ class ChipExtraData(BBAStruct):
         bba.slice(f"{context}_spine_select_wires_bottom", len(self.spine_select_wires_bottom))
         bba.slice(f"{context}_io_to_hclk", len(self.io_to_hclk))
         bba.slice(f"{context}_hclk_div2", len(self.hclk_div2))
-        bba.slice(f"{context}_partnumbers", len(self.partnumbers))
 
 @dataclass
 class PackageExtraData(BBAStruct):
@@ -1855,6 +1850,9 @@ def create_packages(chip: Chip, db: chipdb):
     for partno_spd, partdata in db.packages.items():
         pkgname, variant, spd = partdata
         partno = partno_spd.removesuffix(spd) # drop SPEED like 'C7/I6'
+        # not every speed class has timing data, use ES for these as before, or no timing at all
+        speed_grade = spd if spd in db.timing else ("ES" if "ES" in db.timing else "")
+        chip.add_partnumber(partno_spd, package = partno, speed_grade = speed_grade, device = variant)
         if partno in created_pkgs:
             continue
         created_pkgs.add(partno)
@@ -1890,7 +1888,6 @@ def create_extra_data(chip: Chip, db: chipdb, chip_flags: int):
         center_col = db.center_col
 
     chip.extra_data = ChipExtraData(chip.strs, chip_flags, center_row, center_col)
-    chip.extra_data.partnumbers = list(db.packages)
     if hasattr(db, "dcs_prefix"):
         chip.extra_data.set_dcs_prefix(db.dcs_prefix)
     else:

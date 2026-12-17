@@ -234,7 +234,6 @@ NPNR_PACKED_STRUCT(struct Extra_chip_data_POD {
     RelSlice<SpineSelectWire_POD> spine_select_wires_bottom;
     RelSlice<Io2Hclk_POD> io_to_hclk;
     RelSlice<HclkDiv2_POD> hclk_div2;
-    RelSlice<RelPtr<char>> partnumbers;
 
     // chip flags
     static constexpr int32_t HAS_SP32 = 1;

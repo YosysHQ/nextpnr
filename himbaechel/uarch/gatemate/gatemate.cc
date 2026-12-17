@@ -74,8 +74,7 @@ void GateMateImpl::init_database(Arch *arch)
 {
     const ArchArgs &args = arch->args;
     init_uarch_constids(arch);
-    arch->load_chipdb(stringf("gatemate/chipdb-%s.bin", args.device.c_str()));
-    arch->set_package("FBGA324");
+    arch->load_partnumber();
     dies = std::stoi(args.device.substr(6));
     fpga_mode = 3;
     timing_mode = 3;

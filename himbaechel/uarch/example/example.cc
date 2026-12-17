@@ -50,8 +50,7 @@ struct ExampleImpl : HimbaechelAPI
     void init_database(Arch *arch) override
     {
         init_uarch_constids(arch);
-        arch->load_chipdb("example/chipdb-example.bin");
-        arch->set_speed_grade("DEFAULT");
+        arch->load_partnumber();
     }
 
     void init(Context *ctx) override
