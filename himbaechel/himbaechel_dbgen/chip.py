@@ -408,9 +408,12 @@ class RelNodeRef(BBAStruct):
         bba.u16(self.dy)
         bba.u16(self.wire)
 
+NODE_REF_CHUNK_SIZE = 16
+
 @dataclass
 class TileRoutingShape(BBAStruct):
     wire_to_node: list[int] = field(default_factory=list)
+    chunks: list[int] = field(default_factory=list)
     def key(self):
         m = hashlib.md5()
         m.update(struct.pack("h"*len(self.wire_to_node), *self.wire_to_node))
@@ -418,12 +421,10 @@ class TileRoutingShape(BBAStruct):
 
     def serialise_lists(self, context: str, bba: BBAWriter):
         bba.label(f"{context}_w2n")
-        for x in self.wire_to_node:
-            bba.u16(x)
-        if len(self.wire_to_node) % 2 != 0:
-            bba.u16(0) # alignment
+        for c in self.chunks:
+            bba.ref(f"node_ref_chunk{c}")
     def serialise(self, context: str, bba: BBAWriter):
-        bba.slice(f"{context}_w2n", len(self.wire_to_node)//3)
+        bba.slice(f"{context}_w2n", len(self.chunks))
         bba.u32(-1) # timing index
 
 @dataclass
@@ -786,6 +787,8 @@ class Chip:
         self.node_shape_idx = dict()
         self.tile_shapes = []
         self.tile_shapes_idx = dict()
+        self.node_ref_chunks = []
+        self.node_ref_chunks_idx = dict()
         self.packages = []
         self.extra_data = None
         self.timing = TimingPool(self.strs)
@@ -868,6 +871,20 @@ class Chip:
                     self.tile_shapes.append(tile.shape)
                     self.tile_shapes_idx[key] = tile.shape_idx
         print(f"{len(self.tile_shapes)} unique tile routing shapes")
+        for shape in self.tile_shapes:
+            self.split_tile_shape(shape)
+        print(f"{len(self.node_ref_chunks)} unique node reference chunks")
+
+    def split_tile_shape(self, shape: TileRoutingShape):
+        # split the wire to node mapping into fixed size chunks, shared between all tile shapes
+        size = 3 * NODE_REF_CHUNK_SIZE
+        for i in range(0, len(shape.wire_to_node), size):
+            chunk = tuple(shape.wire_to_node[i:i+size])
+            chunk += (MODE_TILE_WIRE, 0, 0) * ((size - len(chunk)) // 3)
+            if chunk not in self.node_ref_chunks_idx:
+                self.node_ref_chunks_idx[chunk] = len(self.node_ref_chunks)
+                self.node_ref_chunks.append(chunk)
+            shape.chunks.append(self.node_ref_chunks_idx[chunk])
 
     def create_package(self, name: str):
         pkg = PackageInfo(self.strs, self.strs.id(name))
@@ -906,6 +923,10 @@ class Chip:
         bba.label(f"tile_shapes")
         for i, tsh in enumerate(self.tile_shapes):
             tsh.serialise(f"tshp{i}", bba)
+        for i, chunk in enumerate(self.node_ref_chunks):
+            bba.label(f"node_ref_chunk{i}")
+            for x in chunk:
+                bba.u16(x)
         bba.label(f"packages")
         for i, pkg in enumerate(self.packages):
             pkg.serialise(f"pkg{i}", bba)
@@ -921,7 +942,7 @@ class Chip:
 
         bba.label("chip_info")
         bba.u32(0x00ca7ca7) # magic
-        bba.u32(7) # version
+        bba.u32(8) # version
         bba.u32(self.width)
         bba.u32(self.height)
 
