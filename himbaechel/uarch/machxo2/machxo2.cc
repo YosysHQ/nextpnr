@@ -18,11 +18,8 @@
  *
  */
 
-#include <boost/iostreams/device/mapped_file.hpp>
 #include <boost/range/adaptor/reversed.hpp>
-#include <filesystem>
 #include <map>
-#include <sstream>
 
 #include "command.h"
 #include "extra_data.h"
@@ -30,7 +27,6 @@
 #include "log.h"
 #define GEN_INIT_CONSTIDS
 #include "machxo2.h"
-#include "machxo2_available.h"
 #include "nextpnr.h"
 #include "placer_heap.h"
 #include "util.h"
@@ -44,34 +40,16 @@ namespace machxo2 {
 
 namespace {
 
-const void *get_himbaechel_chipdb(boost::iostreams::mapped_file_source &file, const std::string &filename)
+const MachXO2ChipExtraDataPOD *get_extra_data(const ChipInfoPOD *chip)
 {
-    std::string full_filename = proc_share_dirname() + "himbaechel/" + filename;
-    if (!std::filesystem::exists(full_filename))
-        return nullptr;
-    file.open(full_filename);
-    if (!file.is_open())
-        return nullptr;
-    return file.data();
+    return reinterpret_cast<const MachXO2ChipExtraDataPOD *>(chip->extra_data.get());
 }
 
-const MachXO2ChipExtraDataPOD *get_extra_data(const RelPtr<ChipInfoPOD> *db_ptr)
-{
-    return reinterpret_cast<const MachXO2ChipExtraDataPOD *>(db_ptr->get()->extra_data.get());
-}
-
-static void get_chip_info(std::string device, std::string *chipdb_name, std::string *device_name,
+static bool get_chip_info(const std::string &device, std::string *chipdb_name, std::string *device_name,
                           std::string *package_name, int *device_speed)
 {
-    std::stringstream ss(available_devices);
-    std::string name;
-    while (getline(ss, name, ';')) {
-        std::string chipdb = stringf("machxo2/chipdb-%s.bin", name.c_str());
-        boost::iostreams::mapped_file_source file;
-        auto db_ptr = reinterpret_cast<const RelPtr<ChipInfoPOD> *>(get_himbaechel_chipdb(file, chipdb));
-        if (!db_ptr)
-            continue; // chipdb not available
-        for (auto &chip : get_extra_data(db_ptr)->variants) {
+    for_each_chipdb("machxo2", [&](const std::string &chipdb, const ChipInfoPOD *db) {
+        for (auto &chip : get_extra_data(db)->variants) {
             for (auto &pkg : chip.packages) {
                 for (auto &speedgrade : chip.speeds) {
                     for (auto &rating : chip.suffixes) {
@@ -82,37 +60,31 @@ static void get_chip_info(std::string device, std::string *chipdb_name, std::str
                             *package_name = pkg.name.get();
                             *device_name = chip.name.get();
                             *device_speed = speedgrade.speed;
-                            return;
+                            return true;
                         }
                     }
                 }
             }
         }
-    }
+    });
+    return false;
 }
 
 static std::set<std::string> get_devices()
 {
     std::set<std::string> devices;
-    std::stringstream ss(available_devices);
-    std::string name;
-    while (getline(ss, name, ';')) {
-        std::string chipdb = stringf("machxo2/chipdb-%s.bin", name.c_str());
-        boost::iostreams::mapped_file_source file;
-        auto db_ptr = reinterpret_cast<const RelPtr<ChipInfoPOD> *>(get_himbaechel_chipdb(file, chipdb));
-        if (!db_ptr)
-            continue; // chipdb not available
-        for (auto &chip : get_extra_data(db_ptr)->variants) {
+    for_each_chipdb("machxo2", [&](const std::string &, const ChipInfoPOD *db) {
+        for (auto &chip : get_extra_data(db)->variants) {
             for (auto &pkg : chip.packages) {
                 for (auto &speedgrade : chip.speeds) {
                     for (auto &rating : chip.suffixes) {
                         devices.insert(stringf("%s-%d%s%s", chip.name.get(), speedgrade.speed, pkg.short_name.get(),
-                            rating.suffix.get()));
+                                               rating.suffix.get()));
                     }
                 }
             }
         }
-    }
+    });
     return devices;
 }
 
@@ -135,8 +107,7 @@ void MachXO2Impl::init_database(Arch *arch)
 {
     init_uarch_constids(arch);
     std::string chipdb;
-    get_chip_info(device, &chipdb, &device_name, &package_name, &device_speed);
-    if (chipdb.empty())
+    if (!get_chip_info(device, &chipdb, &device_name, &package_name, &device_speed))
         log_error("Unsupported MachXO2/XO3 device.\n");
     arch->load_chipdb(chipdb);
     arch->set_speed_grade(std::to_string(device_speed));

@@ -21,6 +21,8 @@
 #define HIMBAECHEL_API_H
 
 #include <boost/program_options.hpp>
+#include <functional>
+#include <set>
 #include "nextpnr_namespaces.h"
 #include "nextpnr_types.h"
 
@@ -166,11 +168,16 @@ struct HimbaechelArch
     ~HimbaechelArch() {};
     virtual bool match_device(const std::string &device) = 0;
     virtual std::unique_ptr<HimbaechelAPI> create(const std::string &device) = 0;
-    virtual std::set<std::string> getDevices() const { return {}; }
+    virtual std::set<std::string> getDevices() const;
 
     static std::string list();
     static HimbaechelArch *find_match(const std::string &device);
 };
+
+struct ChipInfoPOD;
+
+void for_each_chipdb(const std::string &uarch,
+                     std::function<void(const std::string &filename, const ChipInfoPOD *chip)> func);
 
 NEXTPNR_NAMESPACE_END
 
