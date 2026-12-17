@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <map>
 #include <regex>
 
@@ -159,6 +160,22 @@ po::options_description GowinImpl::getUArchOptions()
     return specific;
 }
 
+static std::vector<std::string> find_families(const std::string &partnumber)
+{
+    std::vector<std::string> families;
+    for_each_chipdb("gowin", [&](const std::string &, const ChipInfoPOD *chip) {
+        auto extra = reinterpret_cast<const Extra_chip_data_POD *>(chip->extra_data.get());
+        for (const auto &part : extra->partnumbers) {
+            if (partnumber == part.get()) {
+                families.push_back(chip->name.get());
+                break;
+            }
+        }
+    });
+    std::sort(families.begin(), families.end());
+    return families;
+}
+
 void GowinImpl::init_database(Arch *arch)
 {
     init_uarch_constids(arch);
@@ -167,28 +184,17 @@ void GowinImpl::init_database(Arch *arch)
     if (args.options.count("family")) {
         family = args.options["family"].as<std::string>();
     } else {
-        bool GW2 = args.device.rfind("GW2A", 0) == 0;
-        if (GW2) {
-            log_error("For the GW2A series you need to specify --vopt family=GW2A-18 or --vopt family=GW2A-18C\n");
-        } else {
-            std::regex devicere = std::regex("GW5A(T|ST)?-LV(25|60|138)[A-Z]*.*");
-            std::smatch match;
-            if (std::regex_match(args.device, match, devicere)) {
-                family = stringf("GW5A%s-%s%s", match[1].str().c_str(), match[2].str().c_str(),
-                                 match[2].str() == "25" ? "A" : (match[2].str() == "60" ? "B" : "C"));
-            } else {
-                std::regex devicere = std::regex("GW1N([SZ]?)[A-Z]*-(LV|UV|UX)([0-9])(C?).*");
-                std::smatch match;
-                if (!std::regex_match(args.device, match, devicere)) {
-                    log_error("Invalid device %s\n", args.device.c_str());
-                }
-                family = stringf("GW1N%s-%s", match[1].str().c_str(), match[3].str().c_str());
-                if (family.rfind("GW1N-9", 0) == 0) {
-                    log_error("For the GW1N-9 series you need to specify --vopt family=GW1N-9 or --vopt "
-                              "family=GW1N-9C\n");
-                }
-            }
+        std::vector<std::string> families = find_families(args.device);
+        if (families.empty())
+            log_error("Unsupported partnumber %s\n", args.device.c_str());
+        if (families.size() > 1) {
+            std::string list;
+            for (const auto &f : families)
+                list += (list.empty() ? "" : ", ") + f;
+            log_error("Partnumber %s is available in families %s, specify one with --vopt family=<family>\n",
+                      args.device.c_str(), list.c_str());
         }
+        family = families.front();
     }
 
     arch->load_chipdb(stringf("gowin/chipdb-%s.bin", family.c_str()));
