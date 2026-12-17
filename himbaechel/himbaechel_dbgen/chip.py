@@ -254,7 +254,7 @@ class TileType(BBAStruct):
     wires: list[TileWireData] = field(default_factory=list)
     groups: list[GroupData] = field(default_factory=list)
 
-    _wire2idx: dict[IdString, int] = field(default_factory=dict)
+    _wire2idx: dict[str, int] = field(default_factory=dict)
     _group2idx: dict[IdString, int] = field(default_factory=dict)
 
     extra_data: object = None
@@ -270,7 +270,7 @@ class TileType(BBAStruct):
     def add_bel_pin(self, bel: BelData, pin: str, wire: str, dir: PinType):
         # Add a pin with associated wire to a bel. The wire should exist already.
         pin_id = self.strs.id(pin)
-        wire_idx = self._wire2idx[self.strs.id(wire)]
+        wire_idx = self._wire2idx[wire]
         bel.pins.append(BelPin(pin_id, wire_idx, dir))
         self.wires[wire_idx].bel_pins.append(BelPinRef(bel.index, pin_id))
 
@@ -284,13 +284,13 @@ class TileType(BBAStruct):
             wire_type=self.strs.id(type),
             gfx_wire_id=gfx_wire_id,
             const_value=self.strs.id(const_value))
-        self._wire2idx[wire.name] = wire.index
+        self._wire2idx[name] = wire.index
         self.wires.append(wire)
         return wire
     def create_pip(self, src: str, dst: str, timing_class: str=""):
         # Create a pip between two tile wires in the tile type. Both wires should exist already.
-        src_idx = self._wire2idx[self.strs.id(src)]
-        dst_idx = self._wire2idx[self.strs.id(dst)]
+        src_idx = self._wire2idx[src]
+        dst_idx = self._wire2idx[dst]
         pip = PipData(index=len(self.pips), src_wire=src_idx, dst_wire=dst_idx,
             timing_idx=self.tmg.pip_class_idx(timing_class))
         self.wires[src_idx].pips_downhill.append(pip.index)
@@ -319,10 +319,10 @@ class TileType(BBAStruct):
         self.groups[group_idx].group_groups.append(sub_group.index)
     def has_wire(self, wire: str):
         # Check if a wire has already been created
-        return self.strs.id(wire) in self._wire2idx
+        return wire in self._wire2idx
     def set_wire_type(self, wire: str, type: str):
         # wire type change
-        self.wires[self._wire2idx[self.strs.id(wire)]].wire_type = self.strs.id(type)
+        self.wires[self._wire2idx[wire]].wire_type = self.strs.id(type)
     def serialise_lists(self, context: str, bba: BBAWriter):
         # list children of members
         for i, bel in enumerate(self.bels):
@@ -394,6 +394,7 @@ MODE_ROW_CONST = 0x7002
 MODE_GLB_CONST = 0x7003
 
 NODE_REF_CHUNK_SIZE = 16
+NODE_REF_EMPTY_CHUNK = array('h', (MODE_TILE_WIRE, 0, 0) * NODE_REF_CHUNK_SIZE)
 
 @dataclass
 class TileRoutingShape(BBAStruct):
@@ -807,8 +808,7 @@ class Chip:
             if isinstance(w.wire, int):
                 wire_index = w.wire
             else:
-                wire_id = w.wire if w.wire is IdString else self.strs.id(w.wire)
-                wire_index = self.tile_type_at(w.x, w.y)._wire2idx[wire_id]
+                wire_index = self.tile_type_at(w.x, w.y)._wire2idx[w.wire]
             shape.wires += [w.x-x0, w.y-y0, wire_index]
         # deduplicate node shapes
         key = shape.key()
@@ -822,9 +822,9 @@ class Chip:
         for i, w in enumerate(wires):
             inst = self.tiles[w.y][w.x]
             wire_idx = shape.wires[i*3+2]
-            # make sure there's actually enough space; first
+            # make sure there's actually enough space, growing by whole chunks so they need no padding
             while 3*wire_idx >= len(inst.shape.wire_to_node):
-                inst.shape.wire_to_node.extend((MODE_TILE_WIRE, 0, 0))
+                inst.shape.wire_to_node.extend(NODE_REF_EMPTY_CHUNK)
             if i == 0:
                 # root of the node. we don't need to back-reference anything because the node is based here
                 # so we re-use the structure to store the index of the node shape, instead
@@ -863,7 +863,6 @@ class Chip:
         size = 3 * NODE_REF_CHUNK_SIZE
         for i in range(0, len(shape.wire_to_node), size):
             chunk = tuple(shape.wire_to_node[i:i+size])
-            chunk += (MODE_TILE_WIRE, 0, 0) * ((size - len(chunk)) // 3)
             if chunk not in self.node_ref_chunks_idx:
                 self.node_ref_chunks_idx[chunk] = len(self.node_ref_chunks)
                 self.node_ref_chunks.append(chunk)
