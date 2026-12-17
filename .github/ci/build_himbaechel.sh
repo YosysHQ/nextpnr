@@ -32,7 +32,7 @@ function run_tests {
 
 function run_archcheck {
     pushd build
-    ./nextpnr-himbaechel --device EXAMPLE --test
+    ./nextpnr-himbaechel --device EX1 --test
     ./nextpnr-himbaechel --device LCMXO2-1200HC-4SG32C --test
     ./nextpnr-himbaechel --device LCMXO3LF-6900C-6BG256C --test
     popd
