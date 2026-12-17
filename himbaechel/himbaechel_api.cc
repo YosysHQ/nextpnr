@@ -18,6 +18,10 @@
  */
 
 #include "himbaechel_api.h"
+#include <boost/iostreams/device/mapped_file.hpp>
+#include <filesystem>
+#include "chipdb.h"
+#include "command.h"
 #include "log.h"
 #include "nextpnr.h"
 
@@ -129,6 +133,37 @@ HimbaechelArch *HimbaechelArch::find_match(const std::string &device)
         return cursor;
     }
     return nullptr;
+}
+
+void for_each_chipdb(const std::string &uarch,
+                     std::function<void(const std::string &filename, const ChipInfoPOD *chip)> func)
+{
+    // ignore missing directory and missing files
+    std::error_code ec;
+    for (const auto &entry : std::filesystem::directory_iterator(proc_share_dirname() + "himbaechel/" + uarch, ec)) {
+        const auto &path = entry.path();
+        if (path.extension() != ".bin")
+            continue;
+        boost::iostreams::mapped_file_source file;
+        try {
+            file.open(path.string());
+        } catch (...) {
+            continue;
+        }
+        if (!file.is_open() || file.size() < sizeof(RelPtr<ChipInfoPOD>))
+            continue;
+        const ChipInfoPOD *chip = reinterpret_cast<const RelPtr<ChipInfoPOD> *>(file.data())->get();
+        if (chip->magic != 0x00ca7ca7 || uarch != chip->uarch.get())
+            continue;
+        func(uarch + "/" + path.filename().string(), chip);
+    }
+}
+
+std::set<std::string> HimbaechelArch::getDevices() const
+{
+    std::set<std::string> result;
+    for_each_chipdb(name, [&](const std::string &, const ChipInfoPOD *chip) { result.insert(chip->name.get()); });
+    return result;
 }
 
 NEXTPNR_NAMESPACE_END
