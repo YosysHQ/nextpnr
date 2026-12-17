@@ -132,6 +132,17 @@ struct GowinArch : HimbaechelArch
     bool match_device(const std::string &device) override { return device.size() > 2 && device.substr(0, 2) == "GW"; }
 
     std::unique_ptr<HimbaechelAPI> create(const std::string &device) override { return std::make_unique<GowinImpl>(); }
+
+    std::set<std::string> getDevices() const override
+    {
+        std::set<std::string> devices;
+        for_each_chipdb(name, [&](const std::string &, const ChipInfoPOD *chip) {
+            auto extra = reinterpret_cast<const Extra_chip_data_POD *>(chip->extra_data.get());
+            for (const auto &partnumber : extra->partnumbers)
+                devices.insert(partnumber.get());
+        });
+        return devices;
+    }
 } gowinArch;
 
 po::options_description GowinImpl::getUArchOptions()
