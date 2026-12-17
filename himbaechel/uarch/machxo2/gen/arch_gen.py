@@ -75,14 +75,16 @@ def get_bel_index(rg, loc, name):
     # assert on each device size?
     return None
 
-variants = {}
-
-def process_devices_db(family, device):
+def process_devices_db(ch, family, device):
     devicefile = path.join(database.get_db_root(), "devices.json")
     with open(devicefile, 'r') as f:
         devicedb = json.load(f)
         for varname, vardata in sorted(devicedb["families"][family]["devices"][device]["variants"].items()):
-            variants[varname] = vardata
+            for pkg in vardata["packages"]:
+                for speed in vardata["speeds"]:
+                    for suffix in vardata["suffixes"]:
+                        ch.add_partnumber(f"{varname}-{speed}{package_shortname(pkg, family)}{suffix}",
+                                          package=pkg, speed_grade=str(speed), device=varname)
 
 def process_pio_db(ch, rg, family, device):
     piofile = path.join(database.get_db_root(), family, device, "iodb.json")
@@ -276,37 +278,14 @@ PIP_FLAG_FIXED = 0x10000
 
 @dataclass
 class ChipExtraData(BBAStruct):
-    family: str
-    variants: dict
     spines: list
 
     def serialise_lists(self, context: str, bba: BBAWriter):
-        for i, (name, v) in enumerate(self.variants.items()):
-            bba.label(f"{context}_variant{i}_packages")
-            for p in v["packages"]:
-                bba.str(p)
-                bba.str(package_shortname(p, self.family))
-            bba.label(f"{context}_variant{i}_speeds")
-            for s in v["speeds"]:
-                bba.u16(s)
-                bba.u16(speed_grade_names[self.family].index(str(s)))
-            bba.label(f"{context}_variant{i}_suffixes")
-            for suffix in v["suffixes"]:
-                bba.str(suffix)
-
-        bba.label(f"{context}_variants")
-        for i, (name, v) in enumerate(self.variants.items()):
-            bba.str(name)
-            bba.slice(f"{context}_variant{i}_packages", len(v["packages"]))
-            bba.slice(f"{context}_variant{i}_speeds", len(v["speeds"]))
-            bba.slice(f"{context}_variant{i}_suffixes", len(v["suffixes"]))
-
         bba.label(f"{context}_spines")
         for row in self.spines:
             bba.u32(row)
 
     def serialise(self, context: str, bba: BBAWriter):
-        bba.slice(f"{context}_variants", len(self.variants))
         bba.slice(f"{context}_spines", len(self.spines))
 
 @dataclass
@@ -403,11 +382,11 @@ def main():
         ch.add_node([NodeWire(x, y, name) for (x, y), name in node.items()])
 
     process_pio_db(ch, rg, chip.info.family, chip.info.name)
-    process_devices_db(chip.info.family, chip.info.name)
+    process_devices_db(ch, chip.info.family, chip.info.name)
 
 
     spines = [spine.row for spine in chip.global_data_machxo2.spines]
-    ch.extra_data = ChipExtraData(chip.info.family, variants, spines)
+    ch.extra_data = ChipExtraData(spines)
 
     ch.write_bba(args.bba)
 

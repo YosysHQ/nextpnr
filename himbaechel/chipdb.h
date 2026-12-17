@@ -224,10 +224,19 @@ NPNR_PACKED_STRUCT(struct SpeedGradePOD {
     RelPtr<uint8_t> extra_data;
 });
 
+NPNR_PACKED_STRUCT(struct PartnumberPOD {
+    RelPtr<char> name;
+    RelPtr<char> package;
+    RelPtr<char> speed_grade;
+    RelPtr<char> device;
+});
+
 NPNR_PACKED_STRUCT(struct ConstIDDataPOD {
     int32_t known_id_count;
     RelSlice<RelPtr<char>> bba_ids;
 });
+
+static constexpr int32_t database_version = 9;
 
 NPNR_PACKED_STRUCT(struct ChipInfoPOD {
     int32_t magic;
@@ -245,6 +254,7 @@ NPNR_PACKED_STRUCT(struct ChipInfoPOD {
 
     RelSlice<PackageInfoPOD> packages;
     RelSlice<SpeedGradePOD> speed_grades;
+    RelSlice<PartnumberPOD> partnumbers;
 
     RelPtr<ConstIDDataPOD> extra_constids;
 

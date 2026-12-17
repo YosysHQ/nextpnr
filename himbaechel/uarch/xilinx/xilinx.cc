@@ -72,35 +72,10 @@ po::options_description XilinxImpl::getUArchOptions()
     return specific;
 }
 
-static bool find_chipdb(const std::string &partnumber, std::string *chipdb_name, std::string *package_name)
-{
-    bool found = false;
-    for_each_chipdb("xilinx", [&](const std::string &chipdb, const ChipInfoPOD *chip) {
-        auto extra = reinterpret_cast<const XlnxChipExtraDataPOD *>(chip->extra_data.get());
-        if (found || !extra)
-            return;
-        for (const auto &part : extra->partnumbers) {
-            if (partnumber == part.name.get()) {
-                *chipdb_name = chipdb;
-                *package_name = part.package.get();
-                found = true;
-                return;
-            }
-        }
-    });
-    return found;
-}
-
 void XilinxImpl::init_database(Arch *arch)
 {
-    const std::string &device = arch->args.device;
     init_uarch_constids(arch);
-    std::string chipdb, package;
-    if (!find_chipdb(device, &chipdb, &package))
-        log_error("Unsupported partnumber %s\n", device.c_str());
-    arch->load_chipdb(chipdb);
-    arch->set_package(package);
-    arch->set_speed_grade("DEFAULT");
+    arch->load_partnumber();
 }
 
 void XilinxImpl::init(Context *ctx)
@@ -826,18 +801,6 @@ struct XilinxArch : HimbaechelArch
     XilinxArch() : HimbaechelArch("xilinx") {};
     bool match_device(const std::string &device) override { return device.size() > 3 && device.substr(0, 3) == "xc7"; }
     std::unique_ptr<HimbaechelAPI> create(const std::string &device) override { return std::make_unique<XilinxImpl>(); }
-    std::set<std::string> getDevices() const override
-    {
-        std::set<std::string> devices;
-        for_each_chipdb(name, [&](const std::string &, const ChipInfoPOD *chip) {
-            auto extra = reinterpret_cast<const XlnxChipExtraDataPOD *>(chip->extra_data.get());
-            if (!extra)
-                return;
-            for (const auto &partnumber : extra->partnumbers)
-                devices.insert(partnumber.name.get());
-        });
-        return devices;
-    }
 } xilinxArch;
 } // namespace
 

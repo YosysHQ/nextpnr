@@ -469,6 +469,21 @@ class PadInfo(BBAStruct):
             bba.u32(0)
 
 @dataclass
+class Partnumber(BBAStruct):
+    name: str
+    package: str = ""
+    speed_grade: str = ""
+    device: str = ""
+
+    def serialise_lists(self, context: str, bba: BBAWriter):
+        pass
+    def serialise(self, context: str, bba: BBAWriter):
+        bba.str(self.name)
+        bba.str(self.package)
+        bba.str(self.speed_grade)
+        bba.str(self.device)
+
+@dataclass
 class PackageInfo(BBAStruct):
     strs: StringPool
     name: IdString
@@ -774,6 +789,7 @@ class Chip:
         self.node_ref_chunks = []
         self.node_ref_chunks_idx = dict()
         self.packages = []
+        self.partnumbers = []
         self.extra_data = None
         self.timing = TimingPool(self.strs)
         self.gfx_wire_ids = dict()
@@ -875,6 +891,10 @@ class Chip:
         self.packages.append(pkg)
         return pkg
 
+    def add_partnumber(self, name: str, package: str = "", speed_grade: str = "", device: str = ""):
+        # a part number that can be passed as --device, selecting package and speed grade in this chipdb
+        self.partnumbers.append(Partnumber(name, package, speed_grade, device))
+
     def serialise(self, bba: BBAWriter):
         self.flatten_tile_shapes()
         # TODO: preface, etc
@@ -923,10 +943,13 @@ class Chip:
             sg.serialise(f"sg{i}", bba)
         bba.label(f"constids")
         self.strs.serialise(f"constids", bba)
+        bba.label(f"partnumbers")
+        for i, pn in enumerate(self.partnumbers):
+            pn.serialise(f"pn{i}", bba)
 
         bba.label("chip_info")
         bba.u32(0x00ca7ca7) # magic
-        bba.u32(8) # version
+        bba.u32(9) # version
         bba.u32(self.width)
         bba.u32(self.height)
 
@@ -942,6 +965,8 @@ class Chip:
         bba.slice("packages", len(self.packages))
         # speed grades: not yet used
         bba.slice("speed_grades", len(self.timing.speed_grades))
+        # part numbers
+        bba.slice("partnumbers", len(self.partnumbers))
         # db-defined constids
         bba.ref("constids")
         # extra data

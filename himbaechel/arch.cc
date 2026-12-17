@@ -36,8 +36,6 @@
 
 NEXTPNR_NAMESPACE_BEGIN
 
-static constexpr int database_version = 8;
-
 static const ChipInfoPOD *get_chip_info(const RelPtr<ChipInfoPOD> *ptr) { return ptr->get(); }
 
 Arch::Arch(ArchArgs args) : args(args)
@@ -151,6 +149,43 @@ void Arch::load_chipdb(const std::string &path)
         IdString::initialize_add(this, chip_info->extra_constids->bba_ids[i].get(),
                                  i + chip_info->extra_constids->known_id_count);
     }
+}
+
+const PartnumberPOD &Arch::load_partnumber(const std::string &chip_name, const std::string &hint)
+{
+    const std::string &partnumber = args.device;
+    std::string path;
+    if (args.chipdb_override.empty()) {
+        std::map<std::string, std::string> found = find_partnumber(args.uarch, partnumber);
+        if (!chip_name.empty()) {
+            for (auto it = found.begin(); it != found.end();)
+                it = (it->second == chip_name) ? std::next(it) : found.erase(it);
+        }
+        if (found.empty()) {
+            if (chip_name.empty())
+                log_error("Unsupported part number '%s'.\n", partnumber.c_str());
+            log_error("Part number '%s' is not supported for '%s'.\n", partnumber.c_str(), chip_name.c_str());
+        }
+        if (found.size() > 1) {
+            std::string chips;
+            for (const auto &f : found)
+                chips += (chips.empty() ? "" : ", ") + f.second;
+            log_error("Part number '%s' is available in multiple chipdbs (%s).%s%s\n", partnumber.c_str(),
+                      chips.c_str(), hint.empty() ? "" : " ", hint.c_str());
+        }
+        path = found.begin()->first;
+    }
+    load_chipdb(path);
+    if (!chip_name.empty() && chip_name != chip_info->name.get())
+        log_error("Chipdb is for '%s', not '%s'.\n", chip_info->name.get(), chip_name.c_str());
+    for (const auto &part : chip_info->partnumbers) {
+        if (partnumber == part.name.get()) {
+            set_package(part.package.get());
+            set_speed_grade(part.speed_grade.get());
+            return part;
+        }
+    }
+    log_error("Part number '%s' not found in chipdb for '%s'.\n", partnumber.c_str(), chip_info->name.get());
 }
 
 void Arch::set_speed_grade(const std::string &speed)

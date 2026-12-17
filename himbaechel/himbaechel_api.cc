@@ -18,6 +18,7 @@
  */
 
 #include "himbaechel_api.h"
+#include <algorithm>
 #include <boost/iostreams/device/mapped_file.hpp>
 #include <filesystem>
 #include "chipdb.h"
@@ -140,10 +141,12 @@ void for_each_chipdb(const std::string &uarch,
 {
     // ignore missing directory and missing files
     std::error_code ec;
-    for (const auto &entry : std::filesystem::directory_iterator(proc_share_dirname() + "himbaechel/" + uarch, ec)) {
-        const auto &path = entry.path();
-        if (path.extension() != ".bin")
-            continue;
+    std::vector<std::filesystem::path> paths;
+    for (const auto &entry : std::filesystem::directory_iterator(proc_share_dirname() + "himbaechel/" + uarch, ec))
+        if (entry.path().extension() == ".bin")
+            paths.push_back(entry.path());
+    std::sort(paths.begin(), paths.end());
+    for (const auto &path : paths) {
         boost::iostreams::mapped_file_source file;
         try {
             file.open(path.string());
@@ -153,16 +156,38 @@ void for_each_chipdb(const std::string &uarch,
         if (!file.is_open() || file.size() < sizeof(RelPtr<ChipInfoPOD>))
             continue;
         const ChipInfoPOD *chip = reinterpret_cast<const RelPtr<ChipInfoPOD> *>(file.data())->get();
-        if (chip->magic != 0x00ca7ca7 || uarch != chip->uarch.get())
+        if (chip->magic != 0x00ca7ca7)
+            continue;
+        if (chip->version != database_version) {
+            log_warning("Skipping chipdb %s with db version %d, nextpnr is expecting version %d (did you forget a "
+                        "database rebuild?).\n",
+                        path.string().c_str(), chip->version, database_version);
+            continue;
+        }
+        if (uarch != chip->uarch.get())
             continue;
         func(uarch + "/" + path.filename().string(), chip);
     }
 }
 
+std::map<std::string, std::string> find_partnumber(const std::string &uarch, const std::string &partnumber)
+{
+    std::map<std::string, std::string> result;
+    for_each_chipdb(uarch, [&](const std::string &filename, const ChipInfoPOD *chip) {
+        for (const auto &part : chip->partnumbers)
+            if (partnumber == part.name.get())
+                result.emplace(filename, chip->name.get());
+    });
+    return result;
+}
+
 std::set<std::string> HimbaechelArch::getDevices() const
 {
     std::set<std::string> result;
-    for_each_chipdb(name, [&](const std::string &, const ChipInfoPOD *chip) { result.insert(chip->name.get()); });
+    for_each_chipdb(name, [&](const std::string &, const ChipInfoPOD *chip) {
+        for (const auto &part : chip->partnumbers)
+            result.insert(part.name.get());
+    });
     return result;
 }
 

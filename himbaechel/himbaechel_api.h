@@ -22,6 +22,7 @@
 
 #include <boost/program_options.hpp>
 #include <functional>
+#include <map>
 #include <set>
 #include "nextpnr_namespaces.h"
 #include "nextpnr_types.h"
@@ -69,7 +70,7 @@ struct HimbaechelAPI
     // Called after context is initialized, but before any commands are executed
     virtual void setupArchContext() {}
     // If constids are being used, this is used to set them up early
-    // then it is responsible for loading the db blob with arch->load_chipdb()
+    // then it is responsible for loading the db blob, usually with arch->load_partnumber()
     virtual void init_database(Arch *arch) = 0;
     // Return uarch specific options description
     virtual po::options_description getUArchOptions() = 0;
@@ -178,6 +179,8 @@ struct ChipInfoPOD;
 
 void for_each_chipdb(const std::string &uarch,
                      std::function<void(const std::string &filename, const ChipInfoPOD *chip)> func);
+
+std::map<std::string, std::string> find_partnumber(const std::string &uarch, const std::string &partnumber);
 
 NEXTPNR_NAMESPACE_END
 
