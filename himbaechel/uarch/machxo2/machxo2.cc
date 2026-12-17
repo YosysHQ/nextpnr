@@ -48,7 +48,10 @@ const MachXO2ChipExtraDataPOD *get_extra_data(const ChipInfoPOD *chip)
 static bool get_chip_info(const std::string &device, std::string *chipdb_name, std::string *device_name,
                           std::string *package_name, int *device_speed)
 {
+    bool found = false;
     for_each_chipdb("machxo2", [&](const std::string &chipdb, const ChipInfoPOD *db) {
+        if (found)
+            return;
         for (auto &chip : get_extra_data(db)->variants) {
             for (auto &pkg : chip.packages) {
                 for (auto &speedgrade : chip.speeds) {
@@ -60,14 +63,15 @@ static bool get_chip_info(const std::string &device, std::string *chipdb_name, s
                             *package_name = pkg.name.get();
                             *device_name = chip.name.get();
                             *device_speed = speedgrade.speed;
-                            return true;
+                            found = true;
+                            return;
                         }
                     }
                 }
             }
         }
     });
-    return false;
+    return found;
 }
 
 static std::set<std::string> get_devices()
