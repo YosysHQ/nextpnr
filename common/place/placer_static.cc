@@ -1045,10 +1045,11 @@ class StaticPlacer
         });
         update_nets(ref);
         // First loop: back up gradients if required; set to zero; and compute density gradient
-        for (auto &cell : mcells) {
+        pool.run(mcells.size(), [&](int i) {
+            auto &cell = mcells.at(i);
             auto &g = groups.at(cell.group);
             if (!g.enabled)
-                continue;
+                return;
             if (set_prev && ref) {
                 cell.last_wl_grad = cell.ref_wl_grad;
                 cell.last_dens_grad = cell.ref_dens_grad;
@@ -1064,7 +1065,7 @@ class StaticPlacer
             });
             // total gradient computed at the end
             (ref ? cell.ref_total_grad : cell.total_grad) = RealPair(0, 0);
-        }
+        });
         if (gathered_wirelen_grad.empty()) {
             for (auto &cell : ctx->cells) {
                 CellInfo *ci = cell.second.get();
