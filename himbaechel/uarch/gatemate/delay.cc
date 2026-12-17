@@ -63,6 +63,16 @@ delay_t GateMateImpl::predictDelay(Loc src_loc, IdString src_pin, Loc dst_loc, I
     if (loc_die(src_loc) != loc_die(dst_loc))
         d2d += 2000;
 
+    if (((dst_pin == id_CINY1 && src_pin == id_COUTY1) || (dst_pin == id_CINY2 && src_pin == id_COUTY2) ||
+         (dst_pin == id_PINY1 && src_pin == id_POUTY1) || (dst_pin == id_PINY2 && src_pin == id_POUTY2)) &&
+        (dst_loc.x == src_loc.x && dst_loc.y == (src_loc.y + 1)))
+        return 0;
+    if (((dst_pin == id_CINX && src_pin == id_COUTX) || (dst_pin == id_PINX && src_pin == id_POUTX)) &&
+        (dst_loc.x == (src_loc.x + 1) && dst_loc.y == src_loc.y))
+        return 0;
+    if (dst_pin == id_COMBIN && src_pin == id_OUT && src_loc.x == dst_loc.x && src_loc.y == dst_loc.y)
+        return 0;
+
     return 1435 + 141 * std::abs(dst_loc.x - src_loc.x) + 102 * std::abs(dst_loc.y - src_loc.y) + d2d;
 }
 
