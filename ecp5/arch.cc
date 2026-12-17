@@ -570,28 +570,26 @@ BoundingBox Arch::getRouteBoundingBox(WireId src, WireId dst) const
     return bb;
 }
 
-delay_t Arch::predictDelay(BelId src_bel, IdString src_pin, BelId dst_bel, IdString dst_pin) const
+delay_t Arch::predictDelay(Loc src_loc, IdString src_pin, Loc dst_loc, IdString dst_pin) const
 {
     if ((src_pin == id_FCO && dst_pin == id_FCI) || dst_pin.in(id_FXA, id_FXB) || (src_pin == id_F && dst_pin == id_DI))
         return 0;
-    auto driver_loc = getBelLocation(src_bel);
-    auto sink_loc = getBelLocation(dst_bel);
     // Encourage use of direct interconnect
     //   exact LUT input doesn't matter as they can be permuted by the router...
-    if (driver_loc.x == sink_loc.x && driver_loc.y == sink_loc.y) {
+    if (src_loc.x == dst_loc.x && src_loc.y == dst_loc.y) {
         if (dst_pin.in(id_A, id_B, id_C, id_D) && src_pin == id_Q) {
-            int lut = (sink_loc.z >> lc_idx_shift), ff = (driver_loc.z >> lc_idx_shift);
+            int lut = (dst_loc.z >> lc_idx_shift), ff = (src_loc.z >> lc_idx_shift);
             if (lut == ff)
                 return 0;
         }
         if (dst_pin.in(id_A, id_B, id_C, id_D) && src_pin == id_F) {
-            int l0 = (driver_loc.z >> lc_idx_shift);
+            int l0 = (src_loc.z >> lc_idx_shift);
             if (l0 != 1 && l0 != 6)
                 return 0;
         }
     }
 
-    int dx = abs(driver_loc.x - sink_loc.x), dy = abs(driver_loc.y - sink_loc.y);
+    int dx = abs(src_loc.x - dst_loc.x), dy = abs(src_loc.y - dst_loc.y);
 
     return (80 - 9 * args.speed) *
            (6 + std::max(dx - 5, 0) + std::max(dy - 5, 0) + 2 * (std::min(dx, 5) + std::min(dy, 5)));
@@ -641,21 +639,6 @@ void configure_static(Arch *arch, PlacerStaticCfg &cfg)
         comb.bel_area[id_MULT18X18D] = StaticRect(2.0f, 1.0f);
         comb.spacer_rect = StaticRect(2.0f, 1.0f);
     }
-    cfg.timing_c = (120 - 22 * arch->args.speed) * 6;
-    cfg.timing_mx = (120 - 22 * arch->args.speed);
-    cfg.timing_my = (120 - 22 * arch->args.speed);
-
-    cfg.predict_delay = [](Context *ctx, const PlacerStaticCfg &cfg, Loc src_loc, IdString src_pin, Loc dst_loc,
-                           IdString dst_pin) -> delay_t {
-        if ((src_pin == id_FCO && dst_pin == id_FCI) || dst_pin.in(id_FXA, id_FXB) ||
-            (src_pin == id_F && dst_pin == id_DI))
-            return 0;
-
-        int dx = abs(src_loc.x - dst_loc.x), dy = abs(src_loc.y - dst_loc.y);
-
-        return (80 - 9 * ctx->args.speed) *
-               (6 + std::max(dx - 5, 0) + std::max(dy - 5, 0) + 2 * (std::min(dx, 5) + std::min(dy, 5)));
-    };
 }
 } // namespace
 

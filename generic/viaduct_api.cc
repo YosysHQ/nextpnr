@@ -50,15 +50,13 @@ delay_t ViaductAPI::estimateDelay(WireId src, WireId dst) const
     int dy = abs(s.y - d.y);
     return (dx + dy) * ctx->args.delayScale + ctx->args.delayOffset;
 }
-delay_t ViaductAPI::predictDelay(BelId src_bel, IdString src_pin, BelId dst_bel, IdString dst_pin) const
+delay_t ViaductAPI::predictDelay(Loc src_loc, IdString src_pin, Loc dst_loc, IdString dst_pin) const
 {
     NPNR_UNUSED(src_pin);
     NPNR_UNUSED(dst_pin);
-    auto driver_loc = ctx->getBelLocation(src_bel);
-    auto sink_loc = ctx->getBelLocation(dst_bel);
 
-    int dx = abs(sink_loc.x - driver_loc.x);
-    int dy = abs(sink_loc.y - driver_loc.y);
+    int dx = abs(dst_loc.x - src_loc.x);
+    int dy = abs(dst_loc.y - src_loc.y);
     return (dx + dy) * ctx->args.delayScale + ctx->args.delayOffset;
 }
 BoundingBox ViaductAPI::getRouteBoundingBox(WireId src, WireId dst) const

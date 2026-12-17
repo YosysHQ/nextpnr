@@ -52,13 +52,17 @@ delay_t GateMateImpl::estimateDelay(WireId src, WireId dst) const
     return est[0] + est[1] * (std::abs(dx - sx) + std::abs(dy - sy)) + d2d;
 }
 
-delay_t GateMateImpl::predictDelay(BelId src_bel, IdString src_pin, BelId dst_bel, IdString dst_pin) const
+delay_t GateMateImpl::predictDelay(Loc src_loc, IdString src_pin, Loc dst_loc, IdString dst_pin) const
 {
     int d2d = 0;
-    if (tile_extra_data(src_bel.tile)->die != tile_extra_data(dst_bel.tile)->die)
+    auto loc_die = [&](Loc l) {
+        if (l.x < 0 || l.x >= ctx->chip_info->width || l.y < 0 || l.y >= ctx->chip_info->height)
+            return 0;
+        return int(tile_extra_data(l.y * ctx->chip_info->width + l.x)->die);
+    };
+    if (loc_die(src_loc) != loc_die(dst_loc))
         d2d += 2000;
 
-    Loc src_loc = ctx->getBelLocation(src_bel), dst_loc = ctx->getBelLocation(dst_bel);
     return 1435 + 141 * std::abs(dst_loc.x - src_loc.x) + 102 * std::abs(dst_loc.y - src_loc.y) + d2d;
 }
 

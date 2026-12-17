@@ -43,9 +43,8 @@ delay_t HimbaechelAPI::estimateDelay(WireId src, WireId dst) const
     return 100 * (std::abs(dx - sx) + std::abs(dy - sy) + 2);
 }
 
-delay_t HimbaechelAPI::predictDelay(BelId src_bel, IdString src_pin, BelId dst_bel, IdString dst_pin) const
+delay_t HimbaechelAPI::predictDelay(Loc src_loc, IdString src_pin, Loc dst_loc, IdString dst_pin) const
 {
-    Loc src_loc = ctx->getBelLocation(src_bel), dst_loc = ctx->getBelLocation(dst_bel);
     return 100 * (std::abs(dst_loc.x - src_loc.x) + std::abs(dst_loc.y - src_loc.y));
 }
 

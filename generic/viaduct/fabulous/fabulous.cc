@@ -747,16 +747,13 @@ struct FabulousImpl : ViaductAPI
         }
     }
 
-    delay_t predictDelay(BelId src_bel, IdString src_pin, BelId dst_bel, IdString dst_pin) const override
+    delay_t predictDelay(Loc src_loc, IdString src_pin, Loc dst_loc, IdString dst_pin) const override
     {
         if (src_pin == id_Co && dst_pin == id_Ci)
             return carry_predict_delay;
 
-        auto driver_loc = ctx->getBelLocation(src_bel);
-        auto sink_loc = ctx->getBelLocation(dst_bel);
-
-        int dx = abs(sink_loc.x - driver_loc.x);
-        int dy = abs(sink_loc.y - driver_loc.y);
+        int dx = abs(dst_loc.x - src_loc.x);
+        int dy = abs(dst_loc.y - src_loc.y);
         return (dx + dy) * ctx->args.delayScale + ctx->args.delayOffset;
     }
 };

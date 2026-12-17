@@ -406,12 +406,10 @@ bool Arch::getArcDelayOverride(const NetInfo *net_info, const PortRef &sink, Del
     return true;
 }
 
-delay_t Arch::predictDelay(BelId src_bel, IdString src_pin, BelId dst_bel, IdString dst_pin) const
+delay_t Arch::predictDelay(Loc src_loc, IdString src_pin, Loc dst_loc, IdString dst_pin) const
 {
     NPNR_UNUSED(src_pin);
     NPNR_UNUSED(dst_pin);
-    Loc src_loc = getBelLocation(src_bel);
-    Loc dst_loc = getBelLocation(dst_bel);
     int x_diff = std::abs(dst_loc.x - src_loc.x);
     int y_diff = std::abs(dst_loc.y - src_loc.y);
     return 75 * x_diff + 200 * y_diff;

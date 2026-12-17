@@ -694,16 +694,14 @@ delay_t Arch::estimateDelay(WireId src, WireId dst) const
 
     return estimate_delay_mult * (dist_x + dist_y) + 250;
 }
-delay_t Arch::predictDelay(BelId src_bel, IdString src_pin, BelId dst_bel, IdString dst_pin) const
+delay_t Arch::predictDelay(Loc src_loc, IdString src_pin, Loc dst_loc, IdString dst_pin) const
 {
     NPNR_UNUSED(src_pin);
     if (dst_pin == id_FCI)
         return 0;
-    int src_x = src_bel.tile % chip_info->width, src_y = src_bel.tile / chip_info->width;
 
-    int dst_x = dst_bel.tile % chip_info->width, dst_y = dst_bel.tile / chip_info->width;
-    int dist_x = std::abs(src_x - dst_x);
-    int dist_y = std::abs(src_y - dst_y);
+    int dist_x = std::abs(src_loc.x - dst_loc.x);
+    int dist_y = std::abs(src_loc.y - dst_loc.y);
     return 100 * dist_x + 100 * dist_y + 250;
 }
 
@@ -816,21 +814,7 @@ void configure_static(Arch *arch, PlacerStaticCfg &cfg)
 
         dsp.spacer_rect = StaticRect(1.0f, 1.0f);
     }
-    cfg.timing_c = 250;
-    cfg.timing_mx = 100;
-    cfg.timing_my = 100;
-
     cfg.radius_override[id_LRAM_CORE] = std::max(arch->chip_info->width, arch->chip_info->height);
-
-    cfg.predict_delay = [](Context *ctx, const PlacerStaticCfg &cfg, Loc src_loc, IdString src_pin, Loc dst_loc,
-                           IdString dst_pin) -> delay_t {
-        NPNR_UNUSED(src_pin);
-        if (dst_pin == id_FCI)
-            return 0;
-        int dist_x = std::abs(src_loc.x - dst_loc.x);
-        int dist_y = std::abs(src_loc.y - dst_loc.y);
-        return cfg.timing_mx * dist_x + cfg.timing_my * dist_y + cfg.timing_c;
-    };
 }
 } // namespace
 
