@@ -166,6 +166,7 @@ struct HimbaechelArch
     ~HimbaechelArch() {};
     virtual bool match_device(const std::string &device) = 0;
     virtual std::unique_ptr<HimbaechelAPI> create(const std::string &device) = 0;
+    virtual std::set<std::string> getDevices() const { return {}; }
 
     static std::string list();
     static HimbaechelArch *find_match(const std::string &device);

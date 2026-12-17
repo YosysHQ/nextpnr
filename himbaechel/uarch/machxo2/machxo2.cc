@@ -91,9 +91,9 @@ static void get_chip_info(std::string device, std::string *chipdb_name, std::str
     }
 }
 
-static void list_devices()
+static std::set<std::string> get_devices()
 {
-    log("Supported devices: \n");
+    std::set<std::string> devices;
     std::stringstream ss(available_devices);
     std::string name;
     while (getline(ss, name, ';')) {
@@ -106,13 +106,14 @@ static void list_devices()
             for (auto &pkg : chip.packages) {
                 for (auto &speedgrade : chip.speeds) {
                     for (auto &rating : chip.suffixes) {
-                        log("    %s-%d%s%s\n", chip.name.get(), speedgrade.speed, pkg.short_name.get(),
-                            rating.suffix.get());
+                        devices.insert(stringf("%s-%d%s%s", chip.name.get(), speedgrade.speed, pkg.short_name.get(),
+                            rating.suffix.get()));
                     }
                 }
             }
         }
     }
+    return devices;
 }
 
 } // namespace
@@ -120,7 +121,6 @@ static void list_devices()
 po::options_description MachXO2Impl::getUArchOptions()
 {
     po::options_description specific("MachXO2 specific options");
-    specific.add_options()("list-devices", "list all supported device names");
     specific.add_options()("textcfg", po::value<std::string>(), "textual configuration in Trellis format to write");
 
     specific.add_options()("lpf", po::value<std::vector<std::string>>(), "LPF pin constraint file(s)");
@@ -134,10 +134,6 @@ po::options_description MachXO2Impl::getUArchOptions()
 void MachXO2Impl::init_database(Arch *arch)
 {
     init_uarch_constids(arch);
-    if (arch->args.options.count("list-devices")) {
-        list_devices();
-        exit(0);
-    }
     std::string chipdb;
     get_chip_info(device, &chipdb, &device_name, &package_name, &device_speed);
     if (chipdb.empty())
@@ -834,6 +830,7 @@ struct MachXO2Arch : HimbaechelArch
     {
         return std::make_unique<MachXO2Impl>(device);
     }
+    std::set<std::string> getDevices() const override { return get_devices(); }
 } machXO2Arch;
 
 } // namespace machxo2
