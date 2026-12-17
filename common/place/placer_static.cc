@@ -1492,8 +1492,8 @@ class StaticPlacer
                     cx = bel_width / 2;
                     cy = bel_height / 2;
                 } else {
-                    cx = int(mcells.at(ci->udata).pos.x);
-                    cy = int(mcells.at(ci->udata).pos.y);
+                    cx = int(mcells.at(ci->udata).solver_pos.x - 0.5f);
+                    cy = int(mcells.at(ci->udata).solver_pos.y - 0.5f);
                     cx = place_x_to_bel_x.at(std::max(0, std::min(cx, width - 1)));
                     cy = place_y_to_bel_y.at(std::max(0, std::min(cy, height - 1)));
                 }
@@ -1619,7 +1619,7 @@ class StaticPlacer
                                     if (drv->udata == -1)
                                         continue;
                                     const auto &drv_data = mcells.at(drv->udata);
-                                    auto drv_bel_loc = get_bel_loc(Loc(int(drv_data.pos.x), int(drv_data.pos.y), 0));
+                                    auto drv_bel_loc = get_bel_loc(Loc(int(drv_data.pos.x - 0.5f), int(drv_data.pos.y - 0.5f), 0));
                                     input_len += std::abs(drv_bel_loc.x - nx) + std::abs(drv_bel_loc.y - ny);
                                 }
                                 if (input_len < best_inp_len) {
