@@ -335,7 +335,7 @@ struct ExampleImpl : HimbaechelAPI
 struct ExampleArch : HimbaechelArch
 {
     ExampleArch() : HimbaechelArch("example") {};
-    bool match_device(const std::string &device) override { return device == "EXAMPLE"; }
+    bool match_device(const std::string &device) override { return device == "EX1"; }
     std::unique_ptr<HimbaechelAPI> create(const std::string &device) override
     {
         return std::make_unique<ExampleImpl>();
