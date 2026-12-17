@@ -4,6 +4,7 @@ from enum import Enum
 from typing import Optional
 import abc
 import struct, hashlib
+from array import array
 
 """
 This provides a semi-flattened routing graph that is built into a deduplicated one.
@@ -412,12 +413,10 @@ NODE_REF_CHUNK_SIZE = 16
 
 @dataclass
 class TileRoutingShape(BBAStruct):
-    wire_to_node: list[int] = field(default_factory=list)
+    wire_to_node: array = field(default_factory=lambda: array('h'))
     chunks: list[int] = field(default_factory=list)
     def key(self):
-        m = hashlib.md5()
-        m.update(struct.pack("h"*len(self.wire_to_node), *self.wire_to_node))
-        return m.digest()
+        return tuple(self.chunks)
 
     def serialise_lists(self, context: str, bba: BBAWriter):
         bba.label(f"{context}_w2n")
@@ -841,7 +840,7 @@ class Chip:
             wire_idx = shape.wires[i*3+2]
             # make sure there's actually enough space; first
             while 3*wire_idx >= len(inst.shape.wire_to_node):
-                inst.shape.wire_to_node += [MODE_TILE_WIRE, 0, 0]
+                inst.shape.wire_to_node.extend((MODE_TILE_WIRE, 0, 0))
             if i == 0:
                 # root of the node. we don't need to back-reference anything because the node is based here
                 # so we re-use the structure to store the index of the node shape, instead
@@ -863,16 +862,16 @@ class Chip:
         print("Deduplicating tile shapes...")
         for row in self.tiles:
             for tile in row:
+                self.split_tile_shape(tile.shape)
                 key = tile.shape.key()
                 if key in self.tile_shapes_idx:
                     tile.shape_idx = self.tile_shapes_idx[key]
+                    tile.shape = self.tile_shapes[tile.shape_idx]
                 else:
                     tile.shape_idx = len(self.tile_shapes)
                     self.tile_shapes.append(tile.shape)
                     self.tile_shapes_idx[key] = tile.shape_idx
         print(f"{len(self.tile_shapes)} unique tile routing shapes")
-        for shape in self.tile_shapes:
-            self.split_tile_shape(shape)
         print(f"{len(self.node_ref_chunks)} unique node reference chunks")
 
     def split_tile_shape(self, shape: TileRoutingShape):
@@ -885,6 +884,8 @@ class Chip:
                 self.node_ref_chunks_idx[chunk] = len(self.node_ref_chunks)
                 self.node_ref_chunks.append(chunk)
             shape.chunks.append(self.node_ref_chunks_idx[chunk])
+        # no longer needed once split into chunks
+        shape.wire_to_node = None
 
     def create_package(self, name: str):
         pkg = PackageInfo(self.strs, self.strs.id(name))
