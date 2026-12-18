@@ -66,6 +66,9 @@ struct PlacerStaticCfg
     std::vector<StaticCellGroupCfg> cell_groups;
     int logic_groups = 2;
 
+    // allow chains to ripup other chains during legalisation
+    bool chainRipup = false;
+
     // this is an optional callback to override the area of a cell e.g. based on configuration
     std::function<std::optional<StaticRect>(Context *, const CellInfo *)> get_cell_area_override =
             [](Context *, const CellInfo *) { return std::optional<StaticRect>{}; };
