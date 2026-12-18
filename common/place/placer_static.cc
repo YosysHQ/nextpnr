@@ -1818,20 +1818,23 @@ class StaticPlacer
         auto endtt = std::chrono::high_resolution_clock::now();
 
         log_info("Static Placer Time: %.02fs\n", std::chrono::duration<double>(endtt - startt).count());
-
+        if (bool_or_default(ctx->settings, ctx->id("placer/noRefine"))) {
+            timing_analysis(ctx, true, true, false, false, false, "Estimated post-place ");
+        } else {
 #if !defined(NPNR_DISABLE_THREADS)
-        if (cfg.parallelRefine) {
-            auto refine_config = ParallelRefineCfg(ctx);
-            refine_config.hpwl_scale_x = cfg.hpwl_scale_x;
-            refine_config.hpwl_scale_y = cfg.hpwl_scale_y;
-            parallel_refine(ctx, refine_config);
-        } else
+            if (cfg.parallelRefine) {
+                auto refine_config = ParallelRefineCfg(ctx);
+                refine_config.hpwl_scale_x = cfg.hpwl_scale_x;
+                refine_config.hpwl_scale_y = cfg.hpwl_scale_y;
+                parallel_refine(ctx, refine_config);
+            } else
 #endif
-        {
-            auto placer1_cfg = Placer1Cfg(ctx);
-            placer1_cfg.hpwl_scale_x = cfg.hpwl_scale_x;
-            placer1_cfg.hpwl_scale_y = cfg.hpwl_scale_y;
-            placer1_refine(ctx, placer1_cfg);
+            {
+                auto placer1_cfg = Placer1Cfg(ctx);
+                placer1_cfg.hpwl_scale_x = cfg.hpwl_scale_x;
+                placer1_cfg.hpwl_scale_y = cfg.hpwl_scale_y;
+                placer1_refine(ctx, placer1_cfg);
+            }
         }
     }
 };
