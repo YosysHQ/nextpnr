@@ -53,8 +53,8 @@ void print_utilisation(const Context *ctx)
         IdString type_id = type.first;
         int used_bels = get_or_default(used_types, type.first, 0);
         if (used_bels > type.second) {
-            log_error("Attempting to place %d cells of category '%s', but only %d available in device.\n",
-                used_bels, type_id.c_str(ctx), type.second);
+            log_error("Attempting to place %d cells of category '%s', but only %d available in device.\n", used_bels,
+                      type_id.c_str(ctx), type.second);
         }
     }
 

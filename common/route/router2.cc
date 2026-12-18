@@ -224,7 +224,6 @@ struct Router2
 #endif
     }
 
-
     PerWireData &wire_data(WireId w) { return flat_wires[wire_index(w)]; }
 
     void setup_wires()

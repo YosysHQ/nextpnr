@@ -401,8 +401,9 @@ void GateMatePacker::pack_ram()
             }
             bool valid = ram_mode ? max_width == (split ? 40 : 80) : !split && all_40 && max_width == 40;
             if (!valid) {
-                log_error("ECC of RAM '%s' is only available for TDP 40K (40 bit), SDP 40K (80 bit) and SDP 20K (40 bit).\n",
-                ci.name.c_str(ctx));
+                log_error("ECC of RAM '%s' is only available for TDP 40K (40 bit), SDP 40K (80 bit) and SDP 20K (40 "
+                          "bit).\n",
+                          ci.name.c_str(ctx));
             }
         }
         ci.params[id_RAM_cfg_ecc_enable] = Property(b_ecc_en << 1 | a_ecc_en, 2);

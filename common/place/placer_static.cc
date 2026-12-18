@@ -1366,7 +1366,7 @@ class StaticPlacer
             for (auto usr : ni->users.enumerate()) {
                 RealPair usr_loc = cell_loc(usr.value.cell, false);
                 delay_t est_delay = ctx->predictDelay(get_bel_loc(Loc(drv_loc.x, drv_loc.y, 0)), ni->driver.port,
-                    get_bel_loc(Loc(usr_loc.x, usr_loc.y, 0)), usr.value.port);
+                                                      get_bel_loc(Loc(usr_loc.x, usr_loc.y, 0)), usr.value.port);
                 tmg.set_route_delay(CellPortKey(usr.value), DelayPair(est_delay));
             }
         }
@@ -1620,7 +1620,8 @@ class StaticPlacer
                                     if (drv->udata == -1)
                                         continue;
                                     const auto &drv_data = mcells.at(drv->udata);
-                                    auto drv_bel_loc = get_bel_loc(Loc(int(drv_data.pos.x - 0.5f), int(drv_data.pos.y - 0.5f), 0));
+                                    auto drv_bel_loc =
+                                            get_bel_loc(Loc(int(drv_data.pos.x - 0.5f), int(drv_data.pos.y - 0.5f), 0));
                                     input_len += std::abs(drv_bel_loc.x - nx) + std::abs(drv_bel_loc.y - ny);
                                 }
                                 if (input_len < best_inp_len) {

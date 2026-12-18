@@ -123,7 +123,8 @@ delay_t Context::predictArcDelay(const NetInfo *net_info, const PortRef &sink) c
     }
     if (driver_pin == IdString() || sink_pin == IdString())
         return 0;
-    return predictDelay(getBelLocation(net_info->driver.cell->bel), driver_pin, getBelLocation(sink.cell->bel), sink_pin);
+    return predictDelay(getBelLocation(net_info->driver.cell->bel), driver_pin, getBelLocation(sink.cell->bel),
+                        sink_pin);
 }
 
 delay_t Context::getNetinfoRouteDelay(const NetInfo *net_info, const PortRef &user_info) const

@@ -302,8 +302,8 @@ void DesignWidget::newContext(Context *ctx)
 
             getTreeByElementType(ElementType::BEL)
                     ->loadData(ctx,
-                               std::unique_ptr<TreeModel::ElementXYRoot<BelId>>(
-                                       new TreeModel::ElementXYRoot<BelId>(ctx, std::move(belMap), belGetter, ElementType::BEL)));
+                               std::unique_ptr<TreeModel::ElementXYRoot<BelId>>(new TreeModel::ElementXYRoot<BelId>(
+                                       ctx, std::move(belMap), belGetter, ElementType::BEL)));
         }
 
         {
@@ -351,8 +351,8 @@ void DesignWidget::newContext(Context *ctx)
 
             getTreeByElementType(ElementType::PIP)
                     ->loadData(ctx,
-                               std::unique_ptr<TreeModel::ElementXYRoot<PipId>>(
-                                       new TreeModel::ElementXYRoot<PipId>(ctx, std::move(pipMap), pipGetter, ElementType::PIP)));
+                               std::unique_ptr<TreeModel::ElementXYRoot<PipId>>(new TreeModel::ElementXYRoot<PipId>(
+                                       ctx, std::move(pipMap), pipGetter, ElementType::PIP)));
         }
 
         getTreeByElementType(ElementType::CELL)
