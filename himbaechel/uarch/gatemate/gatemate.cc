@@ -1150,6 +1150,8 @@ void GateMateImpl::configurePlacerStatic(PlacerStaticCfg &cfg)
 
         ram.spacer_rect = StaticRect(1.0f, 1.0f);
     }
+
+    cfg.chainRipup = true;
 }
 
 int GateMateImpl::get_dff_config(CellInfo *dff) const

@@ -251,6 +251,7 @@ class StaticPlacer
     std::vector<PlacerGroup> groups;
     std::vector<PlacerNet> nets;
     idict<ClusterId> cluster2idx;
+    dict<ClusterId, std::vector<CellInfo *>> cluster2cells;
 
     FastBels fast_bels;
     TimingAnalyser tmg;
@@ -284,6 +285,8 @@ class StaticPlacer
                 NPNR_ASSERT(ctx->checkBelAvail(bel));
                 ctx->bindBel(bel, ci, STRENGTH_USER);
             }
+            if (ci->cluster != ClusterId())
+                cluster2cells[ci->cluster].push_back(ci);
         }
 
         // Determine bounding boxes of region constraints in both bel and placer coordinates
@@ -1445,6 +1448,7 @@ class StaticPlacer
         // At the moment we don't follow the full HeAP algorithm using cuts for legalisation, instead using
         // the simple greedy largest-macro-first approach.
         int ripup_radius = 2;
+        int chain_ripup_radius = std::max(bel_width, bel_height); // only as a last resort
         int total_iters = 0;
         int total_iters_noreset = 0;
         while (!to_legalise.empty()) {
@@ -1649,8 +1653,8 @@ class StaticPlacer
                     for (auto sz : fb->at(nx).at(ny)) {
                         // List of cells and their destination
                         std::vector<std::pair<CellInfo *, BelId>> targets;
-                        // List of bels we placed things at; and the cell that was there before if applicable
-                        std::vector<std::pair<BelId, CellInfo *>> swaps_made;
+                        // Map of bels we placed things at; and the cell that was there before if applicable
+                        dict<BelId, CellInfo *> moves_made;
 
                         if (!ctx->getClusterPlacement(ci->cluster, sz, targets))
                             continue;
@@ -1660,32 +1664,46 @@ class StaticPlacer
                             if (!target.first->testRegion(target.second))
                                 goto fail;
                             CellInfo *bound = ctx->getBoundBelCell(target.second);
-                            // Chains cannot overlap; so if we have to ripup a cell make sure it isn't part of a chain
-                            if (bound != nullptr)
-                                if (bound->cluster != ClusterId() || bound->belStrength > STRENGTH_WEAK)
+                            // Chains cannot overlap unless in chainRipup mode
+                            if (bound != nullptr) {
+                                if (bound->belStrength > (cfg.chainRipup ? STRENGTH_STRONG : STRENGTH_WEAK))
                                     goto fail;
+                                if (bound->cluster != ClusterId() && (!cfg.chainRipup || radius < chain_ripup_radius))
+                                    goto fail;
+                            }
                         }
                         // Actually perform the move; keeping track of the moves we make so we can revert them if needed
                         for (auto &target : targets) {
                             CellInfo *bound = ctx->getBoundBelCell(target.second);
-                            if (bound != nullptr)
-                                ctx->unbindBel(target.second);
+                            if (bound != nullptr) {
+                                if (bound->cluster != ClusterId()) {
+                                    for (auto cell : cluster2cells[bound->cluster]) {
+                                        if (cell->bel != BelId()) {
+                                            moves_made[cell->bel] = cell;
+                                            ctx->unbindBel(cell->bel);
+                                        }
+                                    }
+                                } else {
+                                    ctx->unbindBel(target.second);
+                                }
+                            }
                             ctx->bindBel(target.second, target.first, STRENGTH_STRONG);
-                            swaps_made.emplace_back(target.second, bound);
+                            moves_made[target.second] = bound;
                         }
                         // Check that the move we have made is legal
-                        for (auto &sm : swaps_made) {
-                            if (!ctx->isBelLocationValid(sm.first))
+                        for (auto &move : moves_made) {
+                            if (!ctx->isBelLocationValid(move.first))
                                 goto fail;
                         }
 
                         if (false) {
                         fail:
                             // If the move turned out to be illegal; revert all the moves we made
-                            for (auto &swap : swaps_made) {
-                                ctx->unbindBel(swap.first);
-                                if (swap.second != nullptr)
-                                    ctx->bindBel(swap.first, swap.second, STRENGTH_WEAK);
+                            for (auto &move : moves_made) {
+                                if (ctx->getBoundBelCell(move.first))
+                                    ctx->unbindBel(move.first);
+                                if (move.second != nullptr)
+                                    ctx->bindBel(move.first, move.second, STRENGTH_WEAK);
                             }
                             continue;
                         }
@@ -1698,10 +1716,12 @@ class StaticPlacer
                             }
                             // log_info("%s %d %d %d\n", target.first->name.c_str(ctx), loc.x, loc.y, loc.z);
                         }
-                        for (auto &swap : swaps_made) {
+                        for (auto &move : moves_made) {
                             // Where we have ripped up cells; add them to the queue
-                            if (swap.second != nullptr)
-                                enqueue_legalise(swap.second);
+                            if (move.second != nullptr &&
+                                (move.second->cluster == ClusterId() ||
+                                 ctx->getClusterRootCell(move.second->cluster) == move.second))
+                                enqueue_legalise(move.second);
                         }
 
                         placed = true;
