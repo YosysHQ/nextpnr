@@ -141,6 +141,10 @@ struct XilinxImpl : HimbaechelAPI
     void configurePlacerHeap(PlacerHeapCfg &cfg) override;
     void configurePlacerStatic(PlacerStaticCfg &cfg) override;
 
+    Loc getClusterOffset(const CellInfo *cell) const override;
+    bool getClusterPlacement(ClusterId cluster, BelId root_bel,
+                             std::vector<std::pair<CellInfo *, BelId>> &placement) const override;
+
     void fixup_placement();
     void fixup_routing();
     void route_clocks();
