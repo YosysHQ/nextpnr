@@ -459,7 +459,7 @@ struct Router2
 
         auto &rd = resource_data(resource_key);
         auto resource_value = ctx->getResourceValueForPip(pip);
-        auto resource_found = net.resources.at(resource_key);
+        auto &resource_found = net.resources.at(resource_key);
 
         --resource_found.count;
         --rd.value_count.at(resource_value);
