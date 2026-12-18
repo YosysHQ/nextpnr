@@ -366,18 +366,23 @@ void BaseMainWindow::enableDisableDecals()
     ctx->refreshUi();
 }
 
+std::unique_ptr<Context> BaseMainWindow::createContext(const ArchArgs &args)
+{
+    std::unique_ptr<Context> new_ctx = std::unique_ptr<Context>(new Context(args));
+#ifdef ARCH_HIMBAECHEL
+    new_ctx->uarch->with_gui = true;
+    new_ctx->uarch->init(new_ctx.get());
+    new_ctx->late_init();
+#endif
+    return new_ctx;
+}
+
 void BaseMainWindow::open_json()
 {
     QString fileName = QFileDialog::getOpenFileName(this, QString("Open JSON"), QString(), QString("*.json"));
     if (!fileName.isEmpty()) {
         disableActions();
-        ArchArgs chipArgs = ctx->args;
-        std::unique_ptr<Context> new_ctx = std::unique_ptr<Context>(new Context(chipArgs));
-#ifdef ARCH_HIMBAECHEL
-        new_ctx->uarch->with_gui = true;
-        new_ctx->uarch->init(new_ctx.get());
-        new_ctx->late_init();
-#endif
+        std::unique_ptr<Context> new_ctx = createContext(ctx->args);
         handler->load_json(new_ctx.get(), fileName.toStdString());
         Q_EMIT contextChanged(new_ctx.get());
         ctx = std::move(new_ctx);

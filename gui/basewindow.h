@@ -57,6 +57,7 @@ class BaseMainWindow : public QMainWindow
     void createMenusAndBars();
     void disableActions();
     void enableDisableDecals();
+    std::unique_ptr<Context> createContext(const ArchArgs &args);
 
     virtual void onDisableActions() {};
     virtual void onUpdateActions() {};
