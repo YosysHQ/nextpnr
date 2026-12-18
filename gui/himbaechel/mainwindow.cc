@@ -48,7 +48,10 @@ MainWindow::~MainWindow() {}
 
 void MainWindow::newContext(Context *ctx)
 {
-    std::string title = stringf("nextpnr-himbächel - %s [%s]", ctx->args.device.c_str(), ctx->chip_info->name.get());
+    std::string title = "nextpnr-himbächel - " + ctx->args.device;
+    std::string chip = ctx->chip_info->name.get();
+    if (chip != ctx->args.device)
+        title += " [" + chip + "]";
     setWindowTitle(title.c_str());
 }
 
