@@ -96,7 +96,6 @@ class BaseMainWindow : public QMainWindow
     CommandHandler *handler;
     std::unique_ptr<Context> ctx;
     TaskManager *task;
-    std::string currentProj;
 
     // main widgets
     QTabWidget *tabWidget;
