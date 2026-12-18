@@ -1206,8 +1206,10 @@ class StaticPlacer
     float system_potential()
     {
         float pot = 0;
-        for (auto &group : groups)
-            pot += group.curr_potential;
+        for (auto &group : groups) {
+            if (group.enabled)
+                pot += group.curr_potential;
+        }
         return pot;
     }
 
