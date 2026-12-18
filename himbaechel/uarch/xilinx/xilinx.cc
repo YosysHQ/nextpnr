@@ -420,6 +420,55 @@ void XilinxImpl::configurePlacerStatic(PlacerStaticCfg &cfg)
     };
 }
 
+Loc XilinxImpl::getClusterOffset(const CellInfo *cell) const
+{
+    if (cell->type == id_DSP48E1_DSP48E1 && cell->cluster != ClusterId()) {
+        CellInfo *root = ctx->getClusterRootCell(cell->cluster);
+        std::vector<std::pair<CellInfo *, BelId>> placement;
+        if (root->bel != BelId() && getClusterPlacement(cell->cluster, root->bel, placement)) {
+            Loc root_loc = ctx->getBelLocation(root->bel);
+            for (auto &entry : placement) {
+                if (entry.first == cell) {
+                    Loc loc = ctx->getBelLocation(entry.second);
+                    return Loc(loc.x - root_loc.x, loc.y - root_loc.y, 0);
+                }
+            }
+        }
+    }
+    return HimbaechelAPI::getClusterOffset(cell);
+}
+
+bool XilinxImpl::getClusterPlacement(ClusterId cluster, BelId root_bel,
+                                     std::vector<std::pair<CellInfo *, BelId>> &placement) const
+{
+    CellInfo *root = ctx->getClusterRootCell(cluster);
+    if (root->type != id_DSP48E1_DSP48E1)
+        return HimbaechelAPI::getClusterPlacement(cluster, root_bel, placement);
+    placement.clear();
+    Loc loc = ctx->getBelLocation(root_bel);
+    loc.z = root->constr_z;
+    BelId bel = ctx->getBelByLocation(loc);
+    if (bel == BelId() || !ctx->isValidBelForCellType(root->type, bel))
+        return false;
+    placement.emplace_back(root, bel);
+    for (auto child : root->constr_children) {
+        if (child->constr_z == BEL_LOWER_DSP) {
+            int y = loc.y;
+            for (int dy = 5; dy <= 6 && loc.y == y; dy++)
+                if (ctx->getBelByLocation(Loc(loc.x, y - dy, BEL_LOWER_DSP)) != BelId())
+                    loc.y = y - dy;
+            if (loc.y == y)
+                return false;
+        }
+        loc.z = child->constr_z;
+        bel = ctx->getBelByLocation(loc);
+        if (bel == BelId() || !ctx->isValidBelForCellType(child->type, bel))
+            return false;
+        placement.emplace_back(child, bel);
+    }
+    return true;
+}
+
 void XilinxImpl::preRoute()
 {
     if (!cell_tags_set) {
