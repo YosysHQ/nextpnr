@@ -295,15 +295,17 @@ static void log_fmax(Context *ctx, TimingResult &result, bool warn_on_failure, c
             // Both clocks are related so they should have the same
             // frequency. However, they may get different constraints from
             // user input. In case of only one constraint preset take it,
-            // otherwise get the worst case (min.)
+            // otherwise get the worst case (max.)
             float target;
             auto &clock_fmax = result.clock_fmax;
-            if (clock_fmax.count(clock_a) && !clock_fmax.count(clock_b)) {
+            if (clock_fmax.count(clock_a) && clock_fmax.count(clock_b)) {
+                target = std::max(clock_fmax.at(clock_a).constraint, clock_fmax.at(clock_b).constraint);
+            } else if (clock_fmax.count(clock_a) && !clock_fmax.count(clock_b)) {
                 target = clock_fmax.at(clock_a).constraint;
             } else if (!clock_fmax.count(clock_a) && clock_fmax.count(clock_b)) {
                 target = clock_fmax.at(clock_b).constraint;
             } else {
-                target = std::min(clock_fmax.at(clock_a).constraint, clock_fmax.at(clock_b).constraint);
+                target = ctx->setting<float>("target_freq") / 1e6;
             }
 
             bool passed = target < fmax;
