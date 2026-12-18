@@ -119,6 +119,12 @@ struct MachXO2Impl : HimbaechelAPI
     void preRoute() override;
     void postRoute() override;
 
+    std::string getConstraintsFilter() const override { return "*.lpf"; }
+    void loadConstraints(const std::string &filename) override;
+
+    std::string getBitstreamFilter() const override { return "*.config"; }
+    void writeBitstream(const std::string &filename) override { write_bitstream(filename); }
+
     // LPF constraints
     bool apply_lpf(const std::string &filename, std::istream &in);
 

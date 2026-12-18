@@ -26,7 +26,7 @@
 
 NEXTPNR_NAMESPACE_BEGIN
 
-extern bool write_json_file(std::ostream &, std::string &, Context *);
+extern bool write_json_file(std::ostream &, const std::string &, Context *);
 
 NEXTPNR_NAMESPACE_END
 

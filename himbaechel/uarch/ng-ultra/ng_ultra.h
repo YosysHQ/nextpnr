@@ -55,6 +55,12 @@ struct NgUltraImpl : HimbaechelAPI
     void postPlace() override;
     void postRoute() override;
 
+    std::string getConstraintsFilter() const override { return "*.csv"; }
+    void loadConstraints(const std::string &filename) override { parse_csv(filename); }
+
+    std::string getBitstreamFilter() const override { return "*.json"; }
+    void writeBitstream(const std::string &filename) override { write_bitstream_json(filename); }
+
     void configurePlacerHeap(PlacerHeapCfg &cfg) override;
 
     bool getClusterPlacement(ClusterId cluster, BelId root_bel,

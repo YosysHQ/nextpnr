@@ -52,6 +52,12 @@ struct GateMateImpl : HimbaechelAPI
     void preRoute() override;
     void postRoute() override;
 
+    std::string getConstraintsFilter() const override { return "*.ccf"; }
+    void loadConstraints(const std::string &filename) override;
+
+    std::string getBitstreamFilter() const override { return "*.cfg"; }
+    void writeBitstream(const std::string &filename) override { write_bitstream(ctx->args.device, filename); }
+
     virtual std::string getDefaultRouter() const override { return "router2"; };
 
     BoundingBox getRouteBoundingBox(WireId src, WireId dst) const override;
