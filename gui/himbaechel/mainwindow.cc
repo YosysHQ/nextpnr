@@ -19,16 +19,20 @@
 
 #include "mainwindow.h"
 #include "command.h"
+#include "log.h"
+#include "worker.h"
 
 #include <algorithm>
 
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QFileDialog>
 #include <QFormLayout>
 #include <QInputDialog>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QVBoxLayout>
 
@@ -42,12 +46,19 @@ MainWindow::MainWindow(std::unique_ptr<Context> context, CommandHandler *handler
     initMainResource();
 
     connect(this, &BaseMainWindow::contextChanged, this, &MainWindow::newContext);
+    connect(task, &TaskManager::route_finished, this, [this](bool status) {
+        routed = status;
+        actionSaveBitstream->setEnabled(routed);
+    });
+
+    createMenu();
 }
 
 MainWindow::~MainWindow() {}
 
 void MainWindow::newContext(Context *ctx)
 {
+    routed = false;
     std::string title = "nextpnr-himbächel - " + ctx->args.device;
     std::string chip = ctx->chip_info->name.get();
     if (chip != ctx->args.device)
@@ -55,7 +66,80 @@ void MainWindow::newContext(Context *ctx)
     setWindowTitle(title.c_str());
 }
 
-void MainWindow::createMenu() {}
+void MainWindow::createMenu()
+{
+    actionLoadConstraints = new QAction("Open Constraints", this);
+    actionLoadConstraints->setIcon(QIcon(":/icons/resources/open_constraints.png"));
+    actionLoadConstraints->setStatusTip("Open constraints file");
+    actionLoadConstraints->setEnabled(false);
+    connect(actionLoadConstraints, &QAction::triggered, this, &MainWindow::open_constraints);
+
+    actionSaveBitstream = new QAction("Save Bitstream", this);
+    actionSaveBitstream->setIcon(QIcon(":/icons/resources/save_bitstream.png"));
+    actionSaveBitstream->setStatusTip("Save bitstream file");
+    actionSaveBitstream->setEnabled(false);
+    connect(actionSaveBitstream, &QAction::triggered, this, &MainWindow::save_bitstream);
+
+    mainActionBar->addSeparator();
+    mainActionBar->addAction(actionLoadConstraints);
+    mainActionBar->addAction(actionSaveBitstream);
+
+    menuDesign->addSeparator();
+    menuDesign->addAction(actionLoadConstraints);
+    menuDesign->addAction(actionSaveBitstream);
+}
+
+void MainWindow::open_constraints()
+{
+    QString filter = QString::fromStdString(ctx->uarch->getConstraintsFilter());
+    if (filter.isEmpty()) {
+        QMessageBox::information(
+                this, "Open Constraints",
+                QString::fromStdString("Loading constraints is not implemented."));
+        return;
+    }
+    QString fileName = QFileDialog::getOpenFileName(this, QString("Open Constraints"), QString(), filter);
+    if (fileName.isEmpty())
+        return;
+    try {
+        ctx->uarch->loadConstraints(fileName.toStdString());
+        log("Loading constraints successful.\n");
+    } catch (const log_execution_error_exception &ex) {
+        log("Loading constraints failed.\n");
+    }
+}
+
+void MainWindow::save_bitstream()
+{
+    QString filter = QString::fromStdString(ctx->uarch->getBitstreamFilter());
+    if (filter.isEmpty()) {
+        QMessageBox::information(this, "Save Bitstream",
+                                 QString::fromStdString("Bitstream writing is not implemented."));
+        return;
+    }
+    QString fileName = QFileDialog::getSaveFileName(this, QString("Save Bitstream"), QString(), filter);
+    if (fileName.isEmpty())
+        return;
+    try {
+        ctx->uarch->writeBitstream(fileName.toStdString());
+        log("Saving bitstream successful.\n");
+    } catch (const log_execution_error_exception &ex) {
+        log("Saving bitstream failed.\n");
+    }
+}
+
+void MainWindow::onDisableActions()
+{
+    actionLoadConstraints->setEnabled(false);
+    actionSaveBitstream->setEnabled(false);
+}
+
+void MainWindow::onUpdateActions()
+{
+    bool packed = ctx->settings.find(ctx->id("pack")) != ctx->settings.end();
+    actionLoadConstraints->setEnabled(!packed);
+    actionSaveBitstream->setEnabled(routed);
+}
 
 bool MainWindow::selectDevice(std::string &uarch_name, std::string &device)
 {

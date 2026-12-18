@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <fstream>
 #include <map>
 
 #include "himbaechel_api.h"
@@ -16,6 +17,7 @@
 #include "globals.h"
 #include "gowin.h"
 #include "gowin_utils.h"
+#include "jsonwrite.h"
 #include "pack.h"
 
 #include "placer_heap.h"
@@ -36,6 +38,12 @@ struct GowinImpl : HimbaechelAPI
     void postPlace() override;
     void preRoute() override;
     void postRoute() override;
+
+    std::string getConstraintsFilter() const override { return "*.cst"; }
+    void loadConstraints(const std::string &filename) override;
+
+    std::string getBitstreamFilter() const override { return "*.json"; }
+    void writeBitstream(const std::string &filename) override;
 
     bool isBelLocationValid(BelId bel, bool explain_invalid) const override;
     void notifyBelChange(BelId bel, CellInfo *cell) override;
@@ -234,16 +242,24 @@ bool GowinImpl::checkPipAvailForNet(PipId pip, const NetInfo *net) const
            (!(gwu.is_global_pip(pip) || gwu.is_segment_pip(pip)));
 }
 
+void GowinImpl::loadConstraints(const std::string &filename)
+{
+    auto in = open_ifstream_and_log_error(filename, "CST file");
+    if (!gowin_apply_constraints(ctx, in))
+        log_error("failed to parse CST file '%s'\n", filename.c_str());
+}
+
+void GowinImpl::writeBitstream(const std::string &filename)
+{
+    std::ofstream f = open_ofstream_and_log_error(filename, "JSON file");
+    if (!write_json_file(f, filename, ctx))
+        log_error("Saving JSON file '%s' failed.\n", filename.c_str());
+}
+
 void GowinImpl::pack()
 {
-    if (ctx->settings.count(ctx->id("cst.filename"))) {
-        std::string filename = ctx->settings[ctx->id("cst.filename")].as_string();
-        auto in = open_ifstream_and_log_error(filename, "CST file");
-
-        if (!gowin_apply_constraints(ctx, in)) {
-            log_error("failed to parse CST file '%s'\n", filename.c_str());
-        }
-    }
+    if (ctx->settings.count(ctx->id("cst.filename")))
+        loadConstraints(ctx->settings[ctx->id("cst.filename")].as_string());
     gowin_pack(ctx);
 }
 

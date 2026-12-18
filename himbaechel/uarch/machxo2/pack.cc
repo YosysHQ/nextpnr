@@ -112,11 +112,8 @@ void MachXO2Packer::read_lpf()
     if (!args.options.count("lpf"))
         return;
     std::vector<std::string> files = args.options.at("lpf").as<std::vector<std::string>>();
-    for (const auto &filename : files) {
-        auto in = open_ifstream_and_log_error(filename, "LPF file");
-        if (!uarch->apply_lpf(filename, in))
-            log_error("failed to parse LPF file '%s'\n", filename.c_str());
-    }
+    for (const auto &filename : files)
+        uarch->loadConstraints(filename);
 
     for (auto &cell : ctx->cells) {
         CellInfo *ci = cell.second.get();
@@ -1680,6 +1677,13 @@ void MachXO2Packer::pack()
 }
 
 }; // namespace
+
+void MachXO2Impl::loadConstraints(const std::string &filename)
+{
+    auto in = open_ifstream_and_log_error(filename, "LPF file");
+    if (!apply_lpf(filename, in))
+        log_error("failed to parse LPF file '%s'\n", filename.c_str());
+}
 
 void MachXO2Impl::pack()
 {

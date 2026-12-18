@@ -136,6 +136,12 @@ struct XilinxImpl : HimbaechelAPI
     void preRoute() override;
     void postPlace() override;
     void postRoute() override;
+
+    std::string getConstraintsFilter() const override { return "*.xdc"; }
+    void loadConstraints(const std::string &filename) override { parse_xdc(filename); }
+
+    std::string getBitstreamFilter() const override { return "*.fasm"; }
+    void writeBitstream(const std::string &filename) override { write_fasm(filename); }
     void write_fasm(const std::string &filename);
 
     void configurePlacerHeap(PlacerHeapCfg &cfg) override;

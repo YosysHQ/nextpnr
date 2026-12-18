@@ -157,6 +157,14 @@ struct HimbaechelAPI
     virtual std::string getDefaultRouter() const { return "router1"; };
 
     virtual ~HimbaechelAPI() {};
+
+    // --- GUI only related section ---
+    // Constraints
+    virtual std::string getConstraintsFilter() const { return ""; }
+    virtual void loadConstraints(const std::string &filename) {}
+    // Bitstream
+    virtual std::string getBitstreamFilter() const { return ""; }
+    virtual void writeBitstream(const std::string &filename) {}
 };
 
 struct HimbaechelArch

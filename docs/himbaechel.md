@@ -28,3 +28,17 @@ However, the key difference is that you will need to generate a "binary blob" ch
  - Compile it into a binary that nextpnr can load using `./bba/bbasm --l my_chipdb.bba my_chipdb.bin`
 
 An example Python generator to copy from is located in `uarch/example/example_arch_gen.py`.
+
+## GUI integration
+
+These optional `HimbaechelAPI` calls are used only by the GUI.
+
+`drawBel`, `drawWire`, `drawPip` and `drawGroup` - add `GraphicElement`s that draw the given element.
+
+Constraints and bitstream:
+
+ - `getConstraintsFilter()` - file dialog filter for constraint files. Empty means not supported.
+ - `loadConstraints(filename)` - load the constraints file. Available before packing.
+ - `getBitstreamFilter()` - file dialog filter for the bitstream. Empty means not supported.
+ - `writeBitstream(filename)` - write the bitstream. Available after routing.
+

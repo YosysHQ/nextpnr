@@ -35,13 +35,23 @@ class MainWindow : public BaseMainWindow
   public:
     void createMenu();
 
+  protected:
+    void onDisableActions() override;
+    void onUpdateActions() override;
+
   protected Q_SLOTS:
     void new_proj() override;
     void newContext(Context *ctx);
+    void open_constraints();
+    void save_bitstream();
 
   private:
     bool selectDevice(std::string &uarch, std::string &device);
     bool selectChipdb(const std::string &uarch, const std::string &device, std::string &chipdb);
+
+    QAction *actionLoadConstraints;
+    QAction *actionSaveBitstream;
+    bool routed = false;
 };
 
 NEXTPNR_NAMESPACE_END

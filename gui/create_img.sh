@@ -5,3 +5,5 @@ convert -font helvetica -fill red -pointsize 8 -gravity center -draw "text 2,8 '
 convert -font helvetica -fill red -pointsize 8 -gravity center -draw "text 2,8 'ASC'" resources/save.png ice40/resources/save_asc.png
 convert -font helvetica -fill red -pointsize 7 -gravity center -draw "text 2,8 'CONFIG'" resources/save.png ecp5/resources/save_config.png
 convert -font helvetica -fill red -pointsize 8 -gravity center -draw "text 2,8 'JSON'" resources/save.png resources/save_json.png
+convert -font helvetica -fill red -pointsize 8 -gravity center -draw "text 2,8 'BIT'" resources/save.png himbaechel/resources/save_bitstream.png
+convert -font helvetica -fill red -pointsize 8 -gravity center -draw "text 2,8 'PIN'" resources/open.png himbaechel/resources/open_constraints.png

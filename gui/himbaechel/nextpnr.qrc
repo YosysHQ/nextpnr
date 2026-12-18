@@ -1,2 +1,6 @@
 <RCC>
+    <qresource prefix="/icons">
+        <file>resources/open_constraints.png</file>
+        <file>resources/save_bitstream.png</file>
+    </qresource>
 </RCC>
