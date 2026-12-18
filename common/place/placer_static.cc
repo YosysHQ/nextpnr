@@ -1472,6 +1472,7 @@ class StaticPlacer
         int chain_ripup_radius = std::max(bel_width, bel_height); // only as a last resort
         int total_iters = 0;
         int total_iters_noreset = 0;
+        const int64_t cell_iters_limit = std::max<int64_t>(10000, int64_t(ctx->cells.size()) * ctx->cells.size() / 8);
         while (!to_legalise.empty()) {
             auto top = to_legalise.top();
             to_legalise.pop();
@@ -1486,6 +1487,7 @@ class StaticPlacer
             int radius = 0;
             int iter = 0;
             int iter_at_radius = 0;
+            int64_t cell_iters = 0;
             bool placed = false;
             BelId bestBel;
             int best_inp_len = std::numeric_limits<int>::max();
@@ -1582,6 +1584,11 @@ class StaticPlacer
                     continue;
                 if (fb->at(nx).at(ny).empty())
                     continue;
+
+                if (++cell_iters > cell_iters_limit)
+                    log_error("Unable to find legal placement for cell '%s' of type '%s' after %lld attempts, check "
+                              "constraints and utilisation.\n",
+                              ctx->nameOf(ci), ci->type.c_str(ctx), (long long)cell_iters_limit);
 
                 // The number of attempts to find a location to try
                 int need_to_explore = 2 * radius;
