@@ -42,7 +42,7 @@ static void initBasenameResource() { Q_INIT_RESOURCE(base); }
 NEXTPNR_NAMESPACE_BEGIN
 
 BaseMainWindow::BaseMainWindow(std::unique_ptr<Context> context, CommandHandler *handler, QWidget *parent)
-        : QMainWindow(parent), handler(handler), ctx(std::move(context)), timing_driven(false)
+        : QMainWindow(parent), handler(handler), ctx(std::move(context))
 {
     initBasenameResource();
     qRegisterMetaType<std::string>();
@@ -185,7 +185,7 @@ void BaseMainWindow::createMenusAndBars()
     actionPlace->setIcon(QIcon(":/icons/resources/place.png"));
     actionPlace->setStatusTip("Place current design");
     actionPlace->setEnabled(false);
-    connect(actionPlace, &QAction::triggered, this, &BaseMainWindow::place);
+    connect(actionPlace, &QAction::triggered, task, &TaskManager::place);
 
     actionRoute = new QAction("Route", this);
     actionRoute->setIcon(QIcon(":/icons/resources/route.png"));
@@ -366,18 +366,23 @@ void BaseMainWindow::enableDisableDecals()
     ctx->refreshUi();
 }
 
+std::unique_ptr<Context> BaseMainWindow::createContext(const ArchArgs &args)
+{
+    std::unique_ptr<Context> new_ctx = std::unique_ptr<Context>(new Context(args));
+#ifdef ARCH_HIMBAECHEL
+    new_ctx->uarch->with_gui = true;
+    new_ctx->uarch->init(new_ctx.get());
+    new_ctx->late_init();
+#endif
+    return new_ctx;
+}
+
 void BaseMainWindow::open_json()
 {
     QString fileName = QFileDialog::getOpenFileName(this, QString("Open JSON"), QString(), QString("*.json"));
     if (!fileName.isEmpty()) {
         disableActions();
-        ArchArgs chipArgs = ctx->args;
-        std::unique_ptr<Context> new_ctx = std::unique_ptr<Context>(new Context(chipArgs));
-#ifdef ARCH_HIMBAECHEL
-        new_ctx->uarch->with_gui = true;
-        new_ctx->uarch->init(new_ctx.get());
-        new_ctx->late_init();
-#endif
+        std::unique_ptr<Context> new_ctx = createContext(ctx->args);
         handler->load_json(new_ctx.get(), fileName.toStdString());
         Q_EMIT contextChanged(new_ctx.get());
         ctx = std::move(new_ctx);
@@ -511,8 +516,6 @@ void BaseMainWindow::taskPaused()
     actionPlay->setEnabled(true);
     actionStop->setEnabled(true);
 }
-
-void BaseMainWindow::place() { Q_EMIT task->place(timing_driven); }
 
 void BaseMainWindow::disableActions()
 {

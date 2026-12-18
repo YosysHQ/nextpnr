@@ -83,9 +83,23 @@ std::unique_ptr<Context> HimbaechelCommandHandler::createContext(dict<std::strin
         }
         exit(0);
     }
-    if (!vm.count("device"))
+    if (vm.count("device")) {
+        chipArgs.device = vm["device"].as<std::string>();
+    } else if (vm.count("gui")) {
+        for (auto arch = HimbaechelArch::list_head; arch && chipArgs.device.empty(); arch = arch->list_next) {
+            std::set<std::string> devices = arch->getDevices();
+            if (devices.empty())
+                continue;
+            chipArgs.device = *devices.begin();
+            std::map<std::string, std::string> found = find_partnumber(arch->name, chipArgs.device);
+            if (found.size() > 1)
+                chipArgs.chipdb_override = proc_share_dirname() + "himbaechel/" + found.begin()->first;
+        }
+        if (chipArgs.device.empty())
+            log_error("no devices found, device must be specified\n");
+    } else {
         log_error("device must be specified\n");
-    chipArgs.device = vm["device"].as<std::string>();
+    }
 
     if (vm.count("chipdb")) {
         chipArgs.chipdb_override = vm["chipdb"].as<std::string>();

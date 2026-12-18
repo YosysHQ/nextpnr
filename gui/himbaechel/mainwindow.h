@@ -38,6 +38,10 @@ class MainWindow : public BaseMainWindow
   protected Q_SLOTS:
     void new_proj() override;
     void newContext(Context *ctx);
+
+  private:
+    bool selectDevice(std::string &uarch, std::string &device);
+    bool selectChipdb(const std::string &uarch, const std::string &device, std::string &chipdb);
 };
 
 NEXTPNR_NAMESPACE_END

@@ -441,11 +441,7 @@ IdStringList Arch::getGroupName(GroupId group) const
 
 std::string Arch::getChipName() const { return chip_info->name.get(); }
 
-IdString Arch::archArgsToId(ArchArgs args) const
-{
-    // TODO
-    return IdString();
-}
+IdString Arch::archArgsToId(ArchArgs args) const { return id(args.device); }
 
 void IdString::initialize_arch(const BaseCtx *ctx) {}
 

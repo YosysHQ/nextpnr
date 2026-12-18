@@ -94,11 +94,29 @@ void FPGAViewWidget::newContext(Context *ctx)
 {
     renderRunner_->stop();
     ctx_ = ctx;
+    {
+        QMutexLocker lock(&rendererDataLock_);
+        rendererData_->qt.reset();
+        auto clear = [](LineShaderData &data) {
+            data.clear();
+            data.last_render++;
+        };
+        clear(rendererData_->gfxGrid);
+        for (auto &data : rendererData_->gfxByStyle)
+            clear(data);
+        clear(rendererData_->gfxSelected);
+        clear(rendererData_->gfxHovered);
+        for (auto &data : rendererData_->gfxHighlighted)
+            clear(data);
+    }
+    update();
     renderRunner_->start();
     {
         QMutexLocker lock(&rendererArgsLock_);
 
         rendererArgs_->gridChanged = true;
+        rendererArgs_->hoveredDecal = DecalXY();
+        rendererArgs_->hintText = "";
     }
     onSelectedArchItem(std::vector<DecalXY>(), false);
     for (int i = 0; i < 8; i++)

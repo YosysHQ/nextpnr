@@ -115,7 +115,6 @@ void MainWindow::new_proj()
 
         if (ok && !item.isEmpty()) {
             handler->clear();
-            currentProj = "";
             disableActions();
             chipArgs.package = package.toStdString().c_str();
             std::unique_ptr<Context> new_ctx = std::unique_ptr<Context>(new Context(chipArgs));
