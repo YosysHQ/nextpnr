@@ -36,7 +36,7 @@ class Worker : public QObject
   public Q_SLOTS:
     void newContext(Context *);
     void pack();
-    void place(bool timing_driven);
+    void place();
     void route();
   Q_SIGNALS:
     void log(const std::string &text);
@@ -71,7 +71,7 @@ class TaskManager : public QObject
     void contextChanged(Context *ctx);
     void terminate();
     void pack();
-    void place(bool timing_driven);
+    void place();
     void route();
 
     // redirected signals

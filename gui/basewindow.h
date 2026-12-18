@@ -69,7 +69,6 @@ class BaseMainWindow : public QMainWindow
 
     void open_json();
     void save_json();
-    void place();
 
     void execute_python();
 
@@ -96,7 +95,6 @@ class BaseMainWindow : public QMainWindow
     CommandHandler *handler;
     std::unique_ptr<Context> ctx;
     TaskManager *task;
-    bool timing_driven;
     std::string currentProj;
 
     // main widgets

@@ -42,7 +42,7 @@ static void initBasenameResource() { Q_INIT_RESOURCE(base); }
 NEXTPNR_NAMESPACE_BEGIN
 
 BaseMainWindow::BaseMainWindow(std::unique_ptr<Context> context, CommandHandler *handler, QWidget *parent)
-        : QMainWindow(parent), handler(handler), ctx(std::move(context)), timing_driven(false)
+        : QMainWindow(parent), handler(handler), ctx(std::move(context))
 {
     initBasenameResource();
     qRegisterMetaType<std::string>();
@@ -185,7 +185,7 @@ void BaseMainWindow::createMenusAndBars()
     actionPlace->setIcon(QIcon(":/icons/resources/place.png"));
     actionPlace->setStatusTip("Place current design");
     actionPlace->setEnabled(false);
-    connect(actionPlace, &QAction::triggered, this, &BaseMainWindow::place);
+    connect(actionPlace, &QAction::triggered, task, &TaskManager::place);
 
     actionRoute = new QAction("Route", this);
     actionRoute->setIcon(QIcon(":/icons/resources/route.png"));
@@ -511,8 +511,6 @@ void BaseMainWindow::taskPaused()
     actionPlay->setEnabled(true);
     actionStop->setEnabled(true);
 }
-
-void BaseMainWindow::place() { Q_EMIT task->place(timing_driven); }
 
 void BaseMainWindow::disableActions()
 {
