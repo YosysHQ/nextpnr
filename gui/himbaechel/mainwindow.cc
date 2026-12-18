@@ -60,7 +60,7 @@ void MainWindow::createMenu() {}
 bool MainWindow::selectDevice(std::string &uarch_name, std::string &device)
 {
     QDialog dialog(this);
-    dialog.setWindowTitle("Select new context");
+    dialog.setWindowTitle("Select new device");
     dialog.resize(400, 500);
 
     QComboBox *uarch = new QComboBox(&dialog);
