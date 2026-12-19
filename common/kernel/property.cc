@@ -28,8 +28,9 @@ Property::Property() : is_string(false), str(""), intval(0) {}
 Property::Property(int64_t intval, int width) : is_string(false), intval(intval)
 {
     str.reserve(width);
+    // a shift by 64 or more is undefined: the bits above bit 63 are copies of the sign bit
     for (int i = 0; i < width; i++)
-        str.push_back((intval & (1ULL << i)) ? S1 : S0);
+        str.push_back((i < 64 ? (intval & (1ULL << i)) != 0 : intval < 0) ? S1 : S0);
 }
 
 Property::Property(const std::string &strval) : is_string(true), str(strval), intval(0xDEADBEEF) {}
