@@ -391,6 +391,8 @@ po::options_description CommandHandler::getGeneralOptions()
 #endif
     general.add_options()("no-refine", "disable placement refinement");
 
+    general.add_options()("router1-timeout", po::value<int>(), "Timeout for router1 in iteration count (default: 0, no timeout)");
+
     general.add_options()("router2-heatmap", po::value<std::string>(),
                           "prefix for router2 resource congestion heatmaps");
 
@@ -526,6 +528,10 @@ void CommandHandler::setupContext(Context *ctx)
         ctx->settings[ctx->id("placerHeap/parallelRefine")] = true;
     if (vm.count("no-refine"))
         ctx->settings[ctx->id("placer/noRefine")] = true;
+
+    if (vm.count("router1-timeout")) {
+        ctx->settings[ctx->id("router1/maxIterCnt")] = std::to_string(std::max(0, vm["router1-timeout"].as<int>()));
+    }
 
     if (vm.count("router2-heatmap"))
         ctx->settings[ctx->id("router2/heatmap")] = vm["router2-heatmap"].as<std::string>();
