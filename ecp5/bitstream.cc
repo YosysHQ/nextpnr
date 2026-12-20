@@ -1557,7 +1557,7 @@ struct ECP5Bitgen
                 bool r = loc.x > 5;
                 std::string eclkb = ctx->loc_info(bel)->bel_data[bel.index].name.get();
                 std::string tile = ctx->get_tile_by_type(std::string("ECLK_") + (r ? "R" : "L"));
-                if (ci->getPort(id_STOP) != nullptr)
+                if (ci->getPort(id_SEL) != nullptr)
                     cc.tiles[tile].add_enum(eclkb + ".MODE", "ECLKBRIDGECS");
             } else if (ci->type == id_DDRDLL) {
                 Loc loc = ctx->getBelLocation(ci->bel);
