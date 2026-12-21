@@ -776,10 +776,14 @@ class StaticPlacer
                     slither_h = ((y + 1) * bin_h) - y0;
                 else if (y == int(y1 / bin_h))
                     slither_h = (y1 - y * bin_h);
+                else
+                    slither_h = bin_h;
                 if (x == int(x0 / bin_w)) // x slithers
                     slither_w = ((x + 1) * bin_w) - x0;
                 else if (x == int(x1 / bin_w))
                     slither_w = (x1 - x * bin_w);
+                else
+                    slither_w = bin_w;
                 func(x, y, scaled_density * slither_w * slither_h);
             }
         }
