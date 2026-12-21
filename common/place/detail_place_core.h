@@ -79,7 +79,7 @@ struct NetBB
     {
         return wirelen_t(cfg.hpwl_scale_x * (x1 - x0) + cfg.hpwl_scale_y * (y1 - y0));
     }
-    static NetBB compute(const Context *ctx, const NetInfo *net, const dict<IdString, BelId> *cell2bel = nullptr);
+    static NetBB compute(const Context *ctx, const NetInfo *net, const dict<IdString, Loc> *cell2loc = nullptr);
 };
 
 struct DetailPlacerState
@@ -103,7 +103,7 @@ struct DetailPlacerState
 #endif
 
     inline double get_timing_cost(const NetInfo *net, store_index<PortRef> user,
-                                  const dict<IdString, BelId> *cell2bel = nullptr)
+                                  const dict<IdString, Loc> *cell2loc = nullptr)
     {
         if (!net->driver.cell)
             return 0;
@@ -119,10 +119,9 @@ struct DetailPlacerState
             break;
         }
         float crit = tmg.get_criticality(CellPortKey(sink));
-        BelId src_bel = cell2bel ? cell2bel->at(net->driver.cell->name) : net->driver.cell->bel;
-        BelId dst_bel = cell2bel ? cell2bel->at(sink.cell->name) : sink.cell->bel;
-        double delay = ctx->getDelayNS(
-                ctx->predictDelay(ctx->getBelLocation(src_bel), driver_pin, ctx->getBelLocation(dst_bel), sink_pin));
+        Loc src_loc = cell2loc ? cell2loc->at(net->driver.cell->name) : ctx->getBelLocation(net->driver.cell->bel);
+        Loc dst_loc = cell2loc ? cell2loc->at(sink.cell->name) : ctx->getBelLocation(sink.cell->bel);
+        double delay = ctx->getDelayNS(ctx->predictDelay(src_loc, driver_pin, dst_loc, sink_pin));
         return delay * std::pow(crit, base_cfg.crit_exp);
     }
 
@@ -168,7 +167,7 @@ struct DetailPlacerThreadState
     std::vector<bool> ignored_nets, tmg_ignored_nets;
     bool arch_state_dirty = false;
     // Our local cell-bel map; that won't be affected by out-of-partition moves
-    dict<IdString, BelId> local_cell2bel;
+    dict<IdString, Loc> local_cell2loc;
 
     // Data on an inflight move
     dict<IdString, std::pair<BelId, BelId>> moved_cells; // cell -> (old; new)

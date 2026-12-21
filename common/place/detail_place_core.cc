@@ -106,7 +106,7 @@ void DetailPlacerState::update_global_costs()
     }
 }
 
-NetBB NetBB::compute(const Context *ctx, const NetInfo *net, const dict<IdString, BelId> *cell2bel)
+NetBB NetBB::compute(const Context *ctx, const NetInfo *net, const dict<IdString, Loc> *cell2loc)
 {
     NetBB result{};
     if (!net->driver.cell)
@@ -114,8 +114,8 @@ NetBB NetBB::compute(const Context *ctx, const NetInfo *net, const dict<IdString
     auto bel_loc = [&](const CellInfo *cell) {
         if (cell->isPseudo())
             return cell->getLocation();
-        BelId bel = cell2bel ? cell2bel->at(cell->name) : cell->bel;
-        return ctx->getBelLocation(bel);
+        Loc loc = cell2loc ? cell2loc->at(cell->name) : ctx->getBelLocation(cell->bel);
+        return loc;
     };
     result.nx0 = result.nx1 = result.ny0 = result.ny1 = 1;
     Loc drv_loc = bel_loc(net->driver.cell);
@@ -178,13 +178,13 @@ void DetailPlacerThreadState::set_partition(const PlacePartition &part)
         tmg_ignored_nets.push_back(g.timing_skip_net(tn));
     }
     // Set up the original cell-bel map for all nets inside the thread
-    local_cell2bel.clear();
+    local_cell2loc.clear();
     for (NetInfo *net : thread_nets) {
         if (net->driver.cell && !net->driver.cell->isPseudo())
-            local_cell2bel[net->driver.cell->name] = net->driver.cell->bel;
+            local_cell2loc[net->driver.cell->name] = ctx->getBelLocation(net->driver.cell->bel);
         for (auto &usr : net->users) {
             if (!usr.cell->isPseudo())
-                local_cell2bel[usr.cell->name] = usr.cell->bel;
+                local_cell2loc[usr.cell->name] = ctx->getBelLocation(usr.cell->bel);
         }
     }
 }
@@ -277,7 +277,7 @@ void DetailPlacerThreadState::revert_move()
         arch_state_dirty = false;
     }
     for (auto &entry : moved_cells)
-        local_cell2bel[entry.first] = entry.second.first;
+        local_cell2loc[entry.first] = ctx->getBelLocation(entry.second.first);
 }
 
 void DetailPlacerThreadState::commit_move()
@@ -408,10 +408,10 @@ void DetailPlacerThreadState::compute_total_change()
     auto &xa = axes.at(0), &ya = axes.at(1);
     for (auto &bc : xa.bounds_changed_nets)
         if (xa.already_bounds_changed.at(bc) == FULL_RECOMPUTE)
-            new_net_bounds.at(bc) = NetBB::compute(ctx, thread_nets.at(bc), &local_cell2bel);
+            new_net_bounds.at(bc) = NetBB::compute(ctx, thread_nets.at(bc), &local_cell2loc);
     for (auto &bc : ya.bounds_changed_nets)
         if (xa.already_bounds_changed.at(bc) != FULL_RECOMPUTE && ya.already_bounds_changed.at(bc) == FULL_RECOMPUTE)
-            new_net_bounds.at(bc) = NetBB::compute(ctx, thread_nets.at(bc), &local_cell2bel);
+            new_net_bounds.at(bc) = NetBB::compute(ctx, thread_nets.at(bc), &local_cell2loc);
     for (auto &bc : xa.bounds_changed_nets)
         wirelen_delta += (new_net_bounds.at(bc).hpwl(g.base_cfg) - net_bounds.at(bc).hpwl(g.base_cfg));
     for (auto &bc : ya.bounds_changed_nets)
@@ -420,7 +420,7 @@ void DetailPlacerThreadState::compute_total_change()
     if (g.base_cfg.timing_driven) {
         NPNR_ASSERT(new_timing_costs.empty());
         for (auto arc : timing_changed_arcs) {
-            double new_cost = g.get_timing_cost(thread_nets.at(arc.first), arc.second, &local_cell2bel);
+            double new_cost = g.get_timing_cost(thread_nets.at(arc.first), arc.second, &local_cell2loc);
             timing_delta += (new_cost - arc_tmg_cost.at(arc.first).at(arc.second.idx()));
             new_timing_costs.push_back(new_cost);
         }
@@ -455,7 +455,7 @@ bool DetailPlacerThreadState::add_to_move(CellInfo *cell, BelId old_bel, BelId n
         return false;
     NPNR_ASSERT(!moved_cells.count(cell->name));
     moved_cells[cell->name] = std::make_pair(old_bel, new_bel);
-    local_cell2bel[cell->name] = new_bel;
+    local_cell2loc[cell->name] = ctx->getBelLocation(new_bel);
     compute_changes_for_cell(cell, old_bel, new_bel);
     return true;
 }
