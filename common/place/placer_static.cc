@@ -627,7 +627,12 @@ class StaticPlacer
             auto &m = macros.at(i);
             float total_area = 0;
             m.centroid = RealPair(0, 0);
+            bool has_nonlogic = false;
             for (auto &kv : m.cells) {
+                if (kv.first.group >= cfg.logic_groups)
+                    has_nonlogic = true;
+            }
+            for (auto &kv : m.cells) {                    
                 const auto &g = cfg.cell_groups.at(kv.first.group);
                 // Only treat zero-area cells as zero-area; if this cluster also contains non-zero area cells
                 bool has_nonzero = std::any_of(kv.second.begin(), kv.second.end(),
@@ -680,9 +685,11 @@ class StaticPlacer
                     cc.macro_idx = i;
                     cc.chunk_dx = kv.first.dx;
                     cc.chunk_dy = kv.first.dy;
-                    m.centroid.x += float(kv.first.dx) * cluster_size.area();
-                    m.centroid.y += float(kv.first.dy) * cluster_size.area();
-                    total_area += cluster_size.area();
+                    if (!has_nonlogic || kv.first.group >= cfg.logic_groups) {
+                        m.centroid.x += float(kv.first.dx) * cluster_size.area();
+                        m.centroid.y += float(kv.first.dy) * cluster_size.area();
+                        total_area += cluster_size.area();
+                    }
                     m.conc_cells.push_back(idx);
                 }
             }
@@ -806,14 +813,12 @@ class StaticPlacer
             auto pos = ref ? mc.ref_pos : mc.pos;
             iter_slithers(pos, mc.rect, [&](int x, int y, float area) { g.density.at(x, y) += area; });
         }
-        if (group >= cfg.logic_groups) {
-            // Insert dark area to repel cells from areas where there are no bels
-            for (auto loc : g.loc_area) {
-                if (loc.value > 0)
-                    continue;
-                iter_slithers(RealPair(loc.x + 0.5f, loc.y + 0.5f), StaticRect(1, 1),
-                              [&](int x, int y, float area) { g.density.at(x, y) += area; });
-            }
+        // Insert dark area to repel cells from areas where there are no bels
+        for (auto loc : g.loc_area) {
+            if (loc.value > 0)
+                continue;
+            iter_slithers(RealPair(loc.x + 0.5f, loc.y + 0.5f), StaticRect(1, 1),
+                          [&](int x, int y, float area) { g.density.at(x, y) += area; });
         }
     }
 
@@ -826,15 +831,26 @@ class StaticPlacer
             if (mc.is_fixed)
                 continue;
             auto &g = groups.at(mc.group);
-            auto loc = mc.pos;
             auto size = mc.rect;
 
-            for (int dy = 0; dy <= int(size.h); dy++) {
-                for (int dx = 0; dx <= int(size.w); dx++) {
-                    float h = (dy == int(size.h)) ? (size.h - int(size.h)) : 1;
-                    float w = (dx == int(size.w)) ? (size.w - int(size.w)) : 1;
-                    if ((loc.x + dx) >= 0 && (loc.x + dx) < width && (loc.y + dy) >= 0 && (loc.y + dy) < height)
-                        g.conc_density.at(loc.x + dx, loc.y + dy) += w * h;
+            float x0 = mc.pos.x - size.w / 2.f, x1 = mc.pos.x + size.w / 2.f;
+            float y0 = mc.pos.y - size.h / 2.f, y1 = mc.pos.y + size.h / 2.f;
+
+            for (int y = int(y0); y <= int(y1); y++) {
+                for (int x = int(x0); x <= int(x1); x++) {
+                    if (x < 0 || x >= width || y < 0 || y >= height)
+                        continue;
+                    float h = 1.f, w = 1.f;
+                    if (y == int(y0))
+                        h = (y == int(y1)) ? size.h : (1 - (y0 - y));
+                    else if (y == int(y1))
+                        h = (y1 - y);
+
+                    if (x == int(x0))
+                        w = (x == int(x1)) ? size.w : (1 - (x0 - x));
+                    else if (x == int(x1))
+                        w = (x1 - x);
+                    g.conc_density.at(x, y) += w * h;
                 }
             }
         }
@@ -851,8 +867,8 @@ class StaticPlacer
             g.overlap = 0;
             float total_area = 0;
             for (auto tile : g.loc_area) {
-                // g.overlap += std::max<float>(0, g.conc_density.at(tile.x, tile.y) - tile.value);
-                g.overlap += std::max<float>(0, g.conc_density.at(tile.x, tile.y) - 1);
+                g.overlap += std::max<float>(0, g.conc_density.at(tile.x, tile.y) - tile.value);
+                // g.overlap += std::max<float>(0, g.conc_density.at(tile.x, tile.y) - 1);
                 total_area += g.conc_density.at(tile.x, tile.y);
             }
             g.overlap /= std::max(1.0f, total_area);
@@ -1118,7 +1134,7 @@ class StaticPlacer
                 continue;
             // Preconditioner from replace for now
 
-            float dens_penalty_mult = (cell.group >= cfg.logic_groups) ? 10.f : 1.f;
+            float dens_penalty_mult = (cell.group >= cfg.logic_groups) ? 500.f : 1.f;
 
             float precond = std::max(1.0f, float(cell.pin_count) +
                                                    dens_penalty_mult * dens_penalty[cell.group] * cell.rect.area());
@@ -1287,8 +1303,17 @@ class StaticPlacer
             float total_area = 0;
             const float area_epsilon = 0.05;
             RealPair pos(0, 0), ref_pos(0, 0);
+            bool has_nonlogic = false;
+            for (int c : macro.conc_cells) {
+                if (mcells.at(c).group >= cfg.logic_groups) {
+                    has_nonlogic = true;
+                    break;
+                }
+            }
             for (int c : macro.conc_cells) {
                 auto &mc = mcells.at(c);
+                if (has_nonlogic && mc.group < cfg.logic_groups)
+                    continue;
                 float a = std::max(mc.rect.area(), area_epsilon);
                 pos += mc.pos * a;
                 ref_pos += mc.ref_pos * a;
@@ -1766,7 +1791,7 @@ class StaticPlacer
             while (true) {
                 step(ctx->verbose || ((iter % 10) == 0));
                 for (auto &p : dens_penalty)
-                    if (p < 50.0)
+                    if (p < 5000.0)
                         p *= 1.025;
                     else
                         p += 1.0;
@@ -1792,7 +1817,7 @@ class StaticPlacer
                         best_overlap = logic_overlap;
                         best_overlap_iter = iter;
                     }
-                    if (logic_overlap < 0.1 || (logic_overlap < 0.2 && iter > (best_overlap_iter + 50))) {
+                    if (logic_overlap < 0.125 || (logic_overlap < 0.2 && iter > (best_overlap_iter + 50))) {
                         log_info("final iter=%d system potential: %.0f hpwl: %.0f\n", iter, system_potential(),
                                  system_hpwl());
                         legalise_step(false);

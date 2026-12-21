@@ -349,18 +349,18 @@ void XilinxImpl::configurePlacerStatic(PlacerStaticCfg &cfg)
         cfg.cell_groups.emplace_back();
         auto &comb = cfg.cell_groups.back();
         comb.name = ctx->id("COMB");
-        comb.bel_area[id_SLICE_LUTX] = StaticRect(1.0f, 0.0625f);
+        comb.bel_area[id_SLICE_LUTX] = StaticRect(1.0f, 0.125f);
         comb.bel_area[id_CARRY4] = StaticRect(0.0f, 0.0f);
         comb.bel_area[id_SELMUX2_1] = StaticRect(0.0f, 0.0f);
 
-        comb.cell_area[id_SLICE_LUTX] = StaticRect(1.0f, 0.125f);
-        comb.cell_area[id_CARRY4] = StaticRect(1.0f, 0.5f);
-        comb.cell_area[id_SELMUX2_1] = StaticRect(1.0f, 0.125f);
+        comb.cell_area[id_SLICE_LUTX] = StaticRect(1.0f, 0.25f);
+        comb.cell_area[id_CARRY4] = StaticRect(1.0f, 1.0f);
+        comb.cell_area[id_SELMUX2_1] = StaticRect(1.0f, 0.25f);
 
         comb.zero_area_cells.insert(id_CARRY4);
         comb.zero_area_cells.insert(id_SELMUX2_1);
 
-        comb.spacer_rect = StaticRect(1.0f, 0.125f);
+        comb.spacer_rect = StaticRect(1.0f, 0.25f);
     }
 
     {
@@ -368,9 +368,9 @@ void XilinxImpl::configurePlacerStatic(PlacerStaticCfg &cfg)
         auto &comb = cfg.cell_groups.back();
         comb.name = ctx->id("FF");
         // Assume one FF occupies 1.5 bels due to control set packing and slice input restrictions
-        comb.cell_area[id_SLICE_FFX] = StaticRect(1.0f, 0.0875f);
-        comb.bel_area[id_SLICE_FFX] = StaticRect(1.0f, 0.0625f);
-        comb.spacer_rect = StaticRect(1.0f, 0.125f);
+        comb.cell_area[id_SLICE_FFX] = StaticRect(1.0f, 0.175f);
+        comb.bel_area[id_SLICE_FFX] = StaticRect(1.0f, 0.125f);
+        comb.spacer_rect = StaticRect(1.0f, 0.25f);
     }
 
     {
@@ -378,9 +378,9 @@ void XilinxImpl::configurePlacerStatic(PlacerStaticCfg &cfg)
         auto &comb = cfg.cell_groups.back();
         comb.name = ctx->id("RAM");
         comb.cell_area[id_RAMB18E1_RAMB18E1] = StaticRect(1.0f, 3.0f);
-        comb.bel_area[id_RAMB18E1_RAMB18E1] = StaticRect(1.0f, 3.0f);
+        comb.bel_area[id_RAMB18E1_RAMB18E1] = StaticRect(1.0f, 0.0f);
         comb.cell_area[id_RAMB36E1_RAMB36E1] = StaticRect(1.0f, 6.0f);
-        comb.bel_area[id_RAMB36E1_RAMB36E1] = StaticRect(0.0f, 0.0f);
+        comb.bel_area[id_RAMB36E1_RAMB36E1] = StaticRect(1.0f, 6.0f);
         comb.spacer_rect = StaticRect(1.0f, 3.0f);
     }
     {
@@ -398,21 +398,21 @@ void XilinxImpl::configurePlacerStatic(PlacerStaticCfg &cfg)
         if (tags->lut.is_memory ||
             (ci->cluster != ClusterId() && ctx->getClusterRootCell(ci->cluster)->type == id_CARRY4)) {
             // macro LUTs use either a half or whole LUT, always
-            return {(tags->lut.input_count == 6) ? StaticRect(1.0f, 0.125f) : StaticRect(1.0f, 0.0625f)};
+            return {(tags->lut.input_count == 6) ? StaticRect(1.0f, 0.25f) : StaticRect(1.0f, 0.125f)};
         } else {
             switch (tags->lut.input_count) { // sliding scale, smaller LUTs pack better
             case 6:
-                return {StaticRect(1.0f, 0.125f)};
+                return {StaticRect(1.0f, 0.25f)};
             case 5:
-                return {StaticRect(1.0f, 0.125f)};
+                return {StaticRect(1.0f, 0.25f)};
             case 4:
-                return {StaticRect(1.0f, 0.1f)};
+                return {StaticRect(1.0f, 0.2f)};
             case 3:
-                return {StaticRect(1.0f, 0.08f)};
+                return {StaticRect(1.0f, 0.16f)};
             case 2:
-                return {StaticRect(1.0f, 0.06f)};
+                return {StaticRect(1.0f, 0.12f)};
             case 1:
-                return {StaticRect(1.0f, 0.04f)};
+                return {StaticRect(1.0f, 0.08f)};
             default:
                 NPNR_ASSERT_FALSE("unhandled LUT input count");
             }
