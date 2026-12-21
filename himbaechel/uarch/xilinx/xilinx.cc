@@ -438,6 +438,14 @@ Loc XilinxImpl::getClusterOffset(const CellInfo *cell) const
     return HimbaechelAPI::getClusterOffset(cell);
 }
 
+int XilinxImpl::next_dsp_tile_y(int x, int y) const
+{
+    for (int dy = 1; dy <= 6; dy++)
+        if (ctx->getBelByLocation(Loc(x, y - dy, BEL_LOWER_DSP)) != BelId())
+            return y - dy;
+    return -1;
+}
+
 bool XilinxImpl::getClusterPlacement(ClusterId cluster, BelId root_bel,
                                      std::vector<std::pair<CellInfo *, BelId>> &placement) const
 {
@@ -453,11 +461,8 @@ bool XilinxImpl::getClusterPlacement(ClusterId cluster, BelId root_bel,
     placement.emplace_back(root, bel);
     for (auto child : root->constr_children) {
         if (child->constr_z == BEL_LOWER_DSP) {
-            int y = loc.y;
-            for (int dy = 5; dy <= 6 && loc.y == y; dy++)
-                if (ctx->getBelByLocation(Loc(loc.x, y - dy, BEL_LOWER_DSP)) != BelId())
-                    loc.y = y - dy;
-            if (loc.y == y)
+            loc.y = next_dsp_tile_y(loc.x, loc.y);
+            if (loc.y < 0)
                 return false;
         }
         loc.z = child->constr_z;
