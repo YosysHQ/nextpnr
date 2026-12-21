@@ -89,7 +89,6 @@ struct MoveCell
     int16_t bx, by; // bins
     bool is_fixed : 1;
     bool is_spacer : 1;
-    bool is_dark : 1;
 };
 
 // Extra data for cells that aren't spacers
@@ -694,38 +693,6 @@ class StaticPlacer
 
     const double target_util = 0.7;
 
-    void insert_dark()
-    {
-        log_info("⌁ inserting dark nodes...\n");
-        for (int group = cfg.logic_groups; group < int(groups.size()); group++) {
-            array2d<float> bin_area;
-            bin_area.reset(m, m);
-            // convert loc_area to bins
-            auto &g = groups.at(group);
-            const auto &cg = cfg.cell_groups.at(group);
-
-            for (auto tile : g.loc_area) {
-                StaticRect tile_area(std::sqrt(tile.value), std::sqrt(tile.value));
-                iter_slithers(RealPair(tile.x + 0.5f, tile.y + 0.5f), tile_area,
-                              [&](int x, int y, float area) { bin_area.at(x, y) += area; });
-            }
-
-            int dark_count = 0;
-            for (auto bin : bin_area) {
-                if (bin.value >= 0.25f)
-                    continue;
-
-                StaticRect dark_area(std::sqrt(1.0f - bin.value) * bin_w, std::sqrt(1.0f - bin.value) * bin_h);
-
-                int cell_idx = add_cell(dark_area, group, RealPair((bin.x + 0.5f) * bin_w, (bin.y + 0.5f) * bin_h),
-                                        nullptr /*spacer*/);
-                mcells.at(cell_idx).is_dark = true;
-                ++dark_count;
-            }
-            log_info("⌁   group %s inserted a total of %d dark nodes\n", ctx->nameOf(cg.name), dark_count);
-        }
-    }
-
     void insert_spacer()
     {
         log_info("⌁ inserting spacers...\n");
@@ -834,6 +801,15 @@ class StaticPlacer
 
             auto pos = ref ? mc.ref_pos : mc.pos;
             iter_slithers(pos, mc.rect, [&](int x, int y, float area) { g.density.at(x, y) += area; });
+        }
+        if (group >= cfg.logic_groups) {
+            // Insert dark area to repel cells from areas where there are no bels
+            for (auto loc : g.loc_area) {
+                if (loc.value > 0)
+                    continue;
+                iter_slithers(RealPair(loc.x + 0.5f, loc.y + 0.5f), StaticRect(1, 1),
+                              [&](int x, int y, float area) { g.density.at(x, y) += area; });
+            }
         }
     }
 
@@ -1161,7 +1137,7 @@ class StaticPlacer
         float grad_dist = 0;
         int n = 0;
         for (auto &cell : mcells) {
-            if (cell.is_fixed || cell.is_dark || !groups.at(cell.group).enabled)
+            if (cell.is_fixed || !groups.at(cell.group).enabled)
                 continue;
             coord_dist += (cell.ref_pos.x - cell.last_ref_pos.x) * (cell.ref_pos.x - cell.last_ref_pos.x);
             coord_dist += (cell.ref_pos.y - cell.last_ref_pos.y) * (cell.ref_pos.y - cell.last_ref_pos.y);
@@ -1260,7 +1236,7 @@ class StaticPlacer
             update_gradients(true, true, /* init_penalty */ true);
             // compute a "fake" previous position based on an arbitrary steplength and said gradients for nesterov
             for (auto &cell : mcells) {
-                if (cell.is_fixed || cell.is_dark)
+                if (cell.is_fixed)
                     continue;
                 // save current position in last_pos
                 cell.last_pos = cell.pos;
@@ -1272,7 +1248,7 @@ class StaticPlacer
             update_gradients(true);
             // Now we have the fake previous state in the current state
             for (auto &cell : mcells) {
-                if (cell.is_fixed || cell.is_dark)
+                if (cell.is_fixed)
                     continue;
                 std::swap(cell.last_ref_pos, cell.ref_pos);
                 std::swap(cell.ref_total_grad, cell.last_total_grad);
@@ -1346,7 +1322,7 @@ class StaticPlacer
         // Update positions using Nesterov's
         for (int idx = 0; idx < int(mcells.size()); idx++) {
             auto &cell = mcells.at(idx);
-            if (cell.is_fixed || cell.is_dark || !groups.at(cell.group).enabled)
+            if (cell.is_fixed || !groups.at(cell.group).enabled)
                 continue;
             // save current position in last_pos
             cell.last_ref_pos = cell.ref_pos;
@@ -1774,7 +1750,6 @@ class StaticPlacer
         init_cells();
         init_nets();
         prepare_density_bins();
-        insert_dark();
         insert_spacer();
 
         if (ccells.empty()) {
