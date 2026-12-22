@@ -515,7 +515,7 @@ void XilinxPacker::pack_srls()
         ci->renamePort(ctx->idf("A%d", i), ctx->idf("A%d", i + 2));
         IdString from = ctx->idf("X_ORIG_PORT_A%d", i), to = ctx->idf("X_ORIG_PORT_A%d", i + 2);
         if (ci->attrs.count(from)) {
-            ci->attrs[to] = ci->attrs.at(from);
+            ci->attrs[to] = Property(ci->attrs.at(from));
             ci->attrs.erase(from);
         }
     };
