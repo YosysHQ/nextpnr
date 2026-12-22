@@ -44,6 +44,15 @@ struct MistralImpl : HimbaechelAPI
         init_uarch_constids(arch);
         arch->load_partnumber();
     }
+
+    BelBucketId getBelBucketForBel(BelId bel) const override
+    {
+        IdString bel_type = ctx->getBelType(bel);
+        if (bel_type == id_MISTRAL_MCOMB)
+            return id_MISTRAL_COMB;
+        else
+            return bel_type;
+    }
 };
 
 struct MistralArch : HimbaechelArch
