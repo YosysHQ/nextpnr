@@ -535,7 +535,7 @@ are found when the difference is smaller than this value.
 
 ### delay\_t getRipupDelayPenalty() const
 
-The base penality when calculating delay penalty for ripping up routed nets. The
+The base penalty when calculating delay penalty for ripping up routed nets. The
 actual penalty used is a multiple of this value (i.e. a weighted version of this value).
 
 ### float getDelayNS(delay\_t v) const
