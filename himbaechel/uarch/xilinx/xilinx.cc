@@ -377,19 +377,19 @@ void XilinxImpl::configurePlacerStatic(PlacerStaticCfg &cfg)
         cfg.cell_groups.emplace_back();
         auto &comb = cfg.cell_groups.back();
         comb.name = ctx->id("RAM");
-        comb.cell_area[id_RAMB18E1_RAMB18E1] = StaticRect(1.0f, 3.0f);
+        comb.cell_area[id_RAMB18E1_RAMB18E1] = StaticRect(1.0f, 2.5f);
         comb.bel_area[id_RAMB18E1_RAMB18E1] = StaticRect(1.0f, 0.0f);
-        comb.cell_area[id_RAMB36E1_RAMB36E1] = StaticRect(1.0f, 6.0f);
-        comb.bel_area[id_RAMB36E1_RAMB36E1] = StaticRect(1.0f, 6.0f);
-        comb.spacer_rect = StaticRect(1.0f, 3.0f);
+        comb.cell_area[id_RAMB36E1_RAMB36E1] = StaticRect(1.0f, 5.0f);
+        comb.bel_area[id_RAMB36E1_RAMB36E1] = StaticRect(1.0f, 5.0f);
+        comb.spacer_rect = StaticRect(1.0f, 2.5f);
     }
     {
         cfg.cell_groups.emplace_back();
         auto &comb = cfg.cell_groups.back();
         comb.name = ctx->id("DSP");
-        comb.cell_area[id_DSP48E1_DSP48E1] = StaticRect(1.0f, 3.0f);
-        comb.bel_area[id_DSP48E1_DSP48E1] = StaticRect(1.0f, 3.0f);
-        comb.spacer_rect = StaticRect(1.0f, 3.0f);
+        comb.cell_area[id_DSP48E1_DSP48E1] = StaticRect(1.0f, 2.5f);
+        comb.bel_area[id_DSP48E1_DSP48E1] = StaticRect(1.0f, 2.5f);
+        comb.spacer_rect = StaticRect(1.0f, 2.5f);
     }
     cfg.get_cell_area_override = [this](Context *ctx, const CellInfo *ci) -> std::optional<StaticRect> {
         if (ci->type != id_SLICE_LUTX)

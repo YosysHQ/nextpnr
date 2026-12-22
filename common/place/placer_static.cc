@@ -1107,17 +1107,22 @@ class StaticPlacer
         }
         if (init_penalty) {
             // set initial density penalty
-            double wirelen_sum = 0, force_sum = 0;
+            std::vector<double> wirelen_sum(groups.size(), 0), force_sum(groups.size());
             for (int i = 0; i < int(ccells.size()); i++) {
                 auto mc = mcells.at(i);
-                wirelen_sum += std::abs(mc.ref_wl_grad.x) + std::abs(mc.ref_wl_grad.y);
-                force_sum += std::abs(mc.ref_dens_grad.x) + std::abs(mc.ref_dens_grad.y);
+                wirelen_sum.at(mc.group) += std::abs(mc.ref_wl_grad.x) + std::abs(mc.ref_wl_grad.y);
+                force_sum.at(mc.group) += std::abs(mc.ref_dens_grad.x) + std::abs(mc.ref_dens_grad.y);
             }
             const float eta = 1e-3;
-            float init_dens_penalty = eta * (wirelen_sum / force_sum);
-            NPNR_ASSERT(std::isfinite(init_dens_penalty));
-            log_info("initial density penalty: %f\n", init_dens_penalty);
-            dens_penalty.resize(groups.size(), init_dens_penalty);
+            for (int i = 0; i < int(groups.size()); i++) {
+                float init_dens_penalty = eta * 0.0001;
+                if (force_sum.at(i) > 0 && wirelen_sum.at(i) > 0) {
+                    init_dens_penalty = eta * (wirelen_sum.at(i) / force_sum.at(i));
+                }
+                NPNR_ASSERT(std::isfinite(init_dens_penalty));
+                log_info("  %s initial density penalty: %f\n", cfg.cell_groups.at(i).name.c_str(ctx), init_dens_penalty);
+                dens_penalty.push_back(init_dens_penalty);
+            }
             update_potentials(true); // set initial potential
         }
         // Third loop: compute total gradient, and precondition
@@ -1134,7 +1139,7 @@ class StaticPlacer
                 continue;
             // Preconditioner from replace for now
 
-            float dens_penalty_mult = (cell.group >= cfg.logic_groups) ? 500.f : 1.f;
+            float dens_penalty_mult = /*(cell.group >= cfg.logic_groups) ? 200.f :*/ 1.f;
 
             float precond = std::max(1.0f, float(cell.pin_count) +
                                                    dens_penalty_mult * dens_penalty[cell.group] * cell.rect.area());
