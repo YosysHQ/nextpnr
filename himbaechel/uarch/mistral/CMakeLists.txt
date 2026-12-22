@@ -7,9 +7,25 @@ add_nextpnr_himbaechel_microarchitecture(${uarch}
     CORE_SOURCES ${SOURCES}
 )
 
-set(HIMBAECHEL_MISTRAL_LIBDIR "" CACHE PATH "Path to pymistral module, built from Project Mistral")
-if (NOT HIMBAECHEL_MISTRAL_LIBDIR AND NOT IMPORT_BBA_FILES)
-    message(FATAL_ERROR "HIMBAECHEL_MISTRAL_LIBDIR must be set to a directory containing pymistral module")
+if (NOT IMPORT_BBA_FILES)
+    set(MISTRAL_ROOT "" CACHE STRING "Mistral install path")
+    if (NOT MISTRAL_ROOT)
+        message(FATAL_ERROR "MISTRAL_ROOT must be set to Project Mistral source directory")
+    endif()
+    file(REAL_PATH "${MISTRAL_ROOT}" MISTRAL_ROOT_DIR EXPAND_TILDE)
+
+    set(MISTRAL_DONT_INSTALL ON)
+    add_subdirectory(${MISTRAL_ROOT_DIR}/tools ${CMAKE_CURRENT_BINARY_DIR}/tools)
+    add_subdirectory(${MISTRAL_ROOT_DIR}/generator ${CMAKE_CURRENT_BINARY_DIR}/generator)
+    add_subdirectory(${MISTRAL_ROOT_DIR}/libmistral ${CMAKE_CURRENT_BINARY_DIR}/libmistral)
+    set_property(TARGET mistral PROPERTY POSITION_INDEPENDENT_CODE ON)
+
+    # Python module used by chip database generator
+    find_package(Python3 3.5 REQUIRED COMPONENTS Interpreter Development.Module)
+    find_package(LibLZMA REQUIRED)
+    Python3_add_library(pymistral MODULE gen/pymistral.cc)
+    target_include_directories(pymistral PRIVATE ${CMAKE_SOURCE_DIR}/3rdparty/pybind11/include)
+    target_link_libraries(pymistral PRIVATE mistral ${LIBLZMA_LIBRARIES})
 endif()
 
 set(ALL_HIMBAECHEL_MISTRAL_DEVICES e50f gx25f gt75f gt150f gt300f sx50f sx120f)
@@ -29,7 +45,7 @@ foreach (device ${HIMBAECHEL_MISTRAL_DEVICES})
         TARGET  nextpnr-himbaechel-mistral-bba
         COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/gen/arch_gen.py
-            --lib ${HIMBAECHEL_MISTRAL_LIBDIR}
+            --lib $<TARGET_FILE_DIR:pymistral>
             --device ${device}
             --bba ${CMAKE_CURRENT_BINARY_DIR}/chipdb-${device}.bba.new
         OUTPUT
@@ -37,6 +53,7 @@ foreach (device ${HIMBAECHEL_MISTRAL_DEVICES})
         INPUTS
             ${CMAKE_CURRENT_SOURCE_DIR}/gen/arch_gen.py
             ${CMAKE_CURRENT_SOURCE_DIR}/constids.inc
+            pymistral
     )
 
     add_bba_compile_command(
