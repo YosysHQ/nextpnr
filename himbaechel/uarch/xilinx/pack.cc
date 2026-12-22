@@ -511,6 +511,14 @@ void XilinxPacker::pack_srls()
     srl_rules[id_SRLC32E].set_attrs.emplace_back(id_X_LUT_AS_SRL, "1");
     // FIXME: Q31 support
     generic_xform(srl_rules, true);
+    auto shift_addr_pin = [&](CellInfo *ci, int i) {
+        ci->renamePort(ctx->idf("A%d", i), ctx->idf("A%d", i + 2));
+        IdString from = ctx->idf("X_ORIG_PORT_A%d", i), to = ctx->idf("X_ORIG_PORT_A%d", i + 2);
+        if (ci->attrs.count(from)) {
+            ci->attrs[to] = Property(ci->attrs.at(from));
+            ci->attrs.erase(from);
+        }
+    };
     // Fixup SRL inputs
     for (auto &cell : ctx->cells) {
         CellInfo *ci = cell.second.get();
@@ -519,7 +527,7 @@ void XilinxPacker::pack_srls()
         std::string orig_type = str_or_default(ci->attrs, id_X_ORIG_TYPE);
         if (orig_type == "SRL16E") {
             for (int i = 3; i >= 0; i--) {
-                ci->renamePort(ctx->id("A" + std::to_string(i)), ctx->id("A" + std::to_string(i + 2)));
+                shift_addr_pin(ci, i);
             }
             for (auto tp : {id_A1, id_A6}) {
                 ci->ports[tp].name = tp;
@@ -528,7 +536,7 @@ void XilinxPacker::pack_srls()
             }
         } else if (orig_type == "SRLC32E") {
             for (int i = 4; i >= 0; i--) {
-                ci->renamePort(ctx->id("A" + std::to_string(i)), ctx->id("A" + std::to_string(i + 2)));
+                shift_addr_pin(ci, i);
             }
             for (auto tp : {id_A1}) {
                 ci->ports[tp].name = tp;
