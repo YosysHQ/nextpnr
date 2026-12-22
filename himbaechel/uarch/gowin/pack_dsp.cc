@@ -46,7 +46,7 @@ void GowinPacker::pack_dsp(void)
         if (ctx->verbose) {
             log_info(" pack %s %s\n", ci->type.c_str(ctx), ctx->nameOf(ci));
         }
-        switch (ci->type.hash()) {
+        switch (ci->type.index) {
         case ID_PADD9: {
             gwu.remove_brackets(ci);
             pass_net_type(ci, id_ASEL);
@@ -1010,7 +1010,7 @@ void GowinPacker::pack_dsp(void)
         if (ctx->verbose) {
             log_info("Process a DSP head: %s\n", ctx->nameOf(head));
         }
-        switch (head->type.hash()) {
+        switch (head->type.index) {
         case ID_PADD9: /* fallthrough */
         case ID_PADD18: {
             int wire_num = 9;

@@ -101,7 +101,12 @@ struct CellDelayKey
 {
     IdString from, to;
     inline bool operator==(const CellDelayKey &other) const { return from == other.from && to == other.to; }
-    unsigned int hash() const { return mkhash(from.hash(), to.hash()); }
+    Hasher hash_into(Hasher h) const
+    {
+        h.hash32(from.index);
+        h.hash32(to.index);
+        return h;
+    }
 };
 
 struct CellTiming

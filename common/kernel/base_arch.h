@@ -148,7 +148,12 @@ template <typename R> struct BaseArch : ArchAPI<R>
     virtual char getNameDelimiter() const override { return ' '; }
 
     // Bel methods
-    virtual uint32_t getBelChecksum(BelId bel) const override { return bel.hash(); }
+    virtual uint32_t getBelChecksum(BelId bel) const override
+    {
+        Hasher h;
+        h.eat(bel);
+        return h.yield();
+    }
     virtual void bindBel(BelId bel, CellInfo *cell, PlaceStrength strength) override
     {
         NPNR_ASSERT(bel != BelId());
@@ -197,7 +202,12 @@ template <typename R> struct BaseArch : ArchAPI<R>
     {
         return empty_if_possible<typename R::WireAttrsRangeT>();
     }
-    virtual uint32_t getWireChecksum(WireId wire) const override { return wire.hash(); }
+    virtual uint32_t getWireChecksum(WireId wire) const override
+    {
+        Hasher h;
+        h.eat(wire);
+        return h.yield();
+    }
 
     virtual void bindWire(WireId wire, NetInfo *net, PlaceStrength strength) override
     {
@@ -246,7 +256,12 @@ template <typename R> struct BaseArch : ArchAPI<R>
     {
         return empty_if_possible<typename R::PipAttrsRangeT>();
     }
-    virtual uint32_t getPipChecksum(PipId pip) const override { return pip.hash(); }
+    virtual uint32_t getPipChecksum(PipId pip) const override
+    {
+        Hasher h;
+        h.eat(pip);
+        return h.yield();
+    }
     virtual void bindPip(PipId pip, NetInfo *net, PlaceStrength strength) override
     {
         NPNR_ASSERT(pip != PipId());

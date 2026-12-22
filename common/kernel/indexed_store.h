@@ -43,8 +43,17 @@ template <typename T> struct store_index
     bool operator==(const store_index<T> &other) const { return m_index == other.m_index; }
     bool operator!=(const store_index<T> &other) const { return m_index != other.m_index; }
     bool operator<(const store_index<T> &other) const { return m_index < other.m_index; }
-    unsigned int hash() const { return m_index; }
-
+    Hasher hash_into(Hasher h) const
+    {
+        h.hash32(m_index);
+        return h;
+    }
+    Hasher hash() const
+    {
+        Hasher h;
+        h.hash32(m_index);
+        return h;
+    }
     operator bool() const { return !empty(); }
     operator int() const = delete;
     bool operator!() const { return empty(); }

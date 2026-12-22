@@ -388,7 +388,12 @@ struct ClockEvent
     ClockEdge edge;
 
     bool operator==(const ClockEvent &other) const { return clock == other.clock && edge == other.edge; }
-    unsigned int hash() const { return mkhash(clock.hash(), int(edge)); }
+    Hasher hash_into(Hasher h) const
+    {
+        h.hash32(clock.index);
+        h.hash32(int32_t(edge));
+        return h;
+    }
 };
 
 struct ClockPair
@@ -396,7 +401,12 @@ struct ClockPair
     ClockEvent start, end;
 
     bool operator==(const ClockPair &other) const { return start == other.start && end == other.end; }
-    unsigned int hash() const { return mkhash(start.hash(), end.hash()); }
+    Hasher hash_into(Hasher h) const
+    {
+        h.eat(start);
+        h.eat(end);
+        return h;
+    }
 };
 
 struct CriticalPath
