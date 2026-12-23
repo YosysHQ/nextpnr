@@ -17,6 +17,7 @@
  *
  */
 
+#include "extra_data.h"
 #include "himbaechel_api.h"
 #include "log.h"
 #include "nextpnr.h"
@@ -43,6 +44,15 @@ struct MistralImpl : HimbaechelAPI
     {
         init_uarch_constids(arch);
         arch->load_partnumber();
+    }
+
+    IdString get_bank_name(BelId bel) const
+    {
+        const PadInfoPOD *pad = ctx->get_bel_package_pin(bel);
+        if (!pad)
+            return IdString();
+        auto extra_data = reinterpret_cast<const MistralChipExtraDataPOD *>(ctx->chip_info->extra_data.get());
+        return IdString(extra_data->bank_names[pad->pad_bank]);
     }
 
     BelBucketId getBelBucketForBel(BelId bel) const override

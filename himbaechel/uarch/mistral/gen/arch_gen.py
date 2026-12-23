@@ -17,6 +17,17 @@ args = parser.parse_args()
 sys.path += args.lib
 import pymistral
 
+@dataclass
+class ChipExtraData(BBAStruct):
+    bank_names: list[IdString] = field(default_factory=list)
+
+    def serialise_lists(self, context: str, bba: BBAWriter):
+        bba.label(f"{context}_bank_names")
+        for name in self.bank_names:
+            bba.u32(name.index)
+    def serialise(self, context: str, bba: BBAWriter):
+        bba.slice(f"{context}_bank_names", len(self.bank_names))
+
 class BelZ(IntEnum):
     # LAB/MLAB, repeated for each ALM
     COMB0 = 0
@@ -246,11 +257,14 @@ def main():
 
     ch.set_speed_grades(sorted({str(m.speed) for m in models}))
     packages = {m.package: m for m in models}
+    banks = sorted({pin.bank for model in packages.values() for pin in model.io_pins})
+    ch.extra_data = ChipExtraData([ch.strs.id(bank) for bank in banks])
     for package, model in sorted(packages.items()):
         pkg = ch.create_package(package)
         for pin in model.io_pins:
             if "GPIO" in cv.pos_get_bels(pin.io_x, pin.io_y):
-                pkg.create_pad(f"PIN_{pin.name}", f"X{pin.io_x}Y{pin.io_y}", f"IO[{pin.io_z}]", pin.function or "", pad_bank=0, flags=pin.flags)
+                pkg.create_pad(f"PIN_{pin.name}", f"X{pin.io_x}Y{pin.io_y}", f"IO[{pin.io_z}]", pin.function or "",
+                               pad_bank=banks.index(pin.bank), flags=pin.flags)
     for m in models:
         ch.add_partnumber(m.name, package=m.package, speed_grade=str(m.speed), device=m.variant)
 
