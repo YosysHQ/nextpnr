@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 import sys
+from enum import IntEnum
 from os import path
 
 sys.path.append(path.join(path.dirname(__file__), "../../.."))
@@ -15,32 +16,127 @@ args = parser.parse_args()
 sys.path += args.lib
 import pymistral
 
-def lab_bels(comb_type):
-    bels = []
-    for alm in range(10):
-        bels += [(f"ALM{alm}_COMB{i}", comb_type) for i in range(2)]
-        bels += [(f"ALM{alm}_FF{i}", "MISTRAL_FF") for i in range(4)]
-    return bels
+class BelZ(IntEnum):
+    # LAB/MLAB, repeated for each ALM
+    COMB0 = 0
+    COMB1 = 1
+    FF0 = 2
+    FF1 = 3
+    FF2 = 4
+    FF3 = 5
 
-def single_bel(bel_type):
-    return [(bel_type, bel_type)]
+    # GPIO, DQS16, LVL, SERPAR and FPLL can share tile
+    IO0 = 0
+    IO1 = 1
+    IO2 = 2
+    IO3 = 3
+    DQS16 = 4
+    LVL = 5
+    SERPAR = 6
+    FPLL = 7
+
+    # CMUXHG, CMUXHR, PMA3 and HSSI can share tile
+    CLKBUF0 = 0
+    CLKBUF1 = 1
+    CLKBUF2 = 2
+    CLKBUF3 = 3
+    CMUXHR = 4
+    PMA3 = 8
+    HSSI = 16
+
+    # CMUXVG and CMUXVR can share tile
+    CMUXVG = 0
+    CMUXVR = 4
+
+    # CMUXP, CMUXCR or DLL can share tile
+    CMUXCR = 0
+    DLL = 4
+    CMUXP = 5
+
+    # Always alone
+    OSCILLATOR = 0
+    M10K = 0
+    DSP = 0
+    CBUF = 0
+    HIP = 0
+    HMC = 0
+    TERM = 0
+    HPS_BOOT = 0
+    HPS_CLOCKS = 0
+    HPS_CLOCKS_RESETS = 0
+    HPS_CROSS_TRIGGER = 0
+    HPS_DBG_APB = 0
+    HPS_DMA = 0
+    HPS_FPGA2HPS = 0
+    HPS_FPGA2SDRAM = 0
+    HPS_HPS2FPGA = 0
+    HPS_HPS2FPGA_LIGHT_WEIGHT = 0
+    HPS_INTERRUPTS = 0
+    HPS_JTAG = 0
+    HPS_LOAN_IO = 0
+    HPS_MPU_EVENT_STANDBY = 0
+    HPS_MPU_GENERAL_PURPOSE = 0
+    HPS_PERIPHERAL_CAN = 0
+    HPS_PERIPHERAL_EMAC = 0
+    HPS_PERIPHERAL_I2C = 0
+    HPS_PERIPHERAL_NAND = 0
+    HPS_PERIPHERAL_QSPI = 0
+    HPS_PERIPHERAL_SDMMC = 0
+    HPS_PERIPHERAL_SPI_MASTER = 0
+    HPS_PERIPHERAL_SPI_SLAVE = 0
+    HPS_PERIPHERAL_UART = 0
+    HPS_PERIPHERAL_USB = 0
+    HPS_STM_EVENT = 0
+    HPS_TEST = 0
+    HPS_TPIU_TRACE = 0
+
+def create_lab(cv, tt, x, y, comb_type="MISTRAL_COMB"):
+    for alm in range(10):
+        alm_z = alm * 6
+        for i in range(2):
+            tt.create_bel(f"ALM{alm}_COMB{i}", comb_type, z=alm_z + BelZ.COMB0 + i)
+        for i in range(4):
+            tt.create_bel(f"ALM{alm}_FF{i}", "MISTRAL_FF", z=alm_z + BelZ.FF0 + i)
+
+def create_mlab(cv, tt, x, y):
+    create_lab(cv, tt, x, y, comb_type="MISTRAL_MCOMB")
+
+def create_gpio(cv, tt, x, y):
+    for i in range(4):
+        tt.create_bel(f"IO[{i}]", "MISTRAL_IO", z=BelZ.IO0 + i)
+
+def create_clkbuf(cv, tt, x, y):
+    for i in range(4):
+        # Only CLKBUF[2] is used, as in https://github.com/YosysHQ/nextpnr/pull/707
+        if i != 2:
+            continue
+        tt.create_bel(f"CLKBUF[{i}]", "MISTRAL_CLKENA", z=BelZ.CLKBUF0 + i)
+
+def create_control(cv, tt, x, y):
+    tt.create_bel("cyclonev_oscillator", "cyclonev_oscillator", z=BelZ.OSCILLATOR)
+
+def create_hps_mpu_general_purpose(cv, tt, x, y):
+    tt.create_bel("cyclonev_hps_interface_mpu_general_purpose", "cyclonev_hps_interface_mpu_general_purpose",
+                  z=BelZ.HPS_MPU_GENERAL_PURPOSE)
+
+def create_m10k(cv, tt, x, y):
+    tt.create_bel("MISTRAL_M10K", "MISTRAL_M10K", z=BelZ.M10K)
 
 MISTRAL_BELS = {
     # "CBUF": [],
     # "CMUXCR": [],
-    # Only CLKBUF[2] is used, as in https://github.com/YosysHQ/nextpnr/pull/707
-    "CMUXHG": [("CLKBUF[2]", "MISTRAL_CLKENA")],
+    "CMUXHG": create_clkbuf,
     # "CMUXHR": [],
     # "CMUXP": [],
     # "CMUXVG": [],
     # "CMUXVR": [],
-    "CTRL": single_bel("cyclonev_oscillator"),
+    "CTRL": create_control,
     # "DEDICATED_PROGRAMMING_PAD": [],
     # "DLL": [],
     # "DQS16": [],
     # "DSP": [],
     # "FPLL": [],
-    "GPIO": [(f"IO[{z}]", "MISTRAL_IO") for z in range(4)],
+    "GPIO": create_gpio,
     # "HIP": [],
     # "HMC": [],
     # "HPS_BOOT": [],
@@ -57,7 +153,7 @@ MISTRAL_BELS = {
     # "HPS_JTAG": [],
     # "HPS_LOAN_IO": [],
     # "HPS_MPU_EVENT_STANDBY": [],
-    "HPS_MPU_GENERAL_PURPOSE": single_bel("cyclonev_hps_interface_mpu_general_purpose"),
+    "HPS_MPU_GENERAL_PURPOSE": create_hps_mpu_general_purpose,
     # "HPS_PERIPHERAL_CAN": [],
     # "HPS_PERIPHERAL_EMAC": [],
     # "HPS_PERIPHERAL_I2C": [],
@@ -75,10 +171,10 @@ MISTRAL_BELS = {
     # "HSSI_INPUT": [],
     # "HSSI_OUTPUT": [],
     # "JTAG": [],
-    "LAB": lab_bels("MISTRAL_COMB"),
+    "LAB": create_lab,
     # "LVL": [],
-    "M10K": single_bel("MISTRAL_M10K"),
-    "MLAB": lab_bels("MISTRAL_MCOMB"),
+    "M10K": create_m10k,
+    "MLAB": create_mlab,
     # "PMA3": [],
     # "SERPAR": [],
     # "TERM": [],
@@ -102,9 +198,9 @@ def main():
             tt_name = "+".join(blocks) if blocks else "NULL"
             if tt_name not in ch.tile_type_idx:
                 tt = ch.create_tile_type(tt_name)
-                bels = [bel for block in blocks for bel in MISTRAL_BELS.get(block, [])]
-                for z, (name, bel_type) in enumerate(bels):
-                    tt.create_bel(name, bel_type, z)
+                for block in blocks:
+                    if block in MISTRAL_BELS:
+                        MISTRAL_BELS[block](cv, tt, x, y)
             ch.set_tile_type(x, y, tt_name)
 
     ch.set_speed_grades(sorted({str(m.speed) for m in models}))
