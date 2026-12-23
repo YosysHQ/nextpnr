@@ -776,8 +776,6 @@ class StaticPlacer
         double y0 = pos.y - height / 2.f, y1 = pos.y + height / 2.f;
         for (int y = int(y0 / bin_h); y <= int(y1 / bin_h); y++) {
             for (int x = int(x0 / bin_w); x <= int(x1 / bin_w); x++) {
-                if (x < 0 || x >= m || y < 0 || y >= m)
-                    continue;
                 double slither_w = 1.0, slither_h = 1.0;
                 if (y == int(y0 / bin_h)) // y slithers
                     slither_h = ((y + 1) * bin_h) - y0;
@@ -791,7 +789,7 @@ class StaticPlacer
                     slither_w = (x1 - x * bin_w);
                 else
                     slither_w = bin_w;
-                func(x, y, scaled_density * slither_w * slither_h);
+                func(std::max(0, std::min(x, m-1)), std::max(0, std::min(y, m-1)), scaled_density * slither_w * slither_h);
             }
         }
     };
@@ -838,8 +836,6 @@ class StaticPlacer
 
             for (int y = int(y0); y <= int(y1); y++) {
                 for (int x = int(x0); x <= int(x1); x++) {
-                    if (x < 0 || x >= width || y < 0 || y >= height)
-                        continue;
                     float h = 1.f, w = 1.f;
                     if (y == int(y0))
                         h = (y == int(y1)) ? size.h : (1 - (y0 - y));
@@ -850,7 +846,7 @@ class StaticPlacer
                         w = (x == int(x1)) ? size.w : (1 - (x0 - x));
                     else if (x == int(x1))
                         w = (x1 - x);
-                    g.conc_density.at(x, y) += w * h;
+                    g.conc_density.at(std::max(0, std::min(x, width-1)), std::max(0, std::min(y, height-1))) += w * h;
                 }
             }
         }
@@ -953,7 +949,7 @@ class StaticPlacer
 
     void update_nets(bool ref)
     {
-        static constexpr float min_wirelen_force = -3000.f;
+        static constexpr float min_wirelen_force = -300.f;
         pool.run(2 * nets.size(), [&](int i) {
             auto &net = nets.at(i / 2);
             auto axis = (i % 2) ? Axis::Y : Axis::X;
@@ -1162,7 +1158,7 @@ class StaticPlacer
         float grad_dist = 0;
         int n = 0;
         for (auto &cell : mcells) {
-            if (cell.is_fixed || !groups.at(cell.group).enabled)
+            if (cell.is_fixed || cell.is_spacer || !groups.at(cell.group).enabled)
                 continue;
             coord_dist += (cell.ref_pos.x - cell.last_ref_pos.x) * (cell.ref_pos.x - cell.last_ref_pos.x);
             coord_dist += (cell.ref_pos.y - cell.last_ref_pos.y) * (cell.ref_pos.y - cell.last_ref_pos.y);
@@ -1807,7 +1803,8 @@ class StaticPlacer
                 if (!legalised_ip) {
                     float ip_overlap = 0;
                     for (int i = cfg.logic_groups; i < int(groups.size()); i++)
-                        ip_overlap = std::max(ip_overlap, groups.at(i).overlap);
+                        if (cfg.cell_groups.at(i).name.str(ctx) != "DSP") // todo doesn't converge
+                            ip_overlap = std::max(ip_overlap, groups.at(i).overlap);
                     if (ip_overlap < 0.15) {
                         legalise_step(true);
                         legalised_ip = true;
@@ -1822,7 +1819,7 @@ class StaticPlacer
                         best_overlap = logic_overlap;
                         best_overlap_iter = iter;
                     }
-                    if (logic_overlap < 0.125 || (logic_overlap < 0.2 && iter > (best_overlap_iter + 50))) {
+                    if (logic_overlap < 0.1 || (logic_overlap < 0.2 && iter > (best_overlap_iter + 50))) {
                         log_info("final iter=%d system potential: %.0f hpwl: %.0f\n", iter, system_potential(),
                                  system_hpwl());
                         legalise_step(false);
