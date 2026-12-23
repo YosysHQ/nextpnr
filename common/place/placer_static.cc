@@ -875,7 +875,7 @@ class StaticPlacer
             if (!overlap_str.empty())
                 overlap_str += ", ";
             overlap_str += stringf("%s=%.1f%%", cfg.cell_groups.at(idx).name.c_str(ctx), g.overlap * 100);
-            if (dump_density)
+            if (dump_density && ((iter % 10) == 0))
                 g.conc_density.write_csv(stringf("out_conc_density_%d_%d.csv", iter, idx));
         }
         if (print)
@@ -888,7 +888,7 @@ class StaticPlacer
         auto &g = groups.at(group);
         for (auto entry : g.density)
             g.density_fft.at(entry.x, entry.y) = entry.value;
-        if (fft_debug || dump_density)
+        if ((fft_debug || dump_density) && ((iter % 10) == 0))
             g.density_fft.write_csv(stringf("out_bin_density_%d_%d.csv", iter, group));
         // Based on
         // https://github.com/ALIGN-analoglayout/ALIGN-public/blob/master/PlaceRouteHierFlow/EA_placer/FFT/fft.cpp
