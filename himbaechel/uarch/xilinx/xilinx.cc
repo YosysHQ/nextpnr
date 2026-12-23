@@ -382,6 +382,8 @@ void XilinxImpl::configurePlacerStatic(PlacerStaticCfg &cfg)
         comb.cell_area[id_RAMB36E1_RAMB36E1] = StaticRect(1.0f, 5.0f);
         comb.bel_area[id_RAMB36E1_RAMB36E1] = StaticRect(1.0f, 5.0f);
         comb.spacer_rect = StaticRect(1.0f, 2.5f);
+
+        comb.bel_flip_y = true;
     }
     {
         cfg.cell_groups.emplace_back();
@@ -390,6 +392,8 @@ void XilinxImpl::configurePlacerStatic(PlacerStaticCfg &cfg)
         comb.cell_area[id_DSP48E1_DSP48E1] = StaticRect(1.0f, 2.5f);
         comb.bel_area[id_DSP48E1_DSP48E1] = StaticRect(1.0f, 2.5f);
         comb.spacer_rect = StaticRect(1.0f, 2.5f);
+
+        comb.bel_flip_y = true;
     }
     cfg.get_cell_area_override = [this](Context *ctx, const CellInfo *ci) -> std::optional<StaticRect> {
         if (ci->type != id_SLICE_LUTX)

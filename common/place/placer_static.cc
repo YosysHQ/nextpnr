@@ -413,11 +413,13 @@ class StaticPlacer
             auto &group = groups.at(fnd->second);
             for (int dy = 0; dy <= int(size.h); dy++) {
                 for (int dx = 0; dx <= int(size.w); dx++) {
+                    int sdx = cfg.cell_groups.at(fnd->second).bel_flip_x ? -dx : dx;
+                    int sdy = cfg.cell_groups.at(fnd->second).bel_flip_y ? -dy : dy;
                     float h = (dy == int(size.h)) ? (size.h - int(size.h)) : 1;
                     float w = (dx == int(size.w)) ? (size.w - int(size.w)) : 1;
-                    if ((loc.x + dx) >= width || (loc.y + dy) >= height)
+                    if ((loc.x + sdx) >= width || (loc.y + sdy) >= height)
                         continue;
-                    group.loc_area.at(loc.x + dx, loc.y + dy) += w * h;
+                    group.loc_area.at(loc.x + sdx, loc.y + sdy) += w * h;
                 }
             }
             group.total_area += size.area();
@@ -628,10 +630,10 @@ class StaticPlacer
             float total_area = 0;
             m.centroid = RealPair(0, 0);
             bool has_nonlogic = false;
-            for (auto &kv : m.cells) {
-                if (kv.first.group >= cfg.logic_groups)
-                    has_nonlogic = true;
-            }
+            // for (auto &kv : m.cells) {
+            //     if (kv.first.group >= cfg.logic_groups)
+            //         has_nonlogic = true;
+            // }
             for (auto &kv : m.cells) {                    
                 const auto &g = cfg.cell_groups.at(kv.first.group);
                 // Only treat zero-area cells as zero-area; if this cluster also contains non-zero area cells
@@ -1305,12 +1307,12 @@ class StaticPlacer
             const float area_epsilon = 0.05;
             RealPair pos(0, 0), ref_pos(0, 0);
             bool has_nonlogic = false;
-            for (int c : macro.conc_cells) {
-                if (mcells.at(c).group >= cfg.logic_groups) {
-                    has_nonlogic = true;
-                    break;
-                }
-            }
+            // for (int c : macro.conc_cells) {
+            //     if (mcells.at(c).group >= cfg.logic_groups) {
+            //         has_nonlogic = true;
+            //         break;
+            //     }
+            // }
             for (int c : macro.conc_cells) {
                 auto &mc = mcells.at(c);
                 if (has_nonlogic && mc.group < cfg.logic_groups)
@@ -1792,7 +1794,7 @@ class StaticPlacer
             while (true) {
                 step(ctx->verbose || ((iter % 10) == 0));
                 for (auto &p : dens_penalty)
-                    if (p < 5000.0)
+                    if (p < 50000.0)
                         p *= 1.025;
                     else
                         p += 1.0;

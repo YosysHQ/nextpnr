@@ -48,6 +48,7 @@ struct StaticCellGroupCfg
     pool<IdString> zero_area_cells;
     // size of spacers to insert
     StaticRect spacer_rect{0.5, 0.5};
+    bool bel_flip_x = false, bel_flip_y = false;
 };
 
 struct PlacerStaticCfg
