@@ -3,6 +3,7 @@
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
 
+#include <algorithm>
 #include <cctype>
 #include <string>
 #include <vector>
@@ -39,6 +40,36 @@ namespace {
       res.push_back(CycloneV::block_type_names[bt]);
     return res;
   }
+
+  std::vector<std::vector<std::vector<CycloneV::rnode_index>>> get_rnodes(const CycloneV &cv)
+  {
+    std::vector<std::vector<std::vector<CycloneV::rnode_index>>> res(cv.get_tile_sx());
+    for(auto &col : res)
+      col.resize(cv.get_tile_sy());
+    for(CycloneV::rnode_index ri = 0; ri != cv.rnode_index_count(); ri++)
+      if(const auto *ro = cv.ri2ro(ri))
+        res.at(ro->rc().x()).at(ro->rc().y()).push_back(ri);
+    for(auto &col : res)
+      for(auto &tile : col)
+        std::sort(tile.begin(), tile.end(), [&](CycloneV::rnode_index a, CycloneV::rnode_index b) {
+          return cv.ri2rc(a) < cv.ri2rc(b);
+        });
+    return res;
+  }
+
+  std::string rnode_name(const CycloneV &cv, CycloneV::rnode_index ri)
+  {
+    auto rc = cv.ri2rc(ri);
+    return std::string(CycloneV::rnode_type_names[rc.t()]) + "[" + std::to_string(rc.z()) + "]";
+  }
+
+  std::vector<CycloneV::rnode_index> rnode_sources(const CycloneV &cv, CycloneV::rnode_index ri)
+  {
+    const auto *ro = cv.ri2ro(ri);
+    if(!ro)
+      throw py::index_error("unknown routing node");
+    return {ro->sources_begin(), ro->sources_end()};
+  }
 }
 
 PYBIND11_MODULE(pymistral, m)
@@ -62,5 +93,8 @@ PYBIND11_MODULE(pymistral, m)
     .def_static("models", get_models, py::return_value_policy::reference)
     .def("get_tile_sx", &CycloneV::get_tile_sx)
     .def("get_tile_sy", &CycloneV::get_tile_sy)
-    .def("pos_get_bels", pos_get_bels);
+    .def("pos_get_bels", pos_get_bels)
+    .def("get_rnodes", get_rnodes)
+    .def("rnode_name", rnode_name)
+    .def("rnode_sources", rnode_sources);
 }

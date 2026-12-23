@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import gc
 import sys
 from enum import IntEnum
 from os import path
@@ -90,7 +91,7 @@ class BelZ(IntEnum):
     HPS_TEST = 0
     HPS_TPIU_TRACE = 0
 
-def create_lab(cv, tt, x, y, comb_type="MISTRAL_COMB"):
+def create_lab(cv, tt, comb_type="MISTRAL_COMB"):
     for alm in range(10):
         alm_z = alm * 6
         for i in range(2):
@@ -98,28 +99,28 @@ def create_lab(cv, tt, x, y, comb_type="MISTRAL_COMB"):
         for i in range(4):
             tt.create_bel(f"ALM{alm}_FF{i}", "MISTRAL_FF", z=alm_z + BelZ.FF0 + i)
 
-def create_mlab(cv, tt, x, y):
-    create_lab(cv, tt, x, y, comb_type="MISTRAL_MCOMB")
+def create_mlab(cv, tt):
+    create_lab(cv, tt, comb_type="MISTRAL_MCOMB")
 
-def create_gpio(cv, tt, x, y):
+def create_gpio(cv, tt):
     for i in range(4):
         tt.create_bel(f"IO[{i}]", "MISTRAL_IO", z=BelZ.IO0 + i)
 
-def create_clkbuf(cv, tt, x, y):
+def create_clkbuf(cv, tt):
     for i in range(4):
         # Only CLKBUF[2] is used, as in https://github.com/YosysHQ/nextpnr/pull/707
         if i != 2:
             continue
         tt.create_bel(f"CLKBUF[{i}]", "MISTRAL_CLKENA", z=BelZ.CLKBUF0 + i)
 
-def create_control(cv, tt, x, y):
+def create_control(cv, tt):
     tt.create_bel("cyclonev_oscillator", "cyclonev_oscillator", z=BelZ.OSCILLATOR)
 
-def create_hps_mpu_general_purpose(cv, tt, x, y):
+def create_hps_mpu_general_purpose(cv, tt):
     tt.create_bel("cyclonev_hps_interface_mpu_general_purpose", "cyclonev_hps_interface_mpu_general_purpose",
                   z=BelZ.HPS_MPU_GENERAL_PURPOSE)
 
-def create_m10k(cv, tt, x, y):
+def create_m10k(cv, tt):
     tt.create_bel("MISTRAL_M10K", "MISTRAL_M10K", z=BelZ.M10K)
 
 MISTRAL_BELS = {
@@ -180,7 +181,32 @@ MISTRAL_BELS = {
     # "TERM": [],
 }
 
+# Create wire connected to routing node in each tile
+def create_input(tt, locs, source, nodes):
+    name = f"INPUT[{len(tt.wires)}]"
+    wire = tt.create_wire(name, "INPUT")
+    for (x, y), rnode in zip(locs, source):
+        if rnode is not None:
+            nodes[rnode].append(NodeWire(x, y, wire.index))
+    return name
+
+def create_routing(cv, tt, locs, names, rnodes, nodes):
+    muxes = list(zip(*[rnodes[x][y] for x, y in locs]))
+    wires = dict(zip(muxes, names))
+    for name in names:
+        tt.create_wire(name, name.split("[")[0])
+
+    for mux, name in zip(muxes, names):
+        sources = [cv.rnode_sources(rnode) for rnode in mux]
+        for i in range(max(len(s) for s in sources)):
+            source = tuple([s[i] if i < len(s) else None for s in sources])
+            if source not in wires:
+                wires[source] = create_input(tt, locs, source, nodes)
+            tt.create_pip(wires[source], name)
+
 def main():
+    gc.disable()
+
     models = [m for m in pymistral.CycloneV.models() if m.die == args.device]
     if not models:
         print(f"unknown device {args.device}", file=sys.stderr)
@@ -192,16 +218,31 @@ def main():
     ch = Chip("mistral", args.device, width, height)
     ch.strs.read_constids(path.join(path.dirname(__file__), "..", "constids.inc"))
 
+    rnodes = cv.get_rnodes()
+    nodes = {}
+    tiles = {}
+
     for x in range(width):
         for y in range(height):
-            blocks = cv.pos_get_bels(x, y)
-            tt_name = "+".join(blocks) if blocks else "NULL"
-            if tt_name not in ch.tile_type_idx:
-                tt = ch.create_tile_type(tt_name)
-                for block in blocks:
-                    if block in MISTRAL_BELS:
-                        MISTRAL_BELS[block](cv, tt, x, y)
+            blocks = tuple(cv.pos_get_bels(x, y))
+            names = tuple([cv.rnode_name(rnode) for rnode in rnodes[x][y]])
+            tiles.setdefault((blocks, names), []).append((x, y))
+            for i, rnode in enumerate(rnodes[x][y]):
+                nodes[rnode] = [NodeWire(x, y, i)]
+
+    for (blocks, names), locs in tiles.items():
+        tt_name = f"{'+'.join(blocks) or 'NULL'}_{len(ch.tile_types)}"
+        tt = ch.create_tile_type(tt_name)
+        create_routing(cv, tt, locs, names, rnodes, nodes)
+        for block in blocks:
+            if block in MISTRAL_BELS:
+                MISTRAL_BELS[block](cv, tt)
+        for x, y in locs:
             ch.set_tile_type(x, y, tt_name)
+
+    for wires in nodes.values():
+        if len(wires) > 1:
+            ch.add_node(wires)
 
     ch.set_speed_grades(sorted({str(m.speed) for m in models}))
     for package in sorted({m.package for m in models}):
