@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -80,6 +81,35 @@ namespace {
       throw py::index_error("unknown routing node");
     return {ro->sources_begin(), ro->sources_end()};
   }
+
+  std::optional<CycloneV::rnode_index> port_to_rnode(const CycloneV &cv, int x, int y, const std::string &block, int bi,
+                                                     const std::string &port, int pi)
+  {
+    auto bt = cv.block_type_lookup(block);
+    auto pt = cv.port_type_lookup(port);
+
+    auto find = [&](CycloneV::pnode_coords pn) -> std::optional<CycloneV::rnode_index> {
+      auto ri = cv.pnode_to_rnode(pn);
+      if(ri >= cv.rnode_index_count() || !cv.ri2ro(ri))
+        return std::nullopt;
+      return ri;
+    };
+
+    CycloneV::pnode_coords pn(bt, x, y, pt, bi, pi);
+    auto rnode = find(pn);
+    if(rnode || bt != CycloneV::GPIO)
+      return rnode;
+
+    // GPIO can also be connected through the bypass of hard memory controller
+    auto hmc = cv.p2p_to(pn);
+    if(!hmc) {
+      auto dests = cv.p2p_from(pn);
+      if(!dests.empty())
+        hmc = dests[0];
+    }
+    auto bypass = cv.hmc_get_bypass(hmc);
+    return bypass ? find(bypass) : std::nullopt;
+  }
 }
 
 PYBIND11_MODULE(pymistral, m)
@@ -116,5 +146,6 @@ PYBIND11_MODULE(pymistral, m)
     .def("pos_get_bels", pos_get_bels)
     .def("get_rnodes", get_rnodes)
     .def("rnode_name", rnode_name)
-    .def("rnode_sources", rnode_sources);
+    .def("rnode_sources", rnode_sources)
+    .def("port_to_rnode", port_to_rnode);
 }

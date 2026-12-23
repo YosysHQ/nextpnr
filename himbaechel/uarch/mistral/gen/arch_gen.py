@@ -102,7 +102,7 @@ class BelZ(IntEnum):
     HPS_TEST = 0
     HPS_TPIU_TRACE = 0
 
-def create_lab(cv, tt, comb_type="MISTRAL_COMB"):
+def create_lab(cv, tt, ports, comb_type="MISTRAL_COMB"):
     for alm in range(10):
         alm_z = alm * 6
         for i in range(2):
@@ -110,28 +110,36 @@ def create_lab(cv, tt, comb_type="MISTRAL_COMB"):
         for i in range(4):
             tt.create_bel(f"ALM{alm}_FF{i}", "MISTRAL_FF", z=alm_z + BelZ.FF0 + i)
 
-def create_mlab(cv, tt):
-    create_lab(cv, tt, comb_type="MISTRAL_MCOMB")
+def create_mlab(cv, tt, ports):
+    create_lab(cv, tt, ports, comb_type="MISTRAL_MCOMB")
 
-def create_gpio(cv, tt):
-    for i in range(4):
-        tt.create_bel(f"IO[{i}]", "MISTRAL_IO", z=BelZ.IO0 + i)
+def create_gpio(cv, tt, ports):
+    for z in range(4):
+        # Notional pad wire
+        tt.create_wire(f"PAD[{z}]", "PAD")
+        bel = tt.create_bel(f"IO[{z}]", "MISTRAL_IO", z=BelZ.IO0 + z)
+        tt.add_bel_pin(bel, "PAD", f"PAD[{z}]", PinType.INOUT)
+        if ports.has_port("GPIO", z, "DATAOUT", 0):
+            # FIXME: is the port index of zero always correct?
+            tt.add_bel_pin(bel, "I", ports.get_port("GPIO", z, "DATAOUT", 0), PinType.INPUT)
+            tt.add_bel_pin(bel, "OE", ports.get_port("GPIO", z, "OEIN", 0), PinType.INPUT)
+            tt.add_bel_pin(bel, "O", ports.get_port("GPIO", z, "DATAIN", 0), PinType.OUTPUT)
 
-def create_clkbuf(cv, tt):
+def create_clkbuf(cv, tt, ports):
     for i in range(4):
         # Only CLKBUF[2] is used, as in https://github.com/YosysHQ/nextpnr/pull/707
         if i != 2:
             continue
         tt.create_bel(f"CLKBUF[{i}]", "MISTRAL_CLKENA", z=BelZ.CLKBUF0 + i)
 
-def create_control(cv, tt):
+def create_control(cv, tt, ports):
     tt.create_bel("cyclonev_oscillator", "cyclonev_oscillator", z=BelZ.OSCILLATOR)
 
-def create_hps_mpu_general_purpose(cv, tt):
+def create_hps_mpu_general_purpose(cv, tt, ports):
     tt.create_bel("cyclonev_hps_interface_mpu_general_purpose", "cyclonev_hps_interface_mpu_general_purpose",
                   z=BelZ.HPS_MPU_GENERAL_PURPOSE)
 
-def create_m10k(cv, tt):
+def create_m10k(cv, tt, ports):
     tt.create_bel("MISTRAL_M10K", "MISTRAL_M10K", z=BelZ.M10K)
 
 MISTRAL_BELS = {
@@ -193,9 +201,9 @@ MISTRAL_BELS = {
 }
 
 # Create wire connected to routing node in each tile
-def create_input(tt, locs, source, nodes):
-    name = f"INPUT[{len(tt.wires)}]"
-    wire = tt.create_wire(name, "INPUT")
+def create_input(tt, locs, source, nodes, wire_type="INPUT"):
+    name = f"{wire_type}[{len(tt.wires)}]"
+    wire = tt.create_wire(name, wire_type)
     for (x, y), rnode in zip(locs, source):
         if rnode is not None:
             nodes[rnode].append(NodeWire(x, y, wire.index))
@@ -214,6 +222,23 @@ def create_routing(cv, tt, locs, names, rnodes, nodes):
             if source not in wires:
                 wires[source] = create_input(tt, locs, source, nodes)
             tt.create_pip(wires[source], name)
+    return wires
+
+class Ports:
+    def __init__(self, cv, tt, locs, wires, nodes):
+        self.cv, self.tt, self.locs, self.wires, self.nodes = cv, tt, locs, wires, nodes
+
+    def find_rnodes(self, block, bi, port, pi):
+        return tuple([self.cv.port_to_rnode(x, y, block, bi, port, pi) for x, y in self.locs])
+
+    def has_port(self, block, bi, port, pi):
+        return any(rnode is not None for rnode in self.find_rnodes(block, bi, port, pi))
+
+    def get_port(self, block, bi, port, pi):
+        source = self.find_rnodes(block, bi, port, pi)
+        if source not in self.wires:
+            self.wires[source] = create_input(self.tt, self.locs, source, self.nodes, "PORT")
+        return self.wires[source]
 
 def main():
     gc.disable()
@@ -244,10 +269,11 @@ def main():
     for (blocks, names), locs in tiles.items():
         tt_name = f"{'+'.join(blocks) or 'NULL'}_{len(ch.tile_types)}"
         tt = ch.create_tile_type(tt_name)
-        create_routing(cv, tt, locs, names, rnodes, nodes)
+        wires = create_routing(cv, tt, locs, names, rnodes, nodes)
+        ports = Ports(cv, tt, locs, wires, nodes)
         for block in blocks:
             if block in MISTRAL_BELS:
-                MISTRAL_BELS[block](cv, tt)
+                MISTRAL_BELS[block](cv, tt, ports)
         for x, y in locs:
             ch.set_tile_type(x, y, tt_name)
 
