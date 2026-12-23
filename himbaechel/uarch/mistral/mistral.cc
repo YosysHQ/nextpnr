@@ -17,54 +17,60 @@
  *
  */
 
-#include "extra_data.h"
-#include "himbaechel_api.h"
 #include "log.h"
 #include "nextpnr.h"
 
 #define GEN_INIT_CONSTIDS
-#define HIMBAECHEL_CONSTIDS "uarch/mistral/constids.inc"
 #define HIMBAECHEL_UARCH mistral
-#include "himbaechel_constids.h"
+#include "mistral.h"
 
 NEXTPNR_NAMESPACE_BEGIN
 
-namespace {
-struct MistralImpl : HimbaechelAPI
+po::options_description MistralImpl::getUArchOptions()
 {
-    ~MistralImpl() {};
+    po::options_description specific("Mistral specific options");
+    specific.add_options()("qsf", po::value<std::string>(), "path to QSF constraints file");
+    return specific;
+}
 
-    po::options_description getUArchOptions() override
-    {
-        po::options_description specific("Mistral specific options");
-        return specific;
-    }
+void MistralImpl::init_database(Arch *arch)
+{
+    init_uarch_constids(arch);
+    arch->load_partnumber();
+}
 
-    void init_database(Arch *arch) override
-    {
-        init_uarch_constids(arch);
-        arch->load_partnumber();
-    }
+void MistralImpl::pack()
+{
+    const ArchArgs &args = ctx->args;
+    if (args.options.count("qsf"))
+        loadConstraints(args.options.at("qsf").as<std::string>());
+}
 
-    IdString get_bank_name(BelId bel) const
-    {
-        const PadInfoPOD *pad = ctx->get_bel_package_pin(bel);
-        if (!pad)
-            return IdString();
-        auto extra_data = reinterpret_cast<const MistralChipExtraDataPOD *>(ctx->chip_info->extra_data.get());
-        return IdString(extra_data->bank_names[pad->pad_bank]);
-    }
+void MistralImpl::loadConstraints(const std::string &filename)
+{
+    auto in = open_ifstream_and_log_error(filename, "input QSF file");
+    read_qsf(in);
+}
 
-    BelBucketId getBelBucketForBel(BelId bel) const override
-    {
-        IdString bel_type = ctx->getBelType(bel);
-        if (bel_type == id_MISTRAL_MCOMB)
-            return id_MISTRAL_COMB;
-        else
-            return bel_type;
-    }
-};
+IdString MistralImpl::get_bank_name(BelId bel) const
+{
+    const PadInfoPOD *pad = ctx->get_bel_package_pin(bel);
+    if (!pad)
+        return IdString();
+    auto extra_data = reinterpret_cast<const MistralChipExtraDataPOD *>(ctx->chip_info->extra_data.get());
+    return IdString(extra_data->bank_names[pad->pad_bank]);
+}
 
+BelBucketId MistralImpl::getBelBucketForBel(BelId bel) const
+{
+    IdString bel_type = ctx->getBelType(bel);
+    if (bel_type == id_MISTRAL_MCOMB)
+        return id_MISTRAL_COMB;
+    else
+        return bel_type;
+}
+
+namespace {
 struct MistralArch : HimbaechelArch
 {
     MistralArch() : HimbaechelArch("mistral") {};
