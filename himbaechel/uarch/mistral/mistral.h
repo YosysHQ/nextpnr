@@ -48,6 +48,7 @@ struct MistralImpl : HimbaechelAPI
     void loadConstraints(const std::string &filename) override;
 
     IdString get_bank_name(BelId bel) const;
+    bool is_io_cell(IdString cell_type) const;
 
     // List of IO constraints, used by QSF parser
     dict<IdString, dict<IdString, Property>> io_attr;

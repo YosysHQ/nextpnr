@@ -1,8 +1,10 @@
 set(SOURCES
     constids.inc
     extra_data.h
+    io.cc
     mistral.cc
     mistral.h
+    pack.cc
     qsf.cc
 )
 

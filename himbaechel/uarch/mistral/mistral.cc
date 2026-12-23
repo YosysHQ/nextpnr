@@ -40,13 +40,6 @@ void MistralImpl::init_database(Arch *arch)
     arch->load_partnumber();
 }
 
-void MistralImpl::pack()
-{
-    const ArchArgs &args = ctx->args;
-    if (args.options.count("qsf"))
-        loadConstraints(args.options.at("qsf").as<std::string>());
-}
-
 void MistralImpl::loadConstraints(const std::string &filename)
 {
     auto in = open_ifstream_and_log_error(filename, "input QSF file");
@@ -200,24 +193,26 @@ bool MistralImpl::isValidBelForCellType(IdString cell_type, BelId bel) const
     //     return is_comb_cell(cell_type);
     // else if (bel_type == id_MISTRAL_MCOMB)
     //     return is_comb_cell(cell_type) || (cell_type == id_MISTRAL_MLAB);
-    // else if (bel_type == id_MISTRAL_IO)
-    //     return is_io_cell(cell_type);
+    // else
+    if (bel_type == id_MISTRAL_IO)
+        return is_io_cell(cell_type);
     // else if (bel_type == id_MISTRAL_CLKENA)
     //     return is_clkbuf_cell(cell_type);
-    // else
-    return bel_type == cell_type;
+    else
+        return bel_type == cell_type;
 }
 
 BelBucketId MistralImpl::getBelBucketForCellType(IdString cell_type) const
 {
     // if (is_comb_cell(cell_type) || cell_type == id_MISTRAL_MLAB)
     //     return id_MISTRAL_COMB;
-    // else if (is_io_cell(cell_type))
-    //     return id_MISTRAL_IO;
+    // else
+    if (is_io_cell(cell_type))
+        return id_MISTRAL_IO;
     // else if (is_clkbuf_cell(cell_type))
     //     return id_MISTRAL_CLKENA;
-    // else
-    return cell_type;
+    else
+        return cell_type;
 }
 
 BelBucketId MistralImpl::getBelBucketForBel(BelId bel) const

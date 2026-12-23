@@ -19,6 +19,7 @@
 
 #include "design_utils.h"
 #include "log.h"
+#include "mistral.h"
 #include "nextpnr.h"
 #include "util.h"
 
@@ -26,9 +27,11 @@ NEXTPNR_NAMESPACE_BEGIN
 namespace {
 struct MistralPacker
 {
-    MistralPacker(Context *ctx) : ctx(ctx) {};
+    MistralPacker(Context *ctx, MistralImpl *uarch) : ctx(ctx), uarch(uarch) {};
     Context *ctx;
+    MistralImpl *uarch;
 
+    /*
     NetInfo *gnd_net, *vcc_net;
 
     void init_constant_nets()
@@ -179,6 +182,7 @@ struct MistralPacker
         // Remove superfluous inverters and constant drivers
         trim_design();
     }
+    */
 
     void prepare_io()
     {
@@ -236,8 +240,8 @@ struct MistralPacker
                 log_info("Trimming port '%s' as it is unused.\n", ctx->nameOf(port.first));
             } else {
                 // Copy attributes to real IO buffer
-                if (ctx->io_attr.count(port.first)) {
-                    for (auto &kv : ctx->io_attr.at(port.first)) {
+                if (uarch->io_attr.count(port.first)) {
+                    for (auto &kv : uarch->io_attr.at(port.first)) {
                         top_port.cell->attrs[kv.first] = kv.second;
                     }
                 }
@@ -259,7 +263,7 @@ struct MistralPacker
         for (auto &cell : ctx->cells) {
             CellInfo *ci = cell.second.get();
             // Iterate through all IO buffer primitives
-            if (!ctx->is_io_cell(ci->type))
+            if (!uarch->is_io_cell(ci->type))
                 continue;
             // We need all IO constrained at the moment, unconstrained IO are rare enough not to care
             if (!ci->attrs.count(id_LOC))
@@ -268,14 +272,17 @@ struct MistralPacker
             std::string loc = ci->attrs.at(id_LOC).as_string();
             if (loc.compare(0, 4, "PIN_") != 0)
                 log_error("Expecting PIN_-prefixed pin for IO '%s', got '%s'\n", ctx->nameOf(ci), loc.c_str());
-            auto pin_info = ctx->cyclonev->pin_find_name(loc.substr(4));
-            if (pin_info == nullptr)
+            IdString pin = ctx->id(loc);
+            if (ctx->get_package_pin(pin) == nullptr)
                 log_error("IO '%s' is constrained to invalid pin '%s'\n", ctx->nameOf(ci), loc.c_str());
-            BelId bel = ctx->get_io_pin_bel(pin_info);
+            BelId bel = ctx->get_package_pin_bel(pin);
 
             if (bel == BelId()) {
                 log_error("IO '%s' is constrained to pin %s which is not a supported IO pin.\n", ctx->nameOf(ci),
                           loc.c_str());
+            } else if (!ctx->checkBelAvail(bel)) {
+                log_error("IO '%s' is constrained to pin %s which is already used by '%s'\n", ctx->nameOf(ci),
+                          loc.c_str(), ctx->nameOf(ctx->getBoundBelCell(bel)));
             } else {
                 log_info("Constraining IO '%s' to pin %s (bel %s)\n", ctx->nameOf(ci), loc.c_str(),
                          ctx->nameOfBel(bel));
@@ -284,6 +291,7 @@ struct MistralPacker
         }
     }
 
+    /*
     void constrain_carries()
     {
         for (auto &cell : ctx->cells) {
@@ -490,27 +498,28 @@ struct MistralPacker
                 ci->pin_data[ctx->idf("B1DATA[%d]", bit)].bel_pins = {ctx->idf("DATABOUT[%d]", bit - bit_offset)};
         }
     }
+    */
 
     void run()
     {
-        init_constant_nets();
-        pack_constants();
+        // init_constant_nets();
+        // pack_constants();
         pack_io();
-        constrain_carries();
-        constrain_lutram();
-        setup_m10ks();
+        // constrain_carries();
+        // constrain_lutram();
+        // setup_m10ks();
     }
 };
 }; // namespace
 
-bool Arch::pack()
+void MistralImpl::pack()
 {
-    MistralPacker packer(getCtx());
+    const ArchArgs &args = ctx->args;
+    if (args.options.count("qsf"))
+        loadConstraints(args.options.at("qsf").as<std::string>());
+
+    MistralPacker packer(ctx, this);
     packer.run();
-
-    assignArchInfo();
-
-    return true;
 }
 
 NEXTPNR_NAMESPACE_END
