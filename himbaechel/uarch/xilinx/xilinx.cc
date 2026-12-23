@@ -53,12 +53,13 @@ struct FFControlSet
     {
         return flags == other.flags && clk == other.clk && ce == other.ce && sr == other.sr;
     };
-    unsigned hash() const
+    Hasher hash_into(Hasher h) const
     {
-        unsigned hash = mkhash(clk.hash(), sr.hash());
-        hash = mkhash(hash, ce.hash());
-        hash = mkhash(hash, flags);
-        return hash;
+        h.hash32(clk.index);
+        h.hash32(sr.index);
+        h.hash32(ce.index);
+        h.hash32(flags);
+        return h;
     }
 };
 

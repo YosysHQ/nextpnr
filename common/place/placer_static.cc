@@ -108,7 +108,13 @@ struct ClusterGroupKey
     {
         return dx == other.dx && dy == other.dy && group == other.group;
     }
-    unsigned hash() const { return mkhash(mkhash(dx, dy), group); }
+    Hasher hash_into(Hasher h) const
+    {
+        h.hash32(dx);
+        h.hash32(dy);
+        h.hash32(group);
+        return h;
+    }
     int16_t dx, dy, group;
 };
 

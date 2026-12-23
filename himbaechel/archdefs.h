@@ -47,7 +47,12 @@ struct BelId
     {
         return tile < other.tile || (tile == other.tile && index < other.index);
     }
-    unsigned int hash() const { return mkhash(tile, index); }
+    inline Hasher hash_into(Hasher h) const
+    {
+        h.hash32(tile);
+        h.hash32(index);
+        return h;
+    }
 };
 
 struct WireId
@@ -64,7 +69,12 @@ struct WireId
     {
         return tile < other.tile || (tile == other.tile && index < other.index);
     }
-    unsigned int hash() const { return mkhash(tile, index); }
+    inline Hasher hash_into(Hasher h) const
+    {
+        h.hash32(tile);
+        h.hash32(index);
+        return h;
+    }
 };
 
 struct PipId
@@ -82,7 +92,12 @@ struct PipId
     {
         return tile < other.tile || (tile == other.tile && index < other.index);
     }
-    unsigned int hash() const { return mkhash(tile, index); }
+    inline Hasher hash_into(Hasher h) const
+    {
+        h.hash32(tile);
+        h.hash32(index);
+        return h;
+    }
 };
 
 struct DecalId
@@ -110,7 +125,13 @@ struct DecalId
     {
         return tile != other.tile || index != other.index || type != other.type;
     }
-    unsigned int hash() const { return mkhash(tile, mkhash(index, type)); }
+    inline Hasher hash_into(Hasher h) const
+    {
+        h.hash32(tile);
+        h.hash32(index);
+        h.hash32(type);
+        return h;
+    }
 };
 
 struct GroupId
@@ -127,7 +148,12 @@ struct GroupId
     {
         return tile < other.tile || (tile == other.tile && index < other.index);
     }
-    unsigned int hash() const { return mkhash(tile, index); }
+    inline Hasher hash_into(Hasher h) const
+    {
+        h.hash32(tile);
+        h.hash32(index);
+        return h;
+    }
 };
 
 typedef IdString BelBucketId;

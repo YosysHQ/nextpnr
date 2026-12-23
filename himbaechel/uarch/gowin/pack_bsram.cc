@@ -728,7 +728,7 @@ void GowinPacker::pack_bsram(void)
         if (ctx->verbose) {
             log_info(" pack %s\n", ci->type.c_str(ctx));
         }
-        switch (ci->type.hash()) {
+        switch (ci->type.index) {
         case ID_pROMX9: /* fallthrough */
         case ID_pROM:
             pack_ROM(ci, new_cells);

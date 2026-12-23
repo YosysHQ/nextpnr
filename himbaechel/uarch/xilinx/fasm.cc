@@ -121,7 +121,13 @@ struct FasmBackend
             return std::tie(this->tileType, this->dest, this->source) == std::tie(b.tileType, b.dest, b.source);
         }
 
-        unsigned int hash() const { return mkhash(mkhash(tileType.hash(), source.hash()), dest.hash()); }
+        inline Hasher hash_into(Hasher h) const
+        {
+            h.hash32(tileType.index);
+            h.hash32(dest.index);
+            h.hash32(source.index);
+            return h;
+        }
     };
 
     dict<PseudoPipKey, std::vector<std::string>> pp_config;

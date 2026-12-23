@@ -49,12 +49,12 @@ struct arc_key
                        : net_info->name < other.net_info->name;
     }
 
-    unsigned int hash() const
+    Hasher hash_into(Hasher h) const
     {
-        std::size_t seed = std::hash<NetInfo *>()(net_info);
-        seed ^= user_idx.hash() + 0x9e3779b9 + (seed << 6) + (seed >> 2);
-        seed ^= std::hash<int>()(phys_idx) + 0x9e3779b9 + (seed << 6) + (seed >> 2);
-        return seed;
+        h.eat(net_info);
+        h.hash32(user_idx.idx());
+        h.hash32(phys_idx);
+        return h;
     }
 };
 
@@ -739,8 +739,6 @@ struct Router1
 
         // bind resulting route (and maybe unroute other nets)
 
-        pool<WireId> unassign_wires = arc_to_wires[arc];
-
         WireId cursor = dst_wire;
         delay_t accumulated_path_delay = 0;
         delay_t last_path_delay_delta = 0;
@@ -1038,8 +1036,6 @@ struct Router1
         }
 
         // bind resulting route (and maybe unroute other nets)
-
-        pool<WireId> unassign_wires = arc_to_wires[arc];
 
         WireId cursor = best_src;
 

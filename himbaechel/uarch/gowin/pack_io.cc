@@ -208,7 +208,7 @@ void GowinPacker::pack_iobs(void)
 std::pair<CellInfo *, CellInfo *> GowinPacker::get_pn_cells(const CellInfo &ci)
 {
     CellInfo *p, *n;
-    switch (ci.type.hash()) {
+    switch (ci.type.index) {
     case ID_ELVDS_TBUF: /* fall-through */
     case ID_TLVDS_TBUF: /* fall-through */
     case ID_ELVDS_OBUF: /* fall-through */
@@ -373,7 +373,7 @@ void GowinPacker::pack_mipi(void)
         if (!is_mipi(&ci)) {
             continue;
         }
-        switch (ci.type.hash()) {
+        switch (ci.type.index) {
         case ID_MIPI_OBUF_A: /* fall-through */
         case ID_MIPI_OBUF: {
             // check for MIPI-capable pin

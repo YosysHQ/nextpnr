@@ -73,11 +73,10 @@ struct IdStringList
 
     IdStringList slice(size_t s, size_t e) const;
 
-    unsigned int hash() const
+    Hasher hash_into(Hasher h) const
     {
-        unsigned int h = mkhash_init;
         for (const auto &val : ids)
-            h = mkhash(h, val.hash());
+            h.hash32(val.index);
         return h;
     }
 };
