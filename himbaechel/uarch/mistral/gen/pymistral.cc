@@ -26,6 +26,16 @@ namespace {
     return char(toupper(pkg.type)) + std::to_string(pkg.width_in_mm);
   }
 
+  std::vector<const CycloneV::pin_info_t *> get_io_pins(const CycloneV::Model &m)
+  {
+    std::vector<const CycloneV::pin_info_t *> res;
+    const auto *pins = m.variant.die.packages[m.package]->pins;
+    for(int i = 0; i != CycloneV::package_infos[m.package].pin_count; i++)
+      if(pins[i].pad != 0xffff && !(pins[i].flags & CycloneV::PIN_TYPE_MASK))
+        res.push_back(pins + i);
+    return res;
+  }
+
   std::vector<std::string> pos_get_bels(const CycloneV &cv, int x, int y)
   {
     CycloneV::xycoords pos(x, y);
@@ -81,9 +91,18 @@ PYBIND11_MODULE(pymistral, m)
     .def_property_readonly("die",     [](const CycloneV::Model &m) { return m.variant.die.name; })
     .def_property_readonly("variant", [](const CycloneV::Model &m) { return m.variant.name; })
     .def_property_readonly("package", package_name)
+    .def_property_readonly("io_pins", get_io_pins, py::return_value_policy::reference)
     .def_readonly("temperature", &CycloneV::Model::temperature)
     .def_readonly("speed",       &CycloneV::Model::speed)
     .def_readonly("speed_grade", &CycloneV::Model::speed_grade);
+
+  py::class_<CycloneV::pin_info_t>(cv, "pin_info_t")
+    .def_readonly("name",     &CycloneV::pin_info_t::name)
+    .def_readonly("function", &CycloneV::pin_info_t::function)
+    .def_readonly("flags",    &CycloneV::pin_info_t::flags)
+    .def_property_readonly("io_x", [](const CycloneV::pin_info_t &p) { return CycloneV::xycoords(p.pad & 0x3fff).x(); })
+    .def_property_readonly("io_y", [](const CycloneV::pin_info_t &p) { return CycloneV::xycoords(p.pad & 0x3fff).y(); })
+    .def_property_readonly("io_z", [](const CycloneV::pin_info_t &p) { return p.pad >> 14; });
 
   cv.def(py::init([](const std::string &model) {
       auto *res = CycloneV::get_model(model);

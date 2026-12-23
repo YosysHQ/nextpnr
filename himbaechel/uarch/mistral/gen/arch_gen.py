@@ -245,8 +245,12 @@ def main():
             ch.add_node(wires)
 
     ch.set_speed_grades(sorted({str(m.speed) for m in models}))
-    for package in sorted({m.package for m in models}):
-        ch.create_package(package)
+    packages = {m.package: m for m in models}
+    for package, model in sorted(packages.items()):
+        pkg = ch.create_package(package)
+        for pin in model.io_pins:
+            if "GPIO" in cv.pos_get_bels(pin.io_x, pin.io_y):
+                pkg.create_pad(f"PIN_{pin.name}", f"X{pin.io_x}Y{pin.io_y}", f"IO[{pin.io_z}]", pin.function or "", pad_bank=0, flags=pin.flags)
     for m in models:
         ch.add_partnumber(m.name, package=m.package, speed_grade=str(m.speed), device=m.variant)
 
