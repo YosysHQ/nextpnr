@@ -37,7 +37,12 @@ struct MistralImpl : HimbaechelAPI
     void init_database(Arch *arch) override;
     void pack() override;
 
+    bool isValidBelForCellType(IdString cell_type, BelId bel) const override;
+    BelBucketId getBelBucketForCellType(IdString cell_type) const override;
     BelBucketId getBelBucketForBel(BelId bel) const override;
+
+    void configurePlacerHeap(PlacerHeapCfg &cfg) override;
+    std::string getDefaultRouter() const override { return "router2"; }
 
     std::string getConstraintsFilter() const override { return "*.qsf"; }
     void loadConstraints(const std::string &filename) override;
