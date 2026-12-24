@@ -1,6 +1,7 @@
 set(SOURCES
     constids.inc
     extra_data.h
+    globals.cc
     io.cc
     lab.cc
     mistral.cc

@@ -387,7 +387,6 @@ struct MistralPacker
         }
     }
 
-    /*
     void setup_m10ks()
     {
         for (auto &cell : ctx->cells) {
@@ -411,13 +410,13 @@ struct MistralPacker
             // Enables.
             // RDEN[1] is left unconnected.
             if (dbits == 40)
-                ci->pin_data[ctx->id("A1EN")].bel_pins = {ctx->id("WREN[0]")};
+                ci->cell_bel_pins[ctx->id("A1EN")] = {ctx->id("WREN[0]")};
             else
-                ci->pin_data[ctx->id("A1EN")].bel_pins = {ctx->id("WREN[1]")};
-            ci->pin_data[ctx->id("B1EN")].bel_pins = {ctx->id("RDEN[0]")};
+                ci->cell_bel_pins[ctx->id("A1EN")] = {ctx->id("WREN[1]")};
+            ci->cell_bel_pins[ctx->id("B1EN")] = {ctx->id("RDEN[0]")};
 
             // Clocks.
-            ci->pin_data[ctx->id("CLK1")].bel_pins = {ctx->id("CLKIN[0]")};
+            ci->cell_bel_pins[ctx->id("CLK1")] = {ctx->id("CLKIN[0]")};
 
             // Enables left unconnected.
 
@@ -428,17 +427,21 @@ struct MistralPacker
             int addr_offset = std::max(12 - std::max(abits, dbits == 40 ? 8L : 9L), 0L);
             int bit_offset = (abits == 13);
             if (abits == 13) {
-                ci->pin_data[ctx->id("A1ADDR[0]")].bel_pins = {ctx->id("DATAAIN[4]")};
-                ci->pin_data[ctx->id("B1ADDR[0]")].bel_pins = {ctx->id("DATABIN[19]")};
+                ci->cell_bel_pins[ctx->id("A1ADDR[0]")] = {ctx->id("DATAAIN[4]")};
+                ci->cell_bel_pins[ctx->id("B1ADDR[0]")] = {ctx->id("DATABIN[19]")};
             }
             for (int bit = bit_offset; bit < abits; bit++) {
-                ci->pin_data[ctx->idf("A1ADDR[%d]", bit)].bel_pins = {
+                ci->cell_bel_pins[ctx->idf("A1ADDR[%d]", bit)] = {
                         ctx->idf("ADDRA[%d]", bit + addr_offset - bit_offset)};
-                ci->pin_data[ctx->idf("B1ADDR[%d]", bit)].bel_pins = {
+                ci->cell_bel_pins[ctx->idf("B1ADDR[%d]", bit)] = {
                         ctx->idf("ADDRB[%d]", bit + addr_offset - bit_offset)};
             }
 
             // Data lines
+            for (auto &port : ci->ports)
+                if (port.first.str(ctx).compare(0, 6, "A1DATA") == 0)
+                    ci->cell_bel_pins[port.first].clear();
+
             std::vector<int> offsets;
             offsets.push_back(0);
             if (abits >= 10 && dbits <= 10) {
@@ -469,8 +472,8 @@ struct MistralPacker
             // because it's a single bit wide...
             if (abits == 13 && dbits == 1) {
                 for (int offset : offsets)
-                    ci->pin_data[ctx->idf("A1DATA")].bel_pins.push_back(ctx->idf("DATAAIN[%d]", offset));
-                ci->pin_data[ctx->idf("B1DATA")].bel_pins = {ctx->idf("DATABOUT[0]")};
+                    ci->cell_bel_pins[ctx->idf("A1DATA")].push_back(ctx->idf("DATAAIN[%d]", offset));
+                ci->cell_bel_pins[ctx->idf("B1DATA")] = {ctx->idf("DATABOUT[0]")};
                 continue;
             }
 
@@ -480,23 +483,21 @@ struct MistralPacker
             // Write port
             for (int bit = 0; bit < std::min(dbits, 20L); bit++)
                 for (int offset : offsets)
-                    ci->pin_data[ctx->idf("A1DATA[%d]", bit)].bel_pins.push_back(ctx->idf("DATAAIN[%d]", bit + offset));
+                    ci->cell_bel_pins[ctx->idf("A1DATA[%d]", bit)].push_back(ctx->idf("DATAAIN[%d]", bit + offset));
 
             if (dbits == 40)
                 for (int bit = bit_offset; bit < dbits; bit++)
-                    ci->pin_data[ctx->idf("A1DATA[%d]", bit)].bel_pins.push_back(
-                            ctx->idf("DATABIN[%d]", bit - bit_offset));
+                    ci->cell_bel_pins[ctx->idf("A1DATA[%d]", bit)].push_back(ctx->idf("DATABIN[%d]", bit - bit_offset));
 
             // Read port
             if (dbits == 40)
                 for (int bit = 0; bit < 20; bit++)
-                    ci->pin_data[ctx->idf("B1DATA[%d]", bit)].bel_pins = {ctx->idf("DATAAOUT[%d]", bit)};
+                    ci->cell_bel_pins[ctx->idf("B1DATA[%d]", bit)] = {ctx->idf("DATAAOUT[%d]", bit)};
 
             for (int bit = bit_offset; bit < dbits; bit++)
-                ci->pin_data[ctx->idf("B1DATA[%d]", bit)].bel_pins = {ctx->idf("DATABOUT[%d]", bit - bit_offset)};
+                ci->cell_bel_pins[ctx->idf("B1DATA[%d]", bit)] = {ctx->idf("DATABOUT[%d]", bit - bit_offset)};
         }
     }
-    */
 
     void run()
     {
@@ -505,7 +506,7 @@ struct MistralPacker
         pack_io();
         constrain_carries();
         constrain_lutram();
-        // setup_m10ks();
+        setup_m10ks();
     }
 };
 }; // namespace

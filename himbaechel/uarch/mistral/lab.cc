@@ -684,6 +684,8 @@ void MistralImpl::reassign_alm_inputs(uint32_t lab, uint8_t alm)
             continue;
         if (cell_info.at(luts[i]->flat_index).combInfo.is_carry)
             alm_data.carry_mode = true;
+        if (luts[i]->type != id_MISTRAL_MLAB)
+            luts[i]->cell_bel_pins[(luts[i]->type == id_MISTRAL_ALUT_ARITH) ? id_SO : id_Q] = {id_COMBOUT};
         if (luts[i]->type == id_MISTRAL_ALUT6) {
             alm_data.l6_mode = true;
             NPNR_ASSERT(luts[1 - i] == nullptr); // only allow one LUT6 per ALM and no other LUTs
@@ -809,15 +811,6 @@ void MistralImpl::reassign_alm_inputs(uint32_t lab, uint8_t alm)
     // Get cells into an array for fast access
 }
 
-// This default cell-bel pin mapping is used to provide estimates during placement only. It will have errors and
-// overlaps and a correct mapping will be resolved twixt placement and routing
-const dict<IdString, IdString> MistralImpl::comb_pinmap = {
-        {id_A, id_F0}, // fastest input first
-        {id_B, id_E0}, {id_C, id_D}, {id_D, id_C},       {id_D0, id_C},       {id_D1, id_B},
-        {id_E, id_B},  {id_F, id_A}, {id_Q, id_COMBOUT}, {id_SO, id_COMBOUT},
-};
-
-/*
 namespace {
 // gets the value of the ith LUT init property of a given cell
 uint64_t get_lut_init(const CellInfo *cell, int i)
@@ -881,24 +874,25 @@ uint64_t permute_mlab_init(uint64_t orig)
 
 } // namespace
 
-uint64_t Arch::compute_lut_mask(uint32_t lab, uint8_t alm)
+uint64_t MistralImpl::compute_lut_mask(uint32_t lab, uint8_t alm)
 {
     uint64_t mask = 0;
     auto &alm_data = labs.at(lab).alms.at(alm);
-    std::array<CellInfo *, 2> luts{getBoundBelCell(alm_data.lut_bels[0]), getBoundBelCell(alm_data.lut_bels[1])};
+    std::array<CellInfo *, 2> luts{ctx->getBoundBelCell(alm_data.lut_bels[0]),
+                                   ctx->getBoundBelCell(alm_data.lut_bels[1])};
 
     for (int i = 0; i < 2; i++) {
         CellInfo *lut = luts[i];
         if (!lut)
             continue;
         int offset = ((i == 1) && !alm_data.l6_mode) ? 32 : 0;
-        bool arith = lut->combInfo.is_carry;
+        bool arith = cell_info.at(lut->flat_index).combInfo.is_carry;
         for (int j = 0; j < (alm_data.l6_mode ? 64 : 32); j++) {
             // Evaluate LUT function at this point
             uint64_t init = get_lut_init(lut, (arith && j >= 16) ? 1 : 0);
 
             int index = 0;
-            for (int k = 0; k < lut->combInfo.lut_input_count; k++) {
+            for (int k = 0; k < cell_info.at(lut->flat_index).combInfo.lut_input_count; k++) {
                 IdString log_pin = get_lut_pin(lut, k);
                 int init_idx = k;
                 if (arith) {
@@ -912,7 +906,7 @@ uint64_t Arch::compute_lut_mask(uint32_t lab, uint8_t alm)
                             init_idx = 3;
                     }
                 }
-                CellPinState state = lut->get_pin_state(log_pin);
+                CellPinState state = get_pin_state(lut, log_pin);
                 if (state == PIN_0) {
                     continue;
                 } else if (state == PIN_1) {
@@ -920,13 +914,13 @@ uint64_t Arch::compute_lut_mask(uint32_t lab, uint8_t alm)
                     continue;
                 }
                 // Ignore if no associated physical pin
-                if (lut->getPort(log_pin) == nullptr || lut->pin_data.at(log_pin).bel_pins.empty())
+                if (lut->getPort(log_pin) == nullptr || lut->cell_bel_pins.at(log_pin).empty())
                     continue;
                 // ALM inputs appear to be inverted by default (TODO: check!)
                 // so only invert if an inverter has _not_ been folded into the pin
                 bool inverted = (state != PIN_INV);
                 // Depermute physical pin
-                IdString phys_pin = lut->pin_data.at(log_pin).bel_pins.at(0);
+                IdString phys_pin = lut->cell_bel_pins.at(log_pin).at(0);
                 if (get_phys_pin_val(alm_data.l6_mode, arith, j, phys_pin) != inverted)
                     index |= (1 << init_idx);
             }
@@ -943,25 +937,26 @@ uint64_t Arch::compute_lut_mask(uint32_t lab, uint8_t alm)
         mask = permute_mlab_init(mask);
 
 #if 1
-    if (getCtx()->debug) {
-        auto pos = alm_data.lut_bels[0].pos;
-        log("ALM %03d.%03d.%d\n", CycloneV::pos2x(pos), CycloneV::pos2y(pos), alm);
+    if (ctx->debug) {
+        Loc loc = ctx->getBelLocation(alm_data.lut_bels[0]);
+        log("ALM %03d.%03d.%d\n", loc.x, loc.y, alm);
         for (int i = 0; i < 2; i++) {
             log("    LUT%d: ", i);
             if (luts[i]) {
-                log("%s:%s", nameOf(luts[i]), nameOf(luts[i]->type));
-                for (auto &pin : luts[i]->pin_data) {
-                    if (!luts[i]->ports.count(pin.first) || luts[i]->ports.at(pin.first).type != PORT_IN)
+                log("%s:%s", ctx->nameOf(luts[i]), ctx->nameOf(luts[i]->type));
+                for (auto &port : luts[i]->ports) {
+                    if (port.second.type != PORT_IN)
                         continue;
-                    log(" %s:", nameOf(pin.first));
-                    if (pin.second.state == PIN_0)
+                    log(" %s:", ctx->nameOf(port.first));
+                    CellPinState state = get_pin_state(luts[i], port.first);
+                    if (state == PIN_0)
                         log("0");
-                    else if (pin.second.state == PIN_1)
+                    else if (state == PIN_1)
                         log("1");
-                    else if (pin.second.state == PIN_INV)
+                    else if (state == PIN_INV)
                         log("~");
-                    for (auto bp : pin.second.bel_pins)
-                        log("%s", nameOf(bp));
+                    for (auto bp : luts[i]->cell_bel_pins.at(port.first))
+                        log("%s", ctx->nameOf(bp));
                 }
             } else {
                 log("<null>");
@@ -975,6 +970,5 @@ uint64_t Arch::compute_lut_mask(uint32_t lab, uint8_t alm)
 
     return mask;
 }
-*/
 
 NEXTPNR_NAMESPACE_END

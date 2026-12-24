@@ -182,12 +182,9 @@ struct MistralImpl : HimbaechelAPI
 
     IdString get_bank_name(BelId bel) const;
     bool is_io_cell(IdString cell_type) const;
+    bool is_clkbuf_cell(IdString cell_type) const;                                                 // globals.cc
     bool is_comb_cell(IdString cell_type) const;                                                   // lab.cc
     dict<IdString, IdString> get_mlab_key(const CellInfo *cell, bool include_raddr = false) const; // lab.cc
-
-    // Default mapping of combinational cell ports to bel pins
-    static const dict<IdString, IdString> comb_pinmap; // lab.cc
-    void assign_default_pinmap(CellInfo *cell) const;
 
     typedef dict<IdString, CellPinStyle> CellPinsData;                          // pins.cc
     static const dict<IdString, CellPinsData> cell_pins_db;                     // pins.cc
@@ -217,10 +214,13 @@ struct MistralImpl : HimbaechelAPI
     bool check_mlab_groups(uint32_t lab) const;                                                          // lab.cc
     bool is_lab_ctrlset_legal(uint32_t lab) const;                                                       // lab.cc
 
-    void lab_pre_route();                                // lab.cc
-    void assign_control_sets(uint32_t lab);              // lab.cc
-    void reassign_alm_inputs(uint32_t lab, uint8_t alm); // lab.cc
+    uint64_t compute_lut_mask(uint32_t lab, uint8_t alm); // lab.cc
+    void lab_pre_route();                                 // lab.cc
+    void assign_control_sets(uint32_t lab);               // lab.cc
+    void reassign_alm_inputs(uint32_t lab, uint8_t alm);  // lab.cc
     void reserve_route(uint32_t lab, WireId dst, int index);
+
+    void route_globals(); // globals.cc
 
     // List of IO constraints, used by QSF parser
     dict<IdString, dict<IdString, Property>> io_attr;

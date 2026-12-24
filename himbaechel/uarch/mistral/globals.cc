@@ -18,6 +18,7 @@
  */
 
 #include "log.h"
+#include "mistral.h"
 #include "nextpnr.h"
 #include "util.h"
 
@@ -25,21 +26,27 @@
 
 NEXTPNR_NAMESPACE_BEGIN
 
-bool Arch::is_clkbuf_cell(IdString cell_type) const { return cell_type.in(id_MISTRAL_CLKENA, id_MISTRAL_CLKBUF); }
+bool MistralImpl::is_clkbuf_cell(IdString cell_type) const
+{
+    return cell_type.in(id_MISTRAL_CLKENA, id_MISTRAL_CLKBUF);
+}
 
 struct MistralGlobalRouter
 {
     Context *ctx;
+    // Types of general routing wires
+    pool<IdString> local_wire_types;
 
-    MistralGlobalRouter(Context *ctx) : ctx(ctx) {};
+    MistralGlobalRouter(Context *ctx) : ctx(ctx)
+    {
+        for (auto type : {"H14", "H6", "H3", "V12", "V2", "V4", "WM"})
+            local_wire_types.insert(ctx->id(type));
+    };
 
     // When routing globals; we allow global->local for some tricky cases but never local->local
     bool global_pip_filter(PipId pip) const
     {
-        auto src_type = CycloneV::rn2t(pip.src);
-        return src_type != CycloneV::H14 && src_type != CycloneV::H6 && src_type != CycloneV::H3 &&
-               src_type != CycloneV::V12 && src_type != CycloneV::V2 && src_type != CycloneV::V4 &&
-               src_type != CycloneV::WM;
+        return !local_wire_types.count(ctx->getWireType(ctx->getPipSrcWire(pip)));
     }
 
     // Dedicated backwards BFS routing for global networks
@@ -168,9 +175,9 @@ struct MistralGlobalRouter
     }
 };
 
-void Arch::route_globals()
+void MistralImpl::route_globals()
 {
-    MistralGlobalRouter router(getCtx());
+    MistralGlobalRouter router(ctx);
     router();
 }
 

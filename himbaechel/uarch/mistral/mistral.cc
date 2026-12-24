@@ -203,8 +203,8 @@ bool MistralImpl::isValidBelForCellType(IdString cell_type, BelId bel) const
         return is_comb_cell(cell_type) || (cell_type == id_MISTRAL_MLAB);
     else if (bel_type == id_MISTRAL_IO)
         return is_io_cell(cell_type);
-    // else if (bel_type == id_MISTRAL_CLKENA)
-    //     return is_clkbuf_cell(cell_type);
+    else if (bel_type == id_MISTRAL_CLKENA)
+        return is_clkbuf_cell(cell_type);
     else
         return bel_type == cell_type;
 }
@@ -215,8 +215,8 @@ BelBucketId MistralImpl::getBelBucketForCellType(IdString cell_type) const
         return id_MISTRAL_COMB;
     else if (is_io_cell(cell_type))
         return id_MISTRAL_IO;
-    // else if (is_clkbuf_cell(cell_type))
-    //     return id_MISTRAL_CLKENA;
+    else if (is_clkbuf_cell(cell_type))
+        return id_MISTRAL_CLKENA;
     else
         return cell_type;
 }
@@ -260,22 +260,6 @@ bool Arch::wires_connected(WireId src, WireId dst) const
 }
 */
 
-void MistralImpl::assign_default_pinmap(CellInfo *cell) const
-{
-    if (cell->type == id_MISTRAL_M10K)
-        return; // M10Ks always have a custom pinmap
-    for (auto &port : cell->ports) {
-        auto &pinmap = cell->cell_bel_pins[port.first];
-        // if (!pinmap.empty())
-        //     continue; // already mapped
-        pinmap.clear();
-        if (is_comb_cell(cell->type) && comb_pinmap.count(port.first))
-            pinmap.push_back(comb_pinmap.at(port.first)); // default comb mapping for placer purposes
-        else
-            pinmap.push_back(port.first); // default: assume bel pin named the same as cell pin
-    }
-}
-
 void MistralImpl::assign_cell_info()
 {
     ctx->assignArchInfo(); // sets flat_index
@@ -287,7 +271,6 @@ void MistralImpl::assign_cell_info()
             assign_comb_info(ci);
         else if (ci->type == id_MISTRAL_FF)
             assign_ff_info(ci);
-        assign_default_pinmap(ci);
     }
 }
 
@@ -331,7 +314,7 @@ void MistralImpl::preRoute()
 
     lab_pre_route();
 
-    // route_globals();
+    route_globals();
 }
 
 CellPinState MistralImpl::get_pin_state(const CellInfo *cell, IdString port) const
