@@ -29,6 +29,8 @@
 
 NEXTPNR_NAMESPACE_BEGIN
 
+namespace mistral {
+
 enum CellPinState
 {
     PIN_SIG = 0,
@@ -250,6 +252,8 @@ struct MistralImpl : HimbaechelAPI
     dict<IdString, dict<IdString, Property>> io_attr;
     void read_qsf(std::istream &in); // qsf.cc
 };
+
+} // namespace mistral
 
 NEXTPNR_NAMESPACE_END
 

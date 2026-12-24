@@ -24,6 +24,8 @@
 
 NEXTPNR_NAMESPACE_BEGIN
 
+namespace mistral {
+
 const dict<IdString, MistralImpl::CellPinsData> MistralImpl::cell_pins_db = {
         // For combinational cells, inversion and tieing can be implemented by manipulating the LUT function
         {id_MISTRAL_ALUT2, {{{}, PINSTYLE_COMB}}},
@@ -68,5 +70,7 @@ CellPinStyle MistralImpl::get_cell_pin_style(const CellInfo *cell, IdString port
 
     return PINSTYLE_NONE;
 }
+
+} // namespace mistral
 
 NEXTPNR_NAMESPACE_END

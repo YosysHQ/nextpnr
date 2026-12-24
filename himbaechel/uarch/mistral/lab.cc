@@ -25,6 +25,8 @@
 
 NEXTPNR_NAMESPACE_BEGIN
 
+namespace mistral {
+
 // This file contains functions related to our custom LAB structure, including creating the LAB bels; checking the
 // legality of LABs; and manipulating LUT inputs and equations
 
@@ -994,5 +996,7 @@ uint64_t MistralImpl::compute_lut_mask(uint32_t lab, uint8_t alm)
 
     return mask;
 }
+
+} // namespace mistral
 
 NEXTPNR_NAMESPACE_END

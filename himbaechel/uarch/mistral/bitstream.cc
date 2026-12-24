@@ -25,6 +25,9 @@
 #include "util.h"
 
 NEXTPNR_NAMESPACE_BEGIN
+
+namespace mistral {
+
 namespace {
 struct MistralBitgen
 {
@@ -422,5 +425,7 @@ void MistralImpl::write_bitstream(const std::string &filename)
     timing_analysis(getCtx(), true, true, true, true, true);
     */
 }
+
+} // namespace mistral
 
 NEXTPNR_NAMESPACE_END

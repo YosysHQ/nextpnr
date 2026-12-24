@@ -24,6 +24,9 @@
 #include "util.h"
 
 NEXTPNR_NAMESPACE_BEGIN
+
+namespace mistral {
+
 namespace {
 struct MistralPacker
 {
@@ -522,5 +525,7 @@ void MistralImpl::pack()
 
     assign_cell_info();
 }
+
+} // namespace mistral
 
 NEXTPNR_NAMESPACE_END

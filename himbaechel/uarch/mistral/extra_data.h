@@ -24,6 +24,8 @@
 
 NEXTPNR_NAMESPACE_BEGIN
 
+namespace mistral {
+
 // Flags of tile wires
 enum MistralWireFlags
 {
@@ -45,6 +47,8 @@ NPNR_PACKED_STRUCT(struct MistralChipExtraDataPOD {
     RelSlice<int32_t> bank_names;
     RelSlice<MistralGpioDataPOD> gpios;
 });
+
+} // namespace mistral
 
 NEXTPNR_NAMESPACE_END
 

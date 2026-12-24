@@ -30,6 +30,8 @@
 
 NEXTPNR_NAMESPACE_BEGIN
 
+namespace mistral {
+
 // Replacement for part of CycloneV class from Mistral library
 struct CycloneV
 {
@@ -227,6 +229,8 @@ struct CycloneV
     std::map<std::string, std::string> opts, bmuxes, invs;
     std::set<std::pair<rnode_t, rnode_t>> links;
 };
+
+} // namespace mistral
 
 NEXTPNR_NAMESPACE_END
 

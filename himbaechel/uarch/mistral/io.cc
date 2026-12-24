@@ -24,6 +24,8 @@
 
 NEXTPNR_NAMESPACE_BEGIN
 
+namespace mistral {
+
 bool MistralImpl::is_io_cell(IdString cell_type) const
 {
     // Return true if a cell is an IO buffer cell type
@@ -36,5 +38,7 @@ bool MistralImpl::is_io_cell(IdString cell_type) const
         return false;
     }
 }
+
+} // namespace mistral
 
 NEXTPNR_NAMESPACE_END

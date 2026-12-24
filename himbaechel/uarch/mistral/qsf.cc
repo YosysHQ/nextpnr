@@ -26,6 +26,8 @@
 
 NEXTPNR_NAMESPACE_BEGIN
 
+namespace mistral {
+
 namespace {
 
 struct QsfOption
@@ -278,5 +280,7 @@ void MistralImpl::read_qsf(std::istream &in)
     std::string buf(std::istreambuf_iterator<char>(in), {});
     QsfParser(buf, this)();
 }
+
+} // namespace mistral
 
 NEXTPNR_NAMESPACE_END

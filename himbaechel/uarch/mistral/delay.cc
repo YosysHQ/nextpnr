@@ -21,6 +21,8 @@
 
 NEXTPNR_NAMESPACE_BEGIN
 
+namespace mistral {
+
 TimingPortClass MistralImpl::getPortTimingClass(const CellInfo *cell, IdString port, int &clockInfoCount) const
 {
     clockInfoCount = 0;
@@ -380,5 +382,7 @@ delay_t MistralImpl::estimateDelay(WireId src, WireId dst) const
     int y_diff = std::abs(y1 - y0);
     return 75 * x_diff + 200 * y_diff;
 }
+
+} // namespace mistral
 
 NEXTPNR_NAMESPACE_END

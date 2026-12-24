@@ -26,6 +26,8 @@
 
 NEXTPNR_NAMESPACE_BEGIN
 
+namespace mistral {
+
 bool MistralImpl::is_clkbuf_cell(IdString cell_type) const
 {
     return cell_type.in(id_MISTRAL_CLKENA, id_MISTRAL_CLKBUF);
@@ -180,5 +182,7 @@ void MistralImpl::route_globals()
     MistralGlobalRouter router(ctx);
     router();
 }
+
+} // namespace mistral
 
 NEXTPNR_NAMESPACE_END

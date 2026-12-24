@@ -27,6 +27,8 @@
 
 NEXTPNR_NAMESPACE_BEGIN
 
+namespace mistral {
+
 po::options_description MistralImpl::getUArchOptions()
 {
     po::options_description specific("Mistral specific options");
@@ -228,5 +230,7 @@ struct MistralArch : HimbaechelArch
     }
 } mistralArch;
 } // namespace
+
+} // namespace mistral
 
 NEXTPNR_NAMESPACE_END
