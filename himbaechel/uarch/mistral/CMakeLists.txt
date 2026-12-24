@@ -1,5 +1,6 @@
 set(SOURCES
     constids.inc
+    delay.cc
     extra_data.h
     globals.cc
     io.cc

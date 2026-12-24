@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -74,12 +75,16 @@ namespace {
     return std::string(CycloneV::rnode_type_names[rc.t()]) + "[" + std::to_string(rc.z()) + "]";
   }
 
-  std::vector<CycloneV::rnode_index> rnode_sources(const CycloneV &cv, CycloneV::rnode_index ri)
+  // Sources of routing node, grouped by type of source node
+  std::map<std::string, std::vector<CycloneV::rnode_index>> rnode_sources(const CycloneV &cv, CycloneV::rnode_index ri)
   {
     const auto *ro = cv.ri2ro(ri);
     if(!ro)
       throw py::index_error("unknown routing node");
-    return {ro->sources_begin(), ro->sources_end()};
+    std::map<std::string, std::vector<CycloneV::rnode_index>> res;
+    for(const auto *src = ro->sources_begin(); src != ro->sources_end(); src++)
+      res[CycloneV::rnode_type_names[cv.ri2rc(*src).t()]].push_back(*src);
+    return res;
   }
 
   std::optional<CycloneV::rnode_index> port_to_rnode(const CycloneV &cv, int x, int y, const std::string &block, int bi,

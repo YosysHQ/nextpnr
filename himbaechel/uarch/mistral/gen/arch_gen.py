@@ -130,14 +130,14 @@ def create_alm(cv, tt, ports, z, lab):
         sel_ef.append(add_wire(tt, f"{'B' if i else 'T'}EF[{z}]", "LAB_EF"))
         # Muxes - three CLK/ENA per LAB, two ACLR
         for j in range(3):
-            tt.create_pip(lab.clk_wires[j], sel_clk[i])
-            tt.create_pip(lab.ena_wires[j], sel_ena[i])
+            tt.create_pip(lab.clk_wires[j], sel_clk[i], "LAB")
+            tt.create_pip(lab.ena_wires[j], sel_ena[i], "LAB")
             if j < 2:
-                tt.create_pip(lab.aclr_wires[j], sel_aclr[i])
+                tt.create_pip(lab.aclr_wires[j], sel_aclr[i], "LAB")
         # E/F pips
         # Note that the F choice is mirrored, F from the other half is picked
-        tt.create_pip(ports.get_port(block_type, z, "E1" if i else "E0"), sel_ef[i])
-        tt.create_pip(ports.get_port(block_type, z, "F0" if i else "F1"), sel_ef[i])
+        tt.create_pip(ports.get_port(block_type, z, "E1" if i else "E0"), sel_ef[i], "LAB")
+        tt.create_pip(ports.get_port(block_type, z, "F0" if i else "F1"), sel_ef[i], "LAB")
 
     # Create the combinational part of ALMs.
     # There are two of these, for the two LUT outputs, and these also contain the carry chain and associated logic
@@ -150,8 +150,8 @@ def create_alm(cv, tt, ports, z, lab):
             share_in = add_wire(tt, "SHAREIN", "SHARE")
             # Carry is split at tile boundary (TTO_DIS bit), add a PIP to represent this.
             # TODO: what about BTO_DIS, in the middle of the LAB?
-            tt.create_pip(add_wire(tt, "CO_ABOVE", "CARRY"), carry_in)
-            tt.create_pip(add_wire(tt, "SHAREOUT_ABOVE", "SHARE"), share_in)
+            tt.create_pip(add_wire(tt, "CO_ABOVE", "CARRY"), carry_in, "LAB")
+            tt.create_pip(add_wire(tt, "SHAREOUT_ABOVE", "SHARE"), share_in, "LAB")
         else:
             # Output from last combinational unit
             carry_in = add_wire(tt, f"CARRY[{(z * 2 + i) - 1}]", "CARRY")
@@ -201,8 +201,8 @@ def create_alm(cv, tt, ports, z, lab):
     for i in range(4):
         # FF input, selected by *PKREG*
         ff_in.append(add_wire(tt, f"FFIN[{(z * 4) + i}]", "FFIN"))
-        tt.create_pip(comb_out[i // 2], ff_in[i])
-        tt.create_pip(sel_ef[i // 2], ff_in[i])
+        tt.create_pip(comb_out[i // 2], ff_in[i], "LAB")
+        tt.create_pip(sel_ef[i // 2], ff_in[i], "LAB")
         # FF bel
         bel = tt.create_bel(f"ALM{z}_FF{i}", "MISTRAL_FF", z=z * 6 + BelZ.FF0 + i)
         tt.add_bel_pin(bel, "CLK", sel_clk[i // 2], PinType.INPUT)
@@ -218,13 +218,13 @@ def create_alm(cv, tt, ports, z, lab):
         tt.add_bel_pin(bel, "Q", ff_out[i], PinType.OUTPUT)
         # Output mux (*DFF*)
         out = ports.get_port(block_type, z, outputs[i])
-        tt.create_pip(ff_out[i], out)
-        tt.create_pip(comb_out[i // 2], out)
+        tt.create_pip(ff_out[i], out, "LAB")
+        tt.create_pip(comb_out[i // 2], out, "LAB")
         # 'L' output mux where applicable
         if i == 1 or i == 3:
             l_out = ports.get_port(block_type, z, l_outputs[i // 2])
-            tt.create_pip(ff_out[i], l_out)
-            tt.create_pip(comb_out[i // 2], l_out)
+            tt.create_pip(ff_out[i], l_out, "LAB")
+            tt.create_pip(comb_out[i // 2], l_out, "LAB")
 
     # TODO: MLAB-specific pins
 
@@ -239,8 +239,8 @@ def create_lab(cv, tt, ports, is_mlab=False):
     # permutations
     for i in range(3):
         lab.clk_wires.append(add_wire(tt, f"CLK{i}", "LAB_CLK"))
-        tt.create_pip(ports.get_port(block_type, -1, "CLKIN", 0), lab.clk_wires[i])  # dedicated routing
-        tt.create_pip(ports.get_port(block_type, -1, "DATAIN", 0), lab.clk_wires[i]) # general routing
+        tt.create_pip(ports.get_port(block_type, -1, "CLKIN", 0), lab.clk_wires[i], "LAB")  # dedicated routing
+        tt.create_pip(ports.get_port(block_type, -1, "DATAIN", 0), lab.clk_wires[i], "LAB") # general routing
 
     # Enables - while it looks from the config like there are choices for these, it seems like EN0_SEL actually selects
     # SCLR not ENA0 and EN1_SEL actually selects SLOAD?
@@ -380,6 +380,34 @@ MISTRAL_BELS = {
     # "TERM": [],
 }
 
+# Delays of pips in ps, by type of source routing node; or LAB for ones inside of LAB created by us
+# This is guesswork based on average of (interconnect delay / number of pips)
+PIP_DELAYS = {
+    "LAB": (20, ),
+    "SCLK": (136, 136, 139, 139),
+    "SCLKB1": (296, 296, 370, 370),
+    "SCLKB2": (71, 71, 83, 83),
+    "HCLK": (183, 183, 239, 239),
+    "HCLKB": (165, 165, 244, 244),
+    "XCLKB1": (97, 97, 125, 125),
+    "GIN": (100, ),
+    "H14": (273, 286, 288, 291),
+    "H3": (196, 226, 163, 173),
+    "H6": (220, 275, 199, 217),
+    "V12": (361, 374, 337, 340),
+    "V2": (214, 231, 163, 175),
+    "V4": (290, 294, 243, 245),
+    "WM": (0, ), # WM explicitly has zero delay.
+    "TD": (208, 208, 177, 177),
+}
+
+def set_pip_delays(ch, speed_grades):
+    # TODO: speed grades
+    for grade in speed_grades:
+        for name in list(ch.timing.pip_classes):
+            delay = PIP_DELAYS.get(name, (0, ))
+            ch.timing.set_pip_class(grade, name, TimingValue(min(delay), max(delay)))
+
 # Create wire connected to routing node in each tile
 def create_input(tt, locs, source, nodes, wire_type="INPUT"):
     name = f"{wire_type}[{len(tt.wires)}]"
@@ -396,12 +424,15 @@ def create_routing(cv, tt, locs, names, rnodes, nodes):
         tt.create_wire(name, name.split("[")[0])
 
     for mux, name in zip(muxes, names):
-        sources = [cv.rnode_sources(rnode) for rnode in mux]
-        for i in range(max(len(s) for s in sources)):
-            source = tuple([s[i] if i < len(s) else None for s in sources])
-            if source not in wires:
-                wires[source] = create_input(tt, locs, source, nodes)
-            tt.create_pip(wires[source], name)
+        all_sources = [cv.rnode_sources(rnode) for rnode in mux]
+        # Pip delay depends on type of source, so it must be the same in all tiles
+        for src_type in sorted(set().union(*all_sources)):
+            sources = [s.get(src_type, []) for s in all_sources]
+            for i in range(max(len(s) for s in sources)):
+                source = tuple([s[i] if i < len(s) else None for s in sources])
+                if source not in wires:
+                    wires[source] = create_input(tt, locs, source, nodes)
+                tt.create_pip(wires[source], name, src_type)
     return wires
 
 class Ports:
@@ -470,7 +501,9 @@ def main():
                 ch.add_node([NodeWire(x, y + 1, "CO"), NodeWire(x, y, "CO_ABOVE")])
                 ch.add_node([NodeWire(x, y + 1, "SHAREOUT"), NodeWire(x, y, "SHAREOUT_ABOVE")])
 
-    ch.set_speed_grades(sorted({str(m.speed) for m in models}))
+    speed_grades = sorted({str(m.speed) for m in models})
+    ch.set_speed_grades(speed_grades)
+    set_pip_delays(ch, speed_grades)
     packages = {m.package: m for m in models}
     banks = sorted({pin.bank for model in packages.values() for pin in model.io_pins})
     ch.extra_data = ChipExtraData([ch.strs.id(bank) for bank in banks])

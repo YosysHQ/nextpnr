@@ -174,6 +174,14 @@ struct MistralImpl : HimbaechelAPI
     BelBucketId getBelBucketForCellType(IdString cell_type) const override;
     BelBucketId getBelBucketForBel(BelId bel) const override;
 
+    delay_t estimateDelay(WireId src, WireId dst) const override;                                      // delay.cc
+    delay_t predictDelay(Loc src_loc, IdString src_pin, Loc dst_loc, IdString dst_pin) const override; // delay.cc
+    bool getCellDelay(const CellInfo *cell, IdString fromPort, IdString toPort,
+                      DelayQuad &delay) const override; // delay.cc
+    TimingPortClass getPortTimingClass(const CellInfo *cell, IdString port,
+                                       int &clockInfoCount) const override;                                // delay.cc
+    TimingClockingInfo getPortClockingInfo(const CellInfo *cell, IdString port, int index) const override; // delay.cc
+
     void configurePlacerHeap(PlacerHeapCfg &cfg) override;
     std::string getDefaultRouter() const override { return "router2"; }
 
