@@ -427,7 +427,7 @@ struct MistralPacker
 
             // One could remove the std::max here and the `- bit_offset`s here,
             // because they would cancel out, but I think this way is less confusing.
-            int addr_offset = std::max(12 - std::max(abits, dbits == 40 ? 8L : 9L), 0L);
+            int addr_offset = std::max<int>(12 - std::max<int>(abits, dbits == 40 ? 8L : 9L), 0L);
             int bit_offset = (abits == 13);
             if (abits == 13) {
                 ci->cell_bel_pins[ctx->id("A1ADDR[0]")] = {ctx->id("DATAAIN[4]")};
@@ -484,7 +484,7 @@ struct MistralPacker
             bit_offset = dbits == 40 ? 20 : 0;
 
             // Write port
-            for (int bit = 0; bit < std::min(dbits, 20L); bit++)
+            for (int bit = 0; bit < std::min<int>(dbits, 20L); bit++)
                 for (int offset : offsets)
                     ci->cell_bel_pins[ctx->idf("A1DATA[%d]", bit)].push_back(ctx->idf("DATAAIN[%d]", bit + offset));
 
