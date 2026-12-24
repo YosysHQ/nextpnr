@@ -166,6 +166,13 @@ function(add_bba_compile_command)
                 APPEND
             )
 
+            # do not exclude from "all" if installed
+            set_target_properties(
+                ${arg_TARGET}
+                PROPERTIES
+                    EXCLUDE_FROM_ALL FALSE
+            )
+
             install(
                 FILES ${CMAKE_CURRENT_BINARY_DIR}/${arg_OUTPUT_NAME}
                 DESTINATION share/nextpnr/${arg_OUTPUT_DIR}
