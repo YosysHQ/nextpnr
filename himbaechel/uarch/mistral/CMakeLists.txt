@@ -25,6 +25,18 @@ if (NOT IMPORT_BBA_FILES)
     endif()
     file(REAL_PATH "${MISTRAL_ROOT}" MISTRAL_ROOT_DIR EXPAND_TILDE)
 
+    set(MISTRAL_REVISION de01f8ed2fc654c8035c9c36c4672fe071ed0045)
+    execute_process(
+        COMMAND git rev-parse HEAD
+        WORKING_DIRECTORY ${MISTRAL_ROOT_DIR}
+        OUTPUT_VARIABLE MISTRAL_CURRENT_REVISION
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        ERROR_QUIET
+    )
+    if (NOT MISTRAL_CURRENT_REVISION STREQUAL MISTRAL_REVISION)
+        message(FATAL_ERROR "Mistral version does not match, run: git checkout ${MISTRAL_REVISION}")
+    endif()
+
     set(MISTRAL_DONT_INSTALL ON)
     add_subdirectory(${MISTRAL_ROOT_DIR}/tools ${CMAKE_CURRENT_BINARY_DIR}/tools)
     add_subdirectory(${MISTRAL_ROOT_DIR}/generator ${CMAKE_CURRENT_BINARY_DIR}/generator)
