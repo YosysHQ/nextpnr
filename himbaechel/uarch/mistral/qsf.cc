@@ -47,17 +47,20 @@ struct QsfCommand
     std::function<void(MistralImpl *uarch, const option_map_t &options, const std::vector<std::string> &pos_args)> func;
 };
 
-void set_location_assignment_cmd(MistralImpl *uarch, const option_map_t &options, const std::vector<std::string> &pos_args)
+void set_location_assignment_cmd(MistralImpl *uarch, const option_map_t &options,
+                                 const std::vector<std::string> &pos_args)
 {
     uarch->io_attr[uarch->ctx->id(options.at("to").at(0))][id_LOC] = pos_args.at(0);
 }
 
-void set_instance_assignment_cmd(MistralImpl *uarch, const option_map_t &options, const std::vector<std::string> &pos_args)
+void set_instance_assignment_cmd(MistralImpl *uarch, const option_map_t &options,
+                                 const std::vector<std::string> &pos_args)
 {
     uarch->io_attr[uarch->ctx->id(options.at("to").at(0))][uarch->ctx->id(options.at("name").at(0))] = pos_args.at(0);
 }
 
-void set_global_assignment_cmd(MistralImpl *uarch, const option_map_t &options, const std::vector<std::string> &pos_args)
+void set_global_assignment_cmd(MistralImpl *uarch, const option_map_t &options,
+                               const std::vector<std::string> &pos_args)
 {
     // TODO
 }
