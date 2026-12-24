@@ -126,19 +126,6 @@ sudo make install
 
  - Examples of the Nexus flow for a range of boards can be found in the [Project Oxide Examples](https://github.com/gatecat/prjoxide/tree/main/examples).
 
-### nextpnr-mistral
-
-For Cyclone V support, clone [Mistral](https://github.com/Ravenslofty/mistral/tree/nextpnr-latest) to `$HOME/mistral` or another location and pass this path as `-DMISTRAL_ROOT=$HOME/mistral` to CMake. Then build and install `nextpnr-mistral` using the following commands:
-
-```
-mkdir -p build && cd build
-cmake .. -DARCH=mistral -DMISTRAL_ROOT=$HOME/mistral
-make -j$(nproc)
-sudo make install
-```
-
-Cyclone V support is currently experimental and has limited testing. The backend is undergoing active API refactoring, and its structure, build requirements, and integration points may change between versions.
-
 ### nextpnr-generic
 
 The generic target allows running placement and routing for arbitrary custom architectures.
@@ -200,6 +187,17 @@ For Lattice MachXO2, MachXO3 and MachXO3D support, install [Project Trellis](htt
 ```
 mkdir -p build && cd build
 cmake .. -DARCH="himbaechel" -DHIMBAECHEL_UARCH="machxo2" -DTRELLIS_INSTALL_PREFIX=/usr/local
+make -j$(nproc)
+sudo make install
+```
+
+#### mistral
+
+For Cyclone V support, clone [Mistral](https://github.com/Ravenslofty/mistral)
+
+```
+mkdir -p build && cd build
+cmake .. -DARCH="himbaechel" -DHIMBAECHEL_UARCH="mistral" -DMISTRAL_ROOT=/path/to/mistral
 make -j$(nproc)
 sudo make install
 ```

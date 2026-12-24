@@ -14,8 +14,8 @@ function get_dependencies {
 function build_nextpnr {
     mkdir build
     pushd build
-    cmake .. -DARCH=mistral -DMISTRAL_ROOT=${MISTRAL_PATH}
-    make nextpnr-mistral -j`nproc`
+    cmake .. -DARCH=himbaechel -DHIMBAECHEL_UARCH=mistral -DHIMBAECHEL_MISTRAL_DEVICES=e50f -DMISTRAL_ROOT=${MISTRAL_PATH}
+    make nextpnr-himbaechel -j`nproc`
     popd
 }
 
@@ -25,6 +25,6 @@ function run_tests {
 
 function run_archcheck {
     pushd build
-    ./nextpnr-mistral --device 5CEBA2F17A7 --test
+    ./nextpnr-himbaechel --device 5CEBA2F17A7 --test
     popd
 }

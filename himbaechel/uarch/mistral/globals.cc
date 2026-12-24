@@ -18,6 +18,7 @@
  */
 
 #include "log.h"
+#include "mistral.h"
 #include "nextpnr.h"
 #include "util.h"
 
@@ -25,56 +26,29 @@
 
 NEXTPNR_NAMESPACE_BEGIN
 
-void Arch::create_clkbuf(int x, int y)
-{
-    for (int z = 0; z < 4; z++) {
-        if (z != 2)
-            continue; // TODO: why do other Zs not work?
-        // For now we only consider the input path from general routing, other inputs like dedicated clock pins are
-        // still a TODO
-        BelId bel = add_bel(x, y, idf("CLKBUF[%d]", z), id_MISTRAL_CLKENA);
-        add_bel_pin(bel, id_A, PORT_IN, get_port(CycloneV::CMUXHG, x, y, -1, CycloneV::CLKIN, z));
-        add_bel_pin(bel, id_Q, PORT_OUT, get_port(CycloneV::CMUXHG, x, y, z, CycloneV::CLKOUT));
-        // TODO: enable pin
-        bel_data(bel).block_index = z;
-    }
-}
+namespace mistral {
 
-bool Arch::is_clkbuf_cell(IdString cell_type) const { return cell_type.in(id_MISTRAL_CLKENA, id_MISTRAL_CLKBUF); }
-
-void Arch::create_hps_mpu_general_purpose(int x, int y)
+bool MistralImpl::is_clkbuf_cell(IdString cell_type) const
 {
-    BelId gp_bel =
-            add_bel(x, y, id_cyclonev_hps_interface_mpu_general_purpose, id_cyclonev_hps_interface_mpu_general_purpose);
-    for (int i = 0; i < 32; i++) {
-        add_bel_pin(gp_bel, idf("gp_in[%d]", i), PORT_IN,
-                    get_port(CycloneV::HPS_MPU_GENERAL_PURPOSE, x, y, -1, CycloneV::GP_IN, i));
-        add_bel_pin(gp_bel, idf("gp_out[%d]", i), PORT_OUT,
-                    get_port(CycloneV::HPS_MPU_GENERAL_PURPOSE, x, y, -1, CycloneV::GP_OUT, i));
-    }
-}
-
-void Arch::create_control(int x, int y)
-{
-    BelId oscillator_bel = add_bel(x, y, id_cyclonev_oscillator, id_cyclonev_oscillator);
-    add_bel_pin(oscillator_bel, id_oscena, PORT_IN, get_port(CycloneV::CTRL, x, y, -1, CycloneV::OSC_ENA, -1));
-    add_bel_pin(oscillator_bel, id_clkout, PORT_OUT, get_port(CycloneV::CTRL, x, y, -1, CycloneV::CLK_OUT, -1));
-    add_bel_pin(oscillator_bel, id_clkout1, PORT_OUT, get_port(CycloneV::CTRL, x, y, -1, CycloneV::CLK_OUT1, -1));
+    return cell_type.in(id_MISTRAL_CLKENA, id_MISTRAL_CLKBUF);
 }
 
 struct MistralGlobalRouter
 {
     Context *ctx;
+    // Types of general routing wires
+    pool<IdString> local_wire_types;
 
-    MistralGlobalRouter(Context *ctx) : ctx(ctx) {};
+    MistralGlobalRouter(Context *ctx) : ctx(ctx)
+    {
+        for (auto type : {"H14", "H6", "H3", "V12", "V2", "V4", "WM"})
+            local_wire_types.insert(ctx->id(type));
+    };
 
     // When routing globals; we allow global->local for some tricky cases but never local->local
     bool global_pip_filter(PipId pip) const
     {
-        auto src_type = CycloneV::rn2t(pip.src);
-        return src_type != CycloneV::H14 && src_type != CycloneV::H6 && src_type != CycloneV::H3 &&
-               src_type != CycloneV::V12 && src_type != CycloneV::V2 && src_type != CycloneV::V4 &&
-               src_type != CycloneV::WM;
+        return !local_wire_types.count(ctx->getWireType(ctx->getPipSrcWire(pip)));
     }
 
     // Dedicated backwards BFS routing for global networks
@@ -203,10 +177,12 @@ struct MistralGlobalRouter
     }
 };
 
-void Arch::route_globals()
+void MistralImpl::route_globals()
 {
-    MistralGlobalRouter router(getCtx());
+    MistralGlobalRouter router(ctx);
     router();
 }
+
+} // namespace mistral
 
 NEXTPNR_NAMESPACE_END

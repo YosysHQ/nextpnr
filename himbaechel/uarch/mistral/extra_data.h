@@ -1,7 +1,7 @@
 /*
  *  nextpnr -- Next Generation Place and Route
  *
- *  Copyright (C) 2018  Miodrag Milanovic <micko@yosyshq.com>
+ *  Copyright (C) 2021  gatecat <gatecat@ds0.me>
  *
  *  Permission to use, copy, modify, and/or distribute this software for any
  *  purpose with or without fee is hereby granted, provided that the above
@@ -17,33 +17,39 @@
  *
  */
 
-#ifndef MAINWINDOW_H
-#define MAINWINDOW_H
+#ifndef MISTRAL_EXTRA_DATA_H
+#define MISTRAL_EXTRA_DATA_H
 
-#include "../basewindow.h"
+#include "nextpnr.h"
 
 NEXTPNR_NAMESPACE_BEGIN
 
-class MainWindow : public BaseMainWindow
+namespace mistral {
+
+// Flags of tile wires
+enum MistralWireFlags
 {
-    Q_OBJECT
-
-  public:
-    explicit MainWindow(std::unique_ptr<Context> context, CommandHandler *handler, QWidget *parent = 0);
-    virtual ~MainWindow();
-
-  public:
-    void createMenu();
-
-    void onDisableActions() override;
-    void onUpdateActions() override;
-
-  protected Q_SLOTS:
-    void new_proj() override;
-
-    void newContext(Context *ctx);
+    WIRE_ROUTING_NODE = 1,
 };
+
+NPNR_PACKED_STRUCT(struct MistralNodeRefPOD {
+    int16_t x, y;
+    int32_t wire; // -1 if not connected
+});
+
+NPNR_PACKED_STRUCT(struct MistralGpioDataPOD {
+    int16_t x, y, bi;
+    int16_t dqs_x, dqs_y, dqs_bi;
+    MistralNodeRefPOD oein[2];
+});
+
+NPNR_PACKED_STRUCT(struct MistralChipExtraDataPOD {
+    RelSlice<int32_t> bank_names;
+    RelSlice<MistralGpioDataPOD> gpios;
+});
+
+} // namespace mistral
 
 NEXTPNR_NAMESPACE_END
 
-#endif // MAINWINDOW_H
+#endif

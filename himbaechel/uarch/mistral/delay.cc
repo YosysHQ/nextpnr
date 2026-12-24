@@ -16,11 +16,14 @@
  *  OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  */
 
+#include "mistral.h"
 #include "nextpnr.h"
 
 NEXTPNR_NAMESPACE_BEGIN
 
-TimingPortClass Arch::getPortTimingClass(const CellInfo *cell, IdString port, int &clockInfoCount) const
+namespace mistral {
+
+TimingPortClass MistralImpl::getPortTimingClass(const CellInfo *cell, IdString port, int &clockInfoCount) const
 {
     clockInfoCount = 0;
     if (cell->type.in(id_MISTRAL_NOT, id_MISTRAL_BUF, id_MISTRAL_ALUT2, id_MISTRAL_ALUT3, id_MISTRAL_ALUT4,
@@ -49,10 +52,10 @@ TimingPortClass Arch::getPortTimingClass(const CellInfo *cell, IdString port, in
     } else if (cell->type == id_MISTRAL_MLAB) {
         if (port == id_CLK1) {
             return TMG_CLOCK_INPUT;
-        } else if (port.in(id_A1DATA, id_A1EN) || port.str(this).find("A1ADDR") == 0) {
+        } else if (port.in(id_A1DATA, id_A1EN) || port.str(ctx).find("A1ADDR") == 0) {
             clockInfoCount = 1;
             return TMG_REGISTER_INPUT;
-        } else if (port.str(this).find("B1ADDR") == 0) {
+        } else if (port.str(ctx).find("B1ADDR") == 0) {
             return TMG_COMB_INPUT;
         } else if (port.in(id_B1DATA)) {
             return TMG_COMB_OUTPUT;
@@ -60,10 +63,10 @@ TimingPortClass Arch::getPortTimingClass(const CellInfo *cell, IdString port, in
     } else if (cell->type == id_MISTRAL_M10K) {
         if (port == id_CLK1) {
             return TMG_CLOCK_INPUT;
-        } else if (port.in(id_A1DATA, id_A1EN, id_B1EN) || port.str(this).find("A1ADDR") == 0) {
+        } else if (port.in(id_A1DATA, id_A1EN, id_B1EN) || port.str(ctx).find("A1ADDR") == 0) {
             clockInfoCount = 1;
             return TMG_REGISTER_INPUT;
-        } else if (port.str(this).find("B1ADDR") == 0) {
+        } else if (port.str(ctx).find("B1ADDR") == 0) {
             return TMG_REGISTER_INPUT;
         } else if (port.in(id_B1DATA)) {
             return TMG_REGISTER_OUTPUT;
@@ -72,7 +75,7 @@ TimingPortClass Arch::getPortTimingClass(const CellInfo *cell, IdString port, in
     return TMG_IGNORE;
 }
 
-TimingClockingInfo Arch::getPortClockingInfo(const CellInfo *cell, IdString port, int index) const
+TimingClockingInfo MistralImpl::getPortClockingInfo(const CellInfo *cell, IdString port, int index) const
 {
     TimingClockingInfo timing{};
     if (cell->type == id_MISTRAL_FF) {
@@ -92,7 +95,7 @@ TimingClockingInfo Arch::getPortClockingInfo(const CellInfo *cell, IdString port
     } else if (cell->type == id_MISTRAL_MLAB) {
         timing.clock_port = id_CLK1;
         timing.edge = RISING_EDGE;
-        if (port.in(id_A1DATA, id_A1EN) || port.str(this).find("A1ADDR") == 0) {
+        if (port.in(id_A1DATA, id_A1EN) || port.str(ctx).find("A1ADDR") == 0) {
             timing.setup = DelayPair{86, 86};
             timing.hold = DelayPair{42, 42};
             timing.clockToQ = DelayQuad{};
@@ -101,7 +104,7 @@ TimingClockingInfo Arch::getPortClockingInfo(const CellInfo *cell, IdString port
     } else if (cell->type == id_MISTRAL_M10K) {
         timing.clock_port = id_CLK1;
         timing.edge = RISING_EDGE;
-        if (port.str(this).find("A1ADDR") == 0 || port.str(this).find("B1ADDR") == 0) {
+        if (port.str(ctx).find("A1ADDR") == 0 || port.str(ctx).find("B1ADDR") == 0) {
             timing.setup = DelayPair{125, 125};
             timing.hold = DelayPair{42, 42};
             timing.clockToQ = DelayQuad{};
@@ -127,7 +130,7 @@ TimingClockingInfo Arch::getPortClockingInfo(const CellInfo *cell, IdString port
     NPNR_ASSERT_FALSE("unreachable");
 }
 
-bool Arch::getCellDelay(const CellInfo *cell, IdString fromPort, IdString toPort, DelayQuad &delay) const
+bool MistralImpl::getCellDelay(const CellInfo *cell, IdString fromPort, IdString toPort, DelayQuad &delay) const
 {
     // Based on 1.1V 100C timing corner of sx120f, using delays from LUT input to DFF input.
 
@@ -221,19 +224,19 @@ bool Arch::getCellDelay(const CellInfo *cell, IdString fromPort, IdString toPort
         }
     } else if (cell->type == id_MISTRAL_MLAB) {
         if (toPort == id_B1DATA) {
-            if (fromPort.str(this) == "B1ADDR[0]") {
+            if (fromPort.str(ctx) == "B1ADDR[0]") {
                 delay = DelayQuad{/* RF */ 473, /* RR */ 487, /* FR */ 452, /* FF */ 476};
                 return true;
-            } else if (fromPort.str(this) == "B1ADDR[1]") {
+            } else if (fromPort.str(ctx) == "B1ADDR[1]") {
                 delay = DelayQuad{/* RF */ 472, /* RR */ 475, /* FR */ 444, /* FF */ 460};
                 return true;
-            } else if (fromPort.str(this) == "B1ADDR[2]") {
+            } else if (fromPort.str(ctx) == "B1ADDR[2]") {
                 delay = DelayQuad{/* RF */ 343, /* RR */ 347, /* FR */ 358, /* FF */ 382};
                 return true;
-            } else if (fromPort.str(this) == "B1ADDR[3]") {
+            } else if (fromPort.str(ctx) == "B1ADDR[3]") {
                 delay = DelayQuad{/* RF */ 263, /* RR */ 268, /* FF */ 256, /* FR */ 284};
                 return true;
-            } else if (fromPort.str(this) == "B1ADDR[4]") {
+            } else if (fromPort.str(ctx) == "B1ADDR[4]") {
                 delay = DelayQuad{/* RF */ 89, /* RR */ 96, /* FF */ 73, /* FR */ 93};
                 return true;
             }
@@ -243,53 +246,7 @@ bool Arch::getCellDelay(const CellInfo *cell, IdString fromPort, IdString toPort
     return false;
 }
 
-DelayQuad Arch::getPipDelay(PipId pip) const
-{
-    WireId src = getPipSrcWire(pip), dst = getPipDstWire(pip);
-
-    if (src.is_nextpnr_created() || dst.is_nextpnr_created())
-        return DelayQuad{20};
-
-    // This is guesswork based on average of (interconnect delay / number of pips)
-    auto src_type = CycloneV::rn2t(src.node);
-
-    switch (src_type) {
-    case CycloneV::rnode_type_t::SCLK:
-        return DelayQuad{136, 136, 139, 139};
-    case CycloneV::rnode_type_t::SCLKB1:
-        return DelayQuad{296, 296, 370, 370};
-    case CycloneV::rnode_type_t::SCLKB2:
-        return DelayQuad{71, 71, 83, 83};
-    case CycloneV::rnode_type_t::HCLK:
-        return DelayQuad{183, 183, 239, 239};
-    case CycloneV::rnode_type_t::HCLKB:
-        return DelayQuad{165, 165, 244, 244};
-    case CycloneV::rnode_type_t::XCLKB1:
-        return DelayQuad{97, 97, 125, 125};
-    case CycloneV::rnode_type_t::GIN:
-        return DelayQuad{100};
-    case CycloneV::rnode_type_t::H14:
-        return DelayQuad{273, 286, 288, 291};
-    case CycloneV::rnode_type_t::H3:
-        return DelayQuad{196, 226, 163, 173};
-    case CycloneV::rnode_type_t::H6:
-        return DelayQuad{220, 275, 199, 217};
-    case CycloneV::rnode_type_t::V12:
-        return DelayQuad{361, 374, 337, 340};
-    case CycloneV::rnode_type_t::V2:
-        return DelayQuad{214, 231, 163, 175};
-    case CycloneV::rnode_type_t::V4:
-        return DelayQuad{290, 294, 243, 245};
-    case CycloneV::rnode_type_t::WM:
-        // WM explicitly has zero delay.
-        return DelayQuad{0};
-    case CycloneV::rnode_type_t::TD:
-        return DelayQuad{208, 208, 177, 177};
-    default:
-        return DelayQuad{0};
-    }
-}
-
+/*
 bool Arch::getArcDelayOverride(const NetInfo *net_info, const PortRef &sink, DelayQuad &delay) const
 {
     if (!this->bitstream_configured)
@@ -405,8 +362,9 @@ bool Arch::getArcDelayOverride(const NetInfo *net_info, const PortRef &sink, Del
 
     return true;
 }
+*/
 
-delay_t Arch::predictDelay(Loc src_loc, IdString src_pin, Loc dst_loc, IdString dst_pin) const
+delay_t MistralImpl::predictDelay(Loc src_loc, IdString src_pin, Loc dst_loc, IdString dst_pin) const
 {
     NPNR_UNUSED(src_pin);
     NPNR_UNUSED(dst_pin);
@@ -415,15 +373,16 @@ delay_t Arch::predictDelay(Loc src_loc, IdString src_pin, Loc dst_loc, IdString 
     return 75 * x_diff + 200 * y_diff;
 }
 
-delay_t Arch::estimateDelay(WireId src, WireId dst) const
+delay_t MistralImpl::estimateDelay(WireId src, WireId dst) const
 {
-    int x0 = CycloneV::rn2x(src.node);
-    int y0 = CycloneV::rn2y(src.node);
-    int x1 = CycloneV::rn2x(dst.node);
-    int y1 = CycloneV::rn2y(dst.node);
+    int x0, y0, x1, y1;
+    tile_xy(ctx->chip_info, src.tile, x0, y0);
+    tile_xy(ctx->chip_info, dst.tile, x1, y1);
     int x_diff = std::abs(x1 - x0);
     int y_diff = std::abs(y1 - y0);
     return 75 * x_diff + 200 * y_diff;
 }
+
+} // namespace mistral
 
 NEXTPNR_NAMESPACE_END

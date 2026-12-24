@@ -1,0 +1,237 @@
+/*
+ *  nextpnr -- Next Generation Place and Route
+ *
+ *  Copyright (C) 2021  gatecat <gatecat@ds0.me>
+ *
+ *  Permission to use, copy, modify, and/or distribute this software for any
+ *  purpose with or without fee is hereby granted, provided that the above
+ *  copyright notice and this permission notice appear in all copies.
+ *
+ *  THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ *  WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ *  MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ *  ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ *  WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ *  ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+ *  OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ *
+ */
+
+#include "log.h"
+#include "nextpnr.h"
+#include "placer_heap.h"
+
+#define GEN_INIT_CONSTIDS
+#define HIMBAECHEL_UARCH mistral
+#include "mistral.h"
+
+NEXTPNR_NAMESPACE_BEGIN
+
+namespace mistral {
+
+po::options_description MistralImpl::getUArchOptions()
+{
+    po::options_description specific("Mistral specific options");
+    specific.add_options()("qsf", po::value<std::string>(), "path to QSF constraints file");
+    specific.add_options()("bt", po::value<std::string>(), "bitstream in Mistral text format to write");
+    specific.add_options()("compress-rbf", "generate compressed bitstream");
+    return specific;
+}
+
+void MistralImpl::init_database(Arch *arch)
+{
+    init_uarch_constids(arch);
+    arch->load_partnumber();
+}
+
+void MistralImpl::init(Context *ctx)
+{
+    HimbaechelAPI::init(ctx);
+    create_labs();
+}
+
+void MistralImpl::loadConstraints(const std::string &filename)
+{
+    auto in = open_ifstream_and_log_error(filename, "input QSF file");
+    read_qsf(in);
+}
+
+IdString MistralImpl::get_bank_name(BelId bel) const
+{
+    const PadInfoPOD *pad = ctx->get_bel_package_pin(bel);
+    if (!pad)
+        return IdString();
+    auto extra_data = reinterpret_cast<const MistralChipExtraDataPOD *>(ctx->chip_info->extra_data.get());
+    return IdString(extra_data->bank_names[pad->pad_bank]);
+}
+
+bool MistralImpl::isBelLocationValid(BelId bel, bool explain_invalid) const
+{
+    int lab = tile_to_lab.at(bel.tile);
+    if (lab == -1)
+        return true;
+    int alm = ctx->getBelLocation(bel).z / 6;
+    if (ctx->getBelType(bel).in(id_MISTRAL_COMB, id_MISTRAL_MCOMB)) {
+        return is_alm_legal(lab, alm) && check_lab_input_count(lab) && check_mlab_groups(lab);
+    } else {
+        return is_alm_legal(lab, alm) && check_lab_input_count(lab) && is_lab_ctrlset_legal(lab) &&
+               check_mlab_groups(lab);
+    }
+}
+
+void MistralImpl::notifyBelChange(BelId bel, CellInfo *cell)
+{
+    int lab = tile_to_lab.at(bel.tile);
+    // Cell info is not available when loading a pre-placed design, that is resolved in preRoute
+    if (lab == -1 || cell_info.empty())
+        return;
+    update_alm_input_count(lab, ctx->getBelLocation(bel).z / 6, bel, cell);
+}
+
+bool MistralImpl::isValidBelForCellType(IdString cell_type, BelId bel) const
+{
+    // Any combinational cell type can - theoretically - be placed at a combinational ALM bel
+    // The precise legality mechanics will be dealt with in isBelLocationValid.
+    IdString bel_type = ctx->getBelType(bel);
+    if (bel_type == id_MISTRAL_COMB)
+        return is_comb_cell(cell_type);
+    else if (bel_type == id_MISTRAL_MCOMB)
+        return is_comb_cell(cell_type) || (cell_type == id_MISTRAL_MLAB);
+    else if (bel_type == id_MISTRAL_IO)
+        return is_io_cell(cell_type);
+    else if (bel_type == id_MISTRAL_CLKENA)
+        return is_clkbuf_cell(cell_type);
+    else
+        return bel_type == cell_type;
+}
+
+BelBucketId MistralImpl::getBelBucketForCellType(IdString cell_type) const
+{
+    if (is_comb_cell(cell_type) || cell_type == id_MISTRAL_MLAB)
+        return id_MISTRAL_COMB;
+    else if (is_io_cell(cell_type))
+        return id_MISTRAL_IO;
+    else if (is_clkbuf_cell(cell_type))
+        return id_MISTRAL_CLKENA;
+    else
+        return cell_type;
+}
+
+BelBucketId MistralImpl::getBelBucketForBel(BelId bel) const
+{
+    IdString bel_type = ctx->getBelType(bel);
+    if (bel_type == id_MISTRAL_MCOMB)
+        return id_MISTRAL_COMB;
+    else
+        return bel_type;
+}
+
+void MistralImpl::reserve_route(uint32_t lab, WireId dst, int index)
+{
+    // Only allow given uphill pip to drive the wire. Control set muxes are created in same order as in the control set
+    auto &blocked_pips = labs.at(lab).blocked_pips;
+    blocked_pips.resize(chip_tile_info(ctx->chip_info, dst.tile).pips.ssize(), false);
+    int i = 0;
+    for (PipId pip : ctx->getPipsUphill(dst)) {
+        NPNR_ASSERT(pip.tile == dst.tile);
+        blocked_pips.at(pip.index) = (i++ != index);
+    }
+    NPNR_ASSERT(index < i);
+}
+
+bool MistralImpl::checkPipAvail(PipId pip) const
+{
+    int lab = tile_to_lab.at(pip.tile);
+    if (lab == -1)
+        return true;
+    auto &blocked_pips = labs.at(lab).blocked_pips;
+    return blocked_pips.empty() || !blocked_pips.at(pip.index);
+}
+
+bool MistralImpl::wires_connected(WireId src, WireId dst) const
+{
+    for (PipId pip : ctx->getPipsUphill(dst))
+        if (ctx->getPipSrcWire(pip) == src)
+            return ctx->getBoundPipNet(pip) != nullptr;
+    return false;
+}
+
+void MistralImpl::assign_cell_info()
+{
+    ctx->assignArchInfo(); // sets flat_index
+    cell_info.clear();
+    cell_info.resize(ctx->cells.size());
+    for (auto &cell : ctx->cells) {
+        CellInfo *ci = cell.second.get();
+        if (is_comb_cell(ci->type) || ci->type.in(id_MISTRAL_BUF, id_MISTRAL_MLAB))
+            assign_comb_info(ci);
+        else if (ci->type == id_MISTRAL_FF)
+            assign_ff_info(ci);
+    }
+}
+
+void MistralImpl::configurePlacerHeap(PlacerHeapCfg &cfg)
+{
+    cfg.ioBufTypes.insert(id_MISTRAL_IO);
+    cfg.ioBufTypes.insert(id_MISTRAL_IB);
+    cfg.ioBufTypes.insert(id_MISTRAL_OB);
+    cfg.cellGroups.emplace_back();
+    cfg.cellGroups.back().insert({id_MISTRAL_COMB});
+    cfg.cellGroups.back().insert({id_MISTRAL_FF});
+
+    // The Cyclone V is asymmetrical enough that it's somewhat beneficial to prefer connecting things horizontally.
+    cfg.hpwl_scale_x = 1;
+    cfg.hpwl_scale_y = 2;
+
+    cfg.beta = 0.5; // TODO: find a good value of beta for sensible ALM spreading
+    cfg.criticalityExponent = 7;
+}
+
+void MistralImpl::preRoute()
+{
+    if (cell_info.empty())
+        assign_cell_info();
+
+    lab_pre_route();
+
+    route_globals();
+}
+
+void MistralImpl::postRoute()
+{
+    const ArchArgs &args = ctx->args;
+    if (args.options.count("bt"))
+        write_bitstream(args.options.at("bt").as<std::string>());
+}
+
+CellPinState MistralImpl::get_pin_state(const CellInfo *cell, IdString port) const
+{
+    auto fnd_cell = pin_states.find(cell->name);
+    if (fnd_cell == pin_states.end())
+        return PIN_SIG;
+    auto fnd = fnd_cell->second.find(port);
+    if (fnd != fnd_cell->second.end())
+        return fnd->second;
+    else
+        return PIN_SIG;
+}
+
+namespace {
+struct MistralArch : HimbaechelArch
+{
+    MistralArch() : HimbaechelArch("mistral") {};
+    bool match_device(const std::string &device) override
+    {
+        return device.size() > 3 &&
+               (device.substr(0, 3) == "5CE" || device.substr(0, 3) == "5CG" || device.substr(0, 3) == "5CS");
+    }
+    std::unique_ptr<HimbaechelAPI> create(const std::string &device) override
+    {
+        return std::make_unique<MistralImpl>();
+    }
+} mistralArch;
+} // namespace
+
+} // namespace mistral
+
+NEXTPNR_NAMESPACE_END

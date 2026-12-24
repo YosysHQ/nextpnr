@@ -19,15 +19,20 @@
 
 #include "design_utils.h"
 #include "log.h"
+#include "mistral.h"
 #include "nextpnr.h"
 #include "util.h"
 
 NEXTPNR_NAMESPACE_BEGIN
+
+namespace mistral {
+
 namespace {
 struct MistralPacker
 {
-    MistralPacker(Context *ctx) : ctx(ctx) {};
+    MistralPacker(Context *ctx, MistralImpl *uarch) : ctx(ctx), uarch(uarch) {};
     Context *ctx;
+    MistralImpl *uarch;
 
     NetInfo *gnd_net, *vcc_net;
 
@@ -51,11 +56,11 @@ struct MistralPacker
         if (net == nullptr || net->driver.cell == nullptr) {
             // Pin is disconnected
             // If a mux value exists already, honour it
-            CellPinState exist_mux = cell->get_pin_state(port);
+            CellPinState exist_mux = uarch->get_pin_state(cell, port);
             if (exist_mux != PIN_SIG)
                 return exist_mux;
             // Otherwise, look up the default value and use that
-            CellPinStyle pin_style = ctx->get_cell_pin_style(cell, port);
+            CellPinStyle pin_style = uarch->get_cell_pin_style(cell, port);
             if ((pin_style & PINDEF_MASK) == PINDEF_0)
                 return PIN_0;
             else if ((pin_style & PINDEF_MASK) == PINDEF_1)
@@ -105,20 +110,20 @@ struct MistralPacker
                 continue;
             }
 
-            CellPinStyle pin_style = ctx->get_cell_pin_style(cell, port_name);
+            CellPinStyle pin_style = uarch->get_cell_pin_style(cell, port_name);
 
             if (req_mux == PIN_INV) {
                 // Pin is inverted. If there is a hard inverter; then use it
                 if (pin_style & PINOPT_INV) {
                     uninvert_port(cell, port_name);
-                    cell->pin_data[port_name].state = PIN_INV;
+                    uarch->pin_states[cell->name][port_name] = PIN_INV;
                 }
             } else if (req_mux == PIN_0 || req_mux == PIN_1) {
                 // Pin is tied to a constant
                 // If there is a hard constant option; use it
                 if ((pin_style & int(req_mux)) == req_mux) {
                     cell->disconnectPort(port_name);
-                    cell->pin_data[port_name].state = req_mux;
+                    uarch->pin_states[cell->name][port_name] = req_mux;
                 } else {
                     cell->disconnectPort(port_name);
                     // There is no hard constant, we need to connect it to the relevant soft-constant net
@@ -172,7 +177,7 @@ struct MistralPacker
             CellInfo *ci = cell.second.get();
             if (ci->type != id_MISTRAL_FF)
                 continue;
-            if (ci->get_pin_state(id_SLOAD) != PIN_0)
+            if (uarch->get_pin_state(ci, id_SLOAD) != PIN_0)
                 continue;
             ci->disconnectPort(id_SDATA);
         }
@@ -236,8 +241,8 @@ struct MistralPacker
                 log_info("Trimming port '%s' as it is unused.\n", ctx->nameOf(port.first));
             } else {
                 // Copy attributes to real IO buffer
-                if (ctx->io_attr.count(port.first)) {
-                    for (auto &kv : ctx->io_attr.at(port.first)) {
+                if (uarch->io_attr.count(port.first)) {
+                    for (auto &kv : uarch->io_attr.at(port.first)) {
                         top_port.cell->attrs[kv.first] = kv.second;
                     }
                 }
@@ -259,7 +264,7 @@ struct MistralPacker
         for (auto &cell : ctx->cells) {
             CellInfo *ci = cell.second.get();
             // Iterate through all IO buffer primitives
-            if (!ctx->is_io_cell(ci->type))
+            if (!uarch->is_io_cell(ci->type))
                 continue;
             // We need all IO constrained at the moment, unconstrained IO are rare enough not to care
             if (!ci->attrs.count(id_LOC))
@@ -268,14 +273,17 @@ struct MistralPacker
             std::string loc = ci->attrs.at(id_LOC).as_string();
             if (loc.compare(0, 4, "PIN_") != 0)
                 log_error("Expecting PIN_-prefixed pin for IO '%s', got '%s'\n", ctx->nameOf(ci), loc.c_str());
-            auto pin_info = ctx->cyclonev->pin_find_name(loc.substr(4));
-            if (pin_info == nullptr)
+            IdString pin = ctx->id(loc);
+            if (ctx->get_package_pin(pin) == nullptr)
                 log_error("IO '%s' is constrained to invalid pin '%s'\n", ctx->nameOf(ci), loc.c_str());
-            BelId bel = ctx->get_io_pin_bel(pin_info);
+            BelId bel = ctx->get_package_pin_bel(pin);
 
             if (bel == BelId()) {
                 log_error("IO '%s' is constrained to pin %s which is not a supported IO pin.\n", ctx->nameOf(ci),
                           loc.c_str());
+            } else if (!ctx->checkBelAvail(bel)) {
+                log_error("IO '%s' is constrained to pin %s which is already used by '%s'\n", ctx->nameOf(ci),
+                          loc.c_str(), ctx->nameOf(ctx->getBoundBelCell(bel)));
             } else {
                 log_info("Constraining IO '%s' to pin %s (bel %s)\n", ctx->nameOf(ci), loc.c_str(),
                          ctx->nameOfBel(bel));
@@ -354,7 +362,7 @@ struct MistralPacker
             CellInfo *ci = cell.second.get();
             if (ci->type != id_MISTRAL_MLAB)
                 continue;
-            auto key = ctx->get_mlab_key(ci, true);
+            auto key = uarch->get_mlab_key(ci, true);
             int key_idx = mlab_keys(key);
             if (key_idx >= int(mlab_groups.size()))
                 mlab_groups.resize(key_idx + 1);
@@ -405,13 +413,13 @@ struct MistralPacker
             // Enables.
             // RDEN[1] is left unconnected.
             if (dbits == 40)
-                ci->pin_data[ctx->id("A1EN")].bel_pins = {ctx->id("WREN[0]")};
+                ci->cell_bel_pins[ctx->id("A1EN")] = {ctx->id("WREN[0]")};
             else
-                ci->pin_data[ctx->id("A1EN")].bel_pins = {ctx->id("WREN[1]")};
-            ci->pin_data[ctx->id("B1EN")].bel_pins = {ctx->id("RDEN[0]")};
+                ci->cell_bel_pins[ctx->id("A1EN")] = {ctx->id("WREN[1]")};
+            ci->cell_bel_pins[ctx->id("B1EN")] = {ctx->id("RDEN[0]")};
 
             // Clocks.
-            ci->pin_data[ctx->id("CLK1")].bel_pins = {ctx->id("CLKIN[0]")};
+            ci->cell_bel_pins[ctx->id("CLK1")] = {ctx->id("CLKIN[0]")};
 
             // Enables left unconnected.
 
@@ -419,20 +427,24 @@ struct MistralPacker
 
             // One could remove the std::max here and the `- bit_offset`s here,
             // because they would cancel out, but I think this way is less confusing.
-            int addr_offset = std::max(12 - std::max(abits, dbits == 40 ? 8L : 9L), 0L);
+            int addr_offset = std::max<int>(12 - std::max<int>(abits, dbits == 40 ? 8L : 9L), 0L);
             int bit_offset = (abits == 13);
             if (abits == 13) {
-                ci->pin_data[ctx->id("A1ADDR[0]")].bel_pins = {ctx->id("DATAAIN[4]")};
-                ci->pin_data[ctx->id("B1ADDR[0]")].bel_pins = {ctx->id("DATABIN[19]")};
+                ci->cell_bel_pins[ctx->id("A1ADDR[0]")] = {ctx->id("DATAAIN[4]")};
+                ci->cell_bel_pins[ctx->id("B1ADDR[0]")] = {ctx->id("DATABIN[19]")};
             }
             for (int bit = bit_offset; bit < abits; bit++) {
-                ci->pin_data[ctx->idf("A1ADDR[%d]", bit)].bel_pins = {
+                ci->cell_bel_pins[ctx->idf("A1ADDR[%d]", bit)] = {
                         ctx->idf("ADDRA[%d]", bit + addr_offset - bit_offset)};
-                ci->pin_data[ctx->idf("B1ADDR[%d]", bit)].bel_pins = {
+                ci->cell_bel_pins[ctx->idf("B1ADDR[%d]", bit)] = {
                         ctx->idf("ADDRB[%d]", bit + addr_offset - bit_offset)};
             }
 
             // Data lines
+            for (auto &port : ci->ports)
+                if (port.first.str(ctx).compare(0, 6, "A1DATA") == 0)
+                    ci->cell_bel_pins[port.first].clear();
+
             std::vector<int> offsets;
             offsets.push_back(0);
             if (abits >= 10 && dbits <= 10) {
@@ -463,8 +475,8 @@ struct MistralPacker
             // because it's a single bit wide...
             if (abits == 13 && dbits == 1) {
                 for (int offset : offsets)
-                    ci->pin_data[ctx->idf("A1DATA")].bel_pins.push_back(ctx->idf("DATAAIN[%d]", offset));
-                ci->pin_data[ctx->idf("B1DATA")].bel_pins = {ctx->idf("DATABOUT[0]")};
+                    ci->cell_bel_pins[ctx->idf("A1DATA")].push_back(ctx->idf("DATAAIN[%d]", offset));
+                ci->cell_bel_pins[ctx->idf("B1DATA")] = {ctx->idf("DATABOUT[0]")};
                 continue;
             }
 
@@ -472,22 +484,21 @@ struct MistralPacker
             bit_offset = dbits == 40 ? 20 : 0;
 
             // Write port
-            for (int bit = 0; bit < std::min(dbits, 20L); bit++)
+            for (int bit = 0; bit < std::min<int>(dbits, 20L); bit++)
                 for (int offset : offsets)
-                    ci->pin_data[ctx->idf("A1DATA[%d]", bit)].bel_pins.push_back(ctx->idf("DATAAIN[%d]", bit + offset));
+                    ci->cell_bel_pins[ctx->idf("A1DATA[%d]", bit)].push_back(ctx->idf("DATAAIN[%d]", bit + offset));
 
             if (dbits == 40)
                 for (int bit = bit_offset; bit < dbits; bit++)
-                    ci->pin_data[ctx->idf("A1DATA[%d]", bit)].bel_pins.push_back(
-                            ctx->idf("DATABIN[%d]", bit - bit_offset));
+                    ci->cell_bel_pins[ctx->idf("A1DATA[%d]", bit)].push_back(ctx->idf("DATABIN[%d]", bit - bit_offset));
 
             // Read port
             if (dbits == 40)
                 for (int bit = 0; bit < 20; bit++)
-                    ci->pin_data[ctx->idf("B1DATA[%d]", bit)].bel_pins = {ctx->idf("DATAAOUT[%d]", bit)};
+                    ci->cell_bel_pins[ctx->idf("B1DATA[%d]", bit)] = {ctx->idf("DATAAOUT[%d]", bit)};
 
             for (int bit = bit_offset; bit < dbits; bit++)
-                ci->pin_data[ctx->idf("B1DATA[%d]", bit)].bel_pins = {ctx->idf("DATABOUT[%d]", bit - bit_offset)};
+                ci->cell_bel_pins[ctx->idf("B1DATA[%d]", bit)] = {ctx->idf("DATABOUT[%d]", bit - bit_offset)};
         }
     }
 
@@ -503,14 +514,18 @@ struct MistralPacker
 };
 }; // namespace
 
-bool Arch::pack()
+void MistralImpl::pack()
 {
-    MistralPacker packer(getCtx());
+    const ArchArgs &args = ctx->args;
+    if (args.options.count("qsf"))
+        loadConstraints(args.options.at("qsf").as<std::string>());
+
+    MistralPacker packer(ctx, this);
     packer.run();
 
-    assignArchInfo();
-
-    return true;
+    assign_cell_info();
 }
+
+} // namespace mistral
 
 NEXTPNR_NAMESPACE_END
