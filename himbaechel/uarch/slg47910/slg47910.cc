@@ -429,8 +429,10 @@ bool SlgImpl::isBelLocationValid(BelId bel, bool explain_invalid) const
         const bool has_second_ff = second_ff != nullptr;
         const NetInfo *second_ff_data = has_second_ff ? second_ff->getPort(id_D) : nullptr;
         const bool uses_primary_ff_output = primary_ff && second_ff_data == primary_ff->getPort(id_Q);
+        const NetInfo *lower_lut_output = lower_lut ? lower_lut->getPort(id_O) : nullptr;
+        const bool uses_lower_lut_output = lower_lut_output != nullptr && second_ff_data == lower_lut_output;
 
-        if (uses_primary_ff_output)
+        if (uses_primary_ff_output || uses_lower_lut_output)
             second_ff_data = nullptr;
 
         int xi_users = int(carry != nullptr) + int(mux != nullptr) + int(primary_ff_data || second_ff_data);
@@ -442,8 +444,11 @@ bool SlgImpl::isBelLocationValid(BelId bel, bool explain_invalid) const
             return fail("two cells want one slice's XI");
 
         // Only one signal can leave through xMUX per slice.
+        // A lower LUT that drives only this slice's second FF uses MUX_OXQ internally, not xMUX.
+        const bool lower_lut_drives_only_second_ff = uses_lower_lut_output && lower_lut_output->users.entries() == 1;
+        const bool lower_lut_uses_xmux = lower_lut != nullptr && !lower_lut_drives_only_second_ff;
         int xmux_users =
-                int(second_ff != nullptr) + int(carry != nullptr) + int(mux != nullptr) + int(lower_lut != nullptr);
+                int(second_ff != nullptr) + int(carry != nullptr) + int(mux != nullptr) + int(lower_lut_uses_xmux);
 
         const bool has_xmux_conflict = xmux_users > 1;
         if (has_xmux_conflict)

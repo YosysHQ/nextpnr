@@ -781,10 +781,10 @@ void SlgImpl::fold_constant_inputs()
     }
 }
 
-// Pair LUTs that share an input and use at most five distinct nets.
+// Pair LUTs that use at most five distinct nets.
 // Remap both truth tables to use the same inputs.
-// When I5 is high, the upper LUT drives the normal output and the lower LUT drives xMUX (OX0).
-// Only the upper LUT can keep its FF.
+// When I5 is high, the upper LUT drives the normal output and the lower LUT drives xMUX (OX0)
+// or the slice's second flip-flop (OXQ) if the lower LUT drives only that FF.
 // Keep the LUTs that drive pads separate.
 void SlgImpl::pair_luts()
 {
@@ -808,7 +808,7 @@ void SlgImpl::pair_luts()
         if (is_unclustered)
             return true;
         const bool is_cluster_root = cell->cluster == cell->name;
-        if (!is_cluster_root)
+        if (!is_cluster_root || cell->constr_children.size() > 1)
             return false;
 
         for (const CellInfo *child : cell->constr_children) {
@@ -818,6 +818,41 @@ void SlgImpl::pair_luts()
         }
 
         return true;
+    };
+
+    auto own_ff = [&](const CellInfo *cell) -> CellInfo * {
+        const bool is_cluster_root = cell->cluster == cell->name;
+        if (!is_cluster_root || cell->constr_children.size() != 1)
+            return nullptr;
+        CellInfo *child = cell->constr_children.front();
+        return child->type == id_SLG_FF ? child : nullptr;
+    };
+
+    auto ffs_compatible = [&](const CellInfo *first, const CellInfo *second) {
+        const bool same_clock = first->getPort(id_CLK) == second->getPort(id_CLK);
+        const bool same_enable = first->getPort(id_CE) == second->getPort(id_CE);
+        const bool same_reset = first->getPort(id_R) == second->getPort(id_R);
+        const bool same_reset_mode = !first->getPort(id_R) || has_async_reset(first) == has_async_reset(second);
+        return same_clock && same_enable && same_reset && same_reset_mode;
+    };
+
+    // A lower LUT with its own FF uses MUX_OXQ internally, so OFF.Q takes xMUX
+    // and the lower LUT cannot also drive other fabric sinks.
+    auto can_be_lower = [&](const CellInfo *cell) {
+        const CellInfo *ff = own_ff(cell);
+        if (ff == nullptr)
+            return true;
+        const NetInfo *out = cell->getPort(id_O);
+        return out != nullptr && out->users.entries() == 1;
+    };
+
+    auto can_share_slice = [&](const CellInfo *first, const CellInfo *second) {
+        const CellInfo *first_ff = own_ff(first);
+        const CellInfo *second_ff = own_ff(second);
+        const bool both_have_ffs = first_ff != nullptr && second_ff != nullptr;
+        if (!both_have_ffs)
+            return true;
+        return ffs_compatible(first_ff, second_ff) && (can_be_lower(first) || can_be_lower(second));
     };
 
     auto is_pairable = [&](CellInfo *cell) {
@@ -902,68 +937,21 @@ void SlgImpl::pair_luts()
     };
 
     int pair_count = 0;
+    int dual_ff_pair_count = 0;
     std::set<const CellInfo *> paired;
     std::vector<CellInfo *> luts;
 
-    for (auto &[name, cell] : ctx->cells) {
-        const bool can_share_slice = is_pairable(cell.get());
-        if (can_share_slice)
-            luts.push_back(cell.get());
-    }
+    auto commit_pair = [&](CellInfo *first, CellInfo *second) {
+        const CellInfo *first_ff = own_ff(first);
+        const CellInfo *second_ff = own_ff(second);
+        bool keep_first_on_top = true;
+        if (first_ff != nullptr && second_ff != nullptr)
+            keep_first_on_top = can_be_lower(second);
+        else
+            keep_first_on_top = (first_ff != nullptr || second_ff == nullptr);
 
-    for (CellInfo *lut : luts) {
-        const bool is_already_paired = paired.count(lut) != 0;
-        if (is_already_paired)
-            continue;
-
-        std::vector<NetInfo *> lut_inputs = inputs(lut);
-        CellInfo *best_partner = nullptr;
-        int most_shared_inputs = 0;
-
-        // Maximum net fanout considered when searching for LUT partners.
-        constexpr int MAX_PAIRING_FANOUT = 64;
-        for (NetInfo *net : lut_inputs) {
-            const bool is_high_fanout = net->users.entries() > MAX_PAIRING_FANOUT;
-            if (is_high_fanout)
-                continue;
-
-            for (auto &user : net->users) {
-                CellInfo *partner = user.cell;
-                const bool can_pair = partner != lut && paired.count(partner) == 0 && is_pairable(partner);
-
-                if (!can_pair)
-                    continue;
-
-                const bool both_have_ffs = lut->cluster != ClusterId() && partner->cluster != ClusterId();
-
-                if (both_have_ffs)
-                    continue;
-
-                std::vector<NetInfo *> partner_inputs = inputs(partner);
-                int shared_inputs = 0;
-
-                for (NetInfo *net : partner_inputs) {
-                    shared_inputs += std::find(lut_inputs.begin(), lut_inputs.end(), net) != lut_inputs.end();
-                }
-
-                const int distinct_inputs = int(lut_inputs.size() + partner_inputs.size()) - shared_inputs;
-                const bool is_better_pair = distinct_inputs <= LUT5_INPUTS && shared_inputs > most_shared_inputs;
-
-                if (is_better_pair) {
-                    best_partner = partner;
-                    most_shared_inputs = shared_inputs;
-                }
-            }
-        }
-
-        const bool has_partner = best_partner != nullptr;
-        if (!has_partner)
-            continue;
-
-        const bool keep_lut_on_top = (lut->cluster != ClusterId() || best_partner->cluster == ClusterId());
-
-        CellInfo *upper = keep_lut_on_top ? lut : best_partner;
-        CellInfo *lower = keep_lut_on_top ? best_partner : lut;
+        CellInfo *upper = keep_first_on_top ? first : second;
+        CellInfo *lower = keep_first_on_top ? second : first;
         std::vector<NetInfo *> combined_inputs = inputs(upper);
 
         for (NetInfo *net : inputs(lower)) {
@@ -984,21 +972,260 @@ void SlgImpl::pair_luts()
             upper->constr_z = 0;
         }
 
+        CellInfo *lower_ff = own_ff(lower);
+        lower->constr_children.clear();
         lower->type = id_SLG_LUTL;
         lower->cluster = upper->name;
         lower->constr_abs_z = false;
         lower->constr_z = LUTL_Z;
         upper->constr_children.push_back(lower);
 
+        if (lower_ff != nullptr) {
+            lower_ff->cluster = upper->name;
+            lower_ff->constr_abs_z = false;
+            lower_ff->constr_z = OFF_Z;
+            upper->constr_children.push_back(lower_ff);
+            dual_ff_pair_count++;
+        }
+
         paired.insert(upper);
         paired.insert(lower);
-
         pair_count++;
+    };
+
+    for (auto &[name, cell] : ctx->cells) {
+        const bool can_share = is_pairable(cell.get());
+        if (can_share)
+            luts.push_back(cell.get());
+    }
+
+    // Pass 0: pair LUTs with identical input sets in O(N log N), regardless of net fanout.
+    // Sharing 100% of inputs adds zero routing pins to the slice.
+    std::map<std::vector<NetInfo *>, std::vector<CellInfo *>> by_exact_inputs;
+    for (CellInfo *lut : luts) {
+        std::vector<NetInfo *> key = inputs(lut);
+        std::sort(key.begin(), key.end());
+        by_exact_inputs[std::move(key)].push_back(lut);
+    }
+    for (auto &[key, group] : by_exact_inputs) {
+        for (size_t i = 0; i < group.size(); i++) {
+            CellInfo *first = group[i];
+            if (paired.count(first) != 0)
+                continue;
+            CellInfo *best_partner = nullptr;
+            for (size_t j = i + 1; j < group.size(); j++) {
+                CellInfo *second = group[j];
+                if (paired.count(second) != 0 || !can_share_slice(first, second))
+                    continue;
+                best_partner = second;
+                // Prefer pairing two FF-less LUTs or two FF-bearing LUTs together.
+                if ((own_ff(first) != nullptr) == (own_ff(second) != nullptr))
+                    break;
+            }
+            if (best_partner != nullptr)
+                commit_pair(first, best_partner);
+        }
+    }
+
+    // Pass 1: pair remaining LUTs that share at least one input net.
+    for (CellInfo *lut : luts) {
+        const bool is_already_paired = paired.count(lut) != 0;
+        if (is_already_paired)
+            continue;
+
+        std::vector<NetInfo *> lut_inputs = inputs(lut);
+        CellInfo *best_partner = nullptr;
+        int most_shared_inputs = 0;
+        int fewest_distinct_inputs = LUT5_INPUTS + 1;
+
+        // Maximum net fanout considered when searching for partial-overlap LUT partners.
+        constexpr int MAX_PAIRING_FANOUT = 256;
+        for (NetInfo *net : lut_inputs) {
+            const bool is_high_fanout = net->users.entries() > MAX_PAIRING_FANOUT;
+            if (is_high_fanout)
+                continue;
+
+            for (auto &user : net->users) {
+                CellInfo *partner = user.cell;
+                const bool can_pair = partner != lut && paired.count(partner) == 0 && is_pairable(partner) &&
+                                      can_share_slice(lut, partner);
+
+                if (!can_pair)
+                    continue;
+
+                std::vector<NetInfo *> partner_inputs = inputs(partner);
+                int shared_inputs = 0;
+
+                for (NetInfo *partner_net : partner_inputs) {
+                    shared_inputs += std::find(lut_inputs.begin(), lut_inputs.end(), partner_net) != lut_inputs.end();
+                }
+
+                const int distinct_inputs = int(lut_inputs.size() + partner_inputs.size()) - shared_inputs;
+                const bool fits = distinct_inputs <= LUT5_INPUTS && shared_inputs > 0;
+                const bool is_better_pair =
+                        fits && (shared_inputs > most_shared_inputs ||
+                                 (shared_inputs == most_shared_inputs && distinct_inputs < fewest_distinct_inputs));
+
+                if (is_better_pair) {
+                    best_partner = partner;
+                    most_shared_inputs = shared_inputs;
+                    fewest_distinct_inputs = distinct_inputs;
+                }
+            }
+        }
+
+        const bool has_partner = best_partner != nullptr;
+        if (!has_partner)
+            continue;
+
+        commit_pair(lut, best_partner);
+    }
+
+    // Pass 2: if slice demand still approaches device capacity, pack disjoint-input LUTs
+    // whose combined inputs fit within the five shared slice pins.
+    int total_sites = 0;
+    for (BelId bel : ctx->getBels())
+        total_sites += ctx->getBelType(bel) == id_SLG_CARRY && ctx->getBelLocation(bel).z == CARRY_Z;
+
+    int lut_count = 0;
+    int unpaired_ffs = 0;
+    int carry_bits = 0;
+    int muxf8_count = 0;
+    int ram_sites = 0;
+    for (auto &[name, cell] : ctx->cells) {
+        carry_bits += cell->type == id_SLG_CARRY;
+        muxf8_count += cell->type == id_SLG_MUXF8;
+        ram_sites += cell->type == id_SLG_RAM;
+
+        const bool is_in_full_site_cluster =
+                cell->cluster != ClusterId() && getClusterRootCell(cell->cluster)->type.in(id_SLG_CARRY, id_SLG_MUXF8);
+        if (is_in_full_site_cluster)
+            continue;
+        lut_count += cell->type == id_SLG_LUT;
+        unpaired_ffs += cell->type == id_SLG_FF &&
+                        (cell->cluster == ClusterId() || getClusterRootCell(cell->cluster)->type != id_SLG_LUT);
+    }
+
+    const int carry_sites = (carry_bits + SLICES_PER_SITE - 1) / SLICES_PER_SITE;
+    const int available_sites = std::max(total_sites - carry_sites - muxf8_count - ram_sites, 0);
+    const int available_slices = available_sites * SLICES_PER_SITE;
+    const int target_slices = (available_slices * 85) / 100;
+    int required_slices = lut_count + (unpaired_ffs + 1) / 2;
+    int disjoint_pair_count = 0;
+
+    if (required_slices > target_slices) {
+        auto distinct_input_count = [&](CellInfo *first, CellInfo *second) {
+            std::vector<NetInfo *> first_nets = inputs(first);
+            std::vector<NetInfo *> second_nets = inputs(second);
+            int shared = 0;
+            for (NetInfo *net : second_nets)
+                shared += std::find(first_nets.begin(), first_nets.end(), net) != first_nets.end();
+            return int(first_nets.size() + second_nets.size()) - shared;
+        };
+
+        auto directly_feeds = [&](CellInfo *first, CellInfo *second) {
+            const NetInfo *first_out = first->getPort(id_O);
+            const NetInfo *second_out = second->getPort(id_O);
+            for (NetInfo *net : inputs(second))
+                if (net == first_out)
+                    return true;
+            for (NetInfo *net : inputs(first))
+                if (net == second_out)
+                    return true;
+            return false;
+        };
+
+        // First try pairing LUTs that feed the same consumer cell so they stay close in placement.
+        std::map<const CellInfo *, std::vector<CellInfo *>> by_consumer;
+        for (CellInfo *lut : luts) {
+            if (paired.count(lut) != 0)
+                continue;
+            const int in_count = int(inputs(lut).size());
+            if (in_count >= LUT5_INPUTS)
+                continue;
+            const NetInfo *out = lut->getPort(id_O);
+            if (!out)
+                continue;
+            for (auto &user : out->users) {
+                const CellInfo *consumer = user.cell;
+                if (consumer->type == id_SLG_FF && own_ff(lut) == consumer)
+                    continue;
+                by_consumer[consumer].push_back(lut);
+            }
+        }
+
+        for (auto &[consumer, group] : by_consumer) {
+            if (required_slices <= target_slices)
+                break;
+            for (size_t i = 0; i < group.size() && required_slices > target_slices; i++) {
+                CellInfo *first = group[i];
+                if (paired.count(first) != 0)
+                    continue;
+                for (size_t j = i + 1; j < group.size(); j++) {
+                    CellInfo *second = group[j];
+                    if (paired.count(second) != 0 || second == first)
+                        continue;
+                    if (distinct_input_count(first, second) > LUT5_INPUTS)
+                        continue;
+                    if (directly_feeds(first, second) || !can_share_slice(first, second))
+                        continue;
+                    commit_pair(first, second);
+                    disjoint_pair_count++;
+                    required_slices--;
+                    break;
+                }
+            }
+        }
+
+        // If slice demand still exceeds the target, pair remaining small LUTs by complementary size.
+        if (required_slices > target_slices) {
+            std::vector<CellInfo *> buckets[LUT5_INPUTS];
+            for (CellInfo *lut : luts) {
+                if (paired.count(lut) != 0)
+                    continue;
+                const int in_count = int(inputs(lut).size());
+                if (in_count > 0 && in_count < LUT5_INPUTS)
+                    buckets[in_count].push_back(lut);
+            }
+
+            // Pair largest inputs with their tightest complement first: (4,1), (3,2), (3,1), (2,2), (2,1), (1,1).
+            static const std::pair<int, int> size_pairs[] = {{4, 1}, {3, 2}, {3, 1}, {2, 2}, {2, 1}, {1, 1}};
+            for (auto [large_size, small_size] : size_pairs) {
+                if (required_slices <= target_slices)
+                    break;
+                auto &large_bucket = buckets[large_size];
+                auto &small_bucket = buckets[small_size];
+                for (CellInfo *first : large_bucket) {
+                    if (required_slices <= target_slices)
+                        break;
+                    if (paired.count(first) != 0)
+                        continue;
+                    CellInfo *best_partner = nullptr;
+                    for (CellInfo *second : small_bucket) {
+                        if (second == first || paired.count(second) != 0)
+                            continue;
+                        if (directly_feeds(first, second) || !can_share_slice(first, second))
+                            continue;
+                        best_partner = second;
+                        // Prefer pairing two FF-less LUTs or two LUTs with the same FF presence first.
+                        const bool same_ff_kind = (own_ff(first) != nullptr) == (own_ff(second) != nullptr);
+                        if (same_ff_kind)
+                            break;
+                    }
+                    if (best_partner != nullptr) {
+                        commit_pair(first, best_partner);
+                        disjoint_pair_count++;
+                        required_slices--;
+                    }
+                }
+            }
+        }
     }
 
     const bool has_lut_pairs = pair_count != 0;
     if (has_lut_pairs)
-        log_info("slg47910: %d pairs of LUTs share a slice\n", pair_count);
+        log_info("slg47910: %d pairs of LUTs share a slice (%d dual-FF, %d disjoint)\n", pair_count, dual_ff_pair_count,
+                 disjoint_pair_count);
 }
 
 static bool is_lut_memory(IdString type)
