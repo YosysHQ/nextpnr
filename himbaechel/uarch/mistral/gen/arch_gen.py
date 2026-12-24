@@ -102,16 +102,166 @@ class BelZ(IntEnum):
     HPS_TEST = 0
     HPS_TPIU_TRACE = 0
 
-def create_lab(cv, tt, ports, comb_type="MISTRAL_COMB"):
-    for alm in range(10):
-        alm_z = alm * 6
-        for i in range(2):
-            tt.create_bel(f"ALM{alm}_COMB{i}", comb_type, z=alm_z + BelZ.COMB0 + i)
-        for i in range(4):
-            tt.create_bel(f"ALM{alm}_FF{i}", "MISTRAL_FF", z=alm_z + BelZ.FF0 + i)
+# Create wire if it does not exist already, and return its name
+def add_wire(tt, name, wire_type):
+    if not tt.has_wire(name):
+        tt.create_wire(name, wire_type)
+    return name
+
+class Lab:
+    def __init__(self, is_mlab):
+        self.is_mlab = is_mlab
+        self.clk_wires = []
+        self.ena_wires = []
+        self.aclr_wires = []
+        self.sclr_wire = None
+        self.sload_wire = None
+
+def create_alm(cv, tt, ports, z, lab):
+    block_type = "MLAB" if lab.is_mlab else "LAB"
+    sel_clk, sel_ena, sel_aclr, sel_ef = [], [], [], []
+    comb_out, ff_in, ff_out = [], [], []
+    # Create the control set and E/F selection - which is per pair of FF
+    for i in range(2):
+        # Wires
+        sel_clk.append(add_wire(tt, f"CLK{'B' if i else 'T'}[{z}]", "LAB_CLK"))
+        sel_ena.append(add_wire(tt, f"ENA{'B' if i else 'T'}[{z}]", "LAB_ENA"))
+        sel_aclr.append(add_wire(tt, f"ACLR{'B' if i else 'T'}[{z}]", "LAB_ACLR"))
+        sel_ef.append(add_wire(tt, f"{'B' if i else 'T'}EF[{z}]", "LAB_EF"))
+        # Muxes - three CLK/ENA per LAB, two ACLR
+        for j in range(3):
+            tt.create_pip(lab.clk_wires[j], sel_clk[i])
+            tt.create_pip(lab.ena_wires[j], sel_ena[i])
+            if j < 2:
+                tt.create_pip(lab.aclr_wires[j], sel_aclr[i])
+        # E/F pips
+        # Note that the F choice is mirrored, F from the other half is picked
+        tt.create_pip(ports.get_port(block_type, z, "E1" if i else "E0"), sel_ef[i])
+        tt.create_pip(ports.get_port(block_type, z, "F0" if i else "F1"), sel_ef[i])
+
+    # Create the combinational part of ALMs.
+    # There are two of these, for the two LUT outputs, and these also contain the carry chain and associated logic
+    # Each one has all 8 ALM inputs as input pins. In many cases only a subset of these are used; depending on mode;
+    # and the bel-cell pin mappings are used to handle this post-placement without losing flexibility
+    for i in range(2):
+        # Carry/share wires are a bit tricky due to all the different permutations
+        if z == 0 and i == 0:
+            carry_in = add_wire(tt, "CI", "CARRY")
+            share_in = add_wire(tt, "SHAREIN", "SHARE")
+            # Carry is split at tile boundary (TTO_DIS bit), add a PIP to represent this.
+            # TODO: what about BTO_DIS, in the middle of the LAB?
+            tt.create_pip(add_wire(tt, "CO_ABOVE", "CARRY"), carry_in)
+            tt.create_pip(add_wire(tt, "SHAREOUT_ABOVE", "SHARE"), share_in)
+        else:
+            # Output from last combinational unit
+            carry_in = add_wire(tt, f"CARRY[{(z * 2 + i) - 1}]", "CARRY")
+            share_in = add_wire(tt, f"SHARE[{(z * 2 + i) - 1}]", "SHARE")
+
+        if z == 9 and i == 1:
+            carry_out = add_wire(tt, "CO", "CARRY")
+            share_out = add_wire(tt, "SHAREOUT", "SHARE")
+        else:
+            carry_out = add_wire(tt, f"CARRY[{z * 2 + i}]", "CARRY")
+            share_out = add_wire(tt, f"SHARE[{z * 2 + i}]", "SHARE")
+
+        bel = tt.create_bel(f"ALM{z}_COMB{i}", "MISTRAL_MCOMB" if lab.is_mlab else "MISTRAL_COMB",
+                            z=z * 6 + BelZ.COMB0 + i)
+        # LUT/MUX inputs
+        tt.add_bel_pin(bel, "A", ports.get_port(block_type, z, "A"), PinType.INPUT)
+        tt.add_bel_pin(bel, "B", ports.get_port(block_type, z, "B"), PinType.INPUT)
+        tt.add_bel_pin(bel, "C", ports.get_port(block_type, z, "C"), PinType.INPUT)
+        tt.add_bel_pin(bel, "D", ports.get_port(block_type, z, "D"), PinType.INPUT)
+        tt.add_bel_pin(bel, "E0", ports.get_port(block_type, z, "E0"), PinType.INPUT)
+        tt.add_bel_pin(bel, "E1", ports.get_port(block_type, z, "E1"), PinType.INPUT)
+        tt.add_bel_pin(bel, "F0", ports.get_port(block_type, z, "F0"), PinType.INPUT)
+        tt.add_bel_pin(bel, "F1", ports.get_port(block_type, z, "F1"), PinType.INPUT)
+        # Carry/share chain
+        tt.add_bel_pin(bel, "CI", carry_in, PinType.INPUT)
+        tt.add_bel_pin(bel, "SHAREIN", share_in, PinType.INPUT)
+        tt.add_bel_pin(bel, "CO", carry_out, PinType.OUTPUT)
+        tt.add_bel_pin(bel, "SHAREOUT", share_out, PinType.OUTPUT)
+        # Combinational output
+        comb_out.append(add_wire(tt, f"COMBOUT[{z * 2 + i}]", "COMBOUT"))
+        tt.add_bel_pin(bel, "COMBOUT", comb_out[i], PinType.OUTPUT)
+        if lab.is_mlab:
+            # Write address - shared between all ALMs in a LAB
+            tt.add_bel_pin(bel, "WA0", ports.get_port(block_type, 2, "F1"), PinType.INPUT)
+            tt.add_bel_pin(bel, "WA1", ports.get_port(block_type, 3, "F1"), PinType.INPUT)
+            tt.add_bel_pin(bel, "WA2", ports.get_port(block_type, 7, "F1"), PinType.INPUT)
+            tt.add_bel_pin(bel, "WA3", ports.get_port(block_type, 6, "F1"), PinType.INPUT)
+            tt.add_bel_pin(bel, "WA4", ports.get_port(block_type, 1, "F1"), PinType.INPUT)
+            # Write clock and enable appear to be based on bottom FF
+            tt.add_bel_pin(bel, "WCLK", sel_clk[1], PinType.INPUT)
+            tt.add_bel_pin(bel, "WE", sel_ena[1], PinType.INPUT)
+
+    # Create the flipflops and associated routing
+    outputs = ["FFT0", "FFT1", "FFB0", "FFB1"]
+    l_outputs = ["FFT1L", "FFB1L"]
+
+    for i in range(4):
+        # FF input, selected by *PKREG*
+        ff_in.append(add_wire(tt, f"FFIN[{(z * 4) + i}]", "FFIN"))
+        tt.create_pip(comb_out[i // 2], ff_in[i])
+        tt.create_pip(sel_ef[i // 2], ff_in[i])
+        # FF bel
+        bel = tt.create_bel(f"ALM{z}_FF{i}", "MISTRAL_FF", z=z * 6 + BelZ.FF0 + i)
+        tt.add_bel_pin(bel, "CLK", sel_clk[i // 2], PinType.INPUT)
+        tt.add_bel_pin(bel, "ENA", sel_ena[i // 2], PinType.INPUT)
+        tt.add_bel_pin(bel, "ACLR", sel_aclr[i // 2], PinType.INPUT)
+        tt.add_bel_pin(bel, "SCLR", lab.sclr_wire, PinType.INPUT)
+        tt.add_bel_pin(bel, "SLOAD", lab.sload_wire, PinType.INPUT)
+        tt.add_bel_pin(bel, "DATAIN", ff_in[i], PinType.INPUT)
+        tt.add_bel_pin(bel, "SDATA", sel_ef[i // 2], PinType.INPUT)
+
+        # FF output
+        ff_out.append(add_wire(tt, f"FFOUT[{(z * 4) + i}]", "FFOUT"))
+        tt.add_bel_pin(bel, "Q", ff_out[i], PinType.OUTPUT)
+        # Output mux (*DFF*)
+        out = ports.get_port(block_type, z, outputs[i])
+        tt.create_pip(ff_out[i], out)
+        tt.create_pip(comb_out[i // 2], out)
+        # 'L' output mux where applicable
+        if i == 1 or i == 3:
+            l_out = ports.get_port(block_type, z, l_outputs[i // 2])
+            tt.create_pip(ff_out[i], l_out)
+            tt.create_pip(comb_out[i // 2], l_out)
+
+    # TODO: MLAB-specific pins
+
+def create_lab(cv, tt, ports, is_mlab=False):
+    lab = Lab(is_mlab)
+    block_type = "MLAB" if is_mlab else "LAB"
+
+    # Create common control set configuration. This is actually a subset of what's possible, but errs on the side of
+    # caution due to incomplete documentation
+
+    # Clocks - hardcode to CLKA choices, as both CLKA and CLKB coming from general routing causes unexpected
+    # permutations
+    for i in range(3):
+        lab.clk_wires.append(add_wire(tt, f"CLK{i}", "LAB_CLK"))
+        tt.create_pip(ports.get_port(block_type, -1, "CLKIN", 0), lab.clk_wires[i])  # dedicated routing
+        tt.create_pip(ports.get_port(block_type, -1, "DATAIN", 0), lab.clk_wires[i]) # general routing
+
+    # Enables - while it looks from the config like there are choices for these, it seems like EN0_SEL actually selects
+    # SCLR not ENA0 and EN1_SEL actually selects SLOAD?
+    lab.ena_wires.append(ports.get_port(block_type, -1, "DATAIN", 2))
+    lab.ena_wires.append(ports.get_port(block_type, -1, "DATAIN", 3))
+    lab.ena_wires.append(ports.get_port(block_type, -1, "DATAIN", 0))
+
+    # ACLRs - only consider general routing for now
+    lab.aclr_wires.append(ports.get_port(block_type, -1, "DATAIN", 3))
+    lab.aclr_wires.append(ports.get_port(block_type, -1, "DATAIN", 2))
+
+    # SCLR and SLOAD - as above it seems like these might be selectable using the "EN*_SEL" bits but play it safe for
+    # now
+    lab.sclr_wire = ports.get_port(block_type, -1, "DATAIN", 3)
+    lab.sload_wire = ports.get_port(block_type, -1, "DATAIN", 1)
+
+    for i in range(10):
+        create_alm(cv, tt, ports, i, lab)
 
 def create_mlab(cv, tt, ports):
-    create_lab(cv, tt, ports, comb_type="MISTRAL_MCOMB")
+    create_lab(cv, tt, ports, is_mlab=True)
 
 def create_gpio(cv, tt, ports):
     for z in range(4):
@@ -312,6 +462,13 @@ def main():
     for wires in nodes.values():
         if len(wires) > 1:
             ch.add_node(wires)
+
+    # Carry/share chain between LABs
+    for x in range(width):
+        for y in range(height - 1):
+            if ch.tile_type_at(x, y).has_wire("CO_ABOVE") and ch.tile_type_at(x, y + 1).has_wire("CO"):
+                ch.add_node([NodeWire(x, y + 1, "CO"), NodeWire(x, y, "CO_ABOVE")])
+                ch.add_node([NodeWire(x, y + 1, "SHAREOUT"), NodeWire(x, y, "SHAREOUT_ABOVE")])
 
     ch.set_speed_grades(sorted({str(m.speed) for m in models}))
     packages = {m.package: m for m in models}
