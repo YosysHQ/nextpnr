@@ -185,6 +185,12 @@ struct MistralBitgen
         } else {
             init = ci->params.at(id_INIT);
         }
+        if (dbits < 5) {
+            Property packed = init;
+            init = Property{0, 10240};
+            for (int i = 0; i < std::min<int>(packed.size(), 8192); i++)
+                init.str.at((i / 4) * 5 + (i % 4)) = packed.str.at(i);
+        }
         for (int bi = 0; bi < 256; bi++)
             cv->bmux_r_set(CycloneV::M10K, pos, CycloneV::RAM, bi, permute_init(init.extract(bi * 40, 40).as_int64()));
     }
