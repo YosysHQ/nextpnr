@@ -22,6 +22,7 @@
 #define IDSTRING_H
 
 #include <string>
+#include "hashlib.h"
 #include "nextpnr_namespaces.h"
 
 NEXTPNR_NAMESPACE_BEGIN
@@ -57,7 +58,17 @@ struct IdString
 
     bool empty() const { return index == 0; }
 
-    unsigned int hash() const { return index; }
+    inline Hasher hash_into(Hasher h) const
+    {
+        h.hash32(index);
+        return h;
+    }
+    inline Hasher hash() const
+    {
+        Hasher h;
+        h.hash32(index);
+        return h;
+    }
 
     template <typename... Args> bool in(Args... args) const
     {

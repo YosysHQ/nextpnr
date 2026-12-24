@@ -145,7 +145,7 @@ bool npnr_context_check_pip_avail_for_net(const Context *ctx, uint64_t pip, NetI
 
 void npnr_context_check(const Context *ctx) { ctx->check(); }
 bool npnr_context_debug(const Context *ctx) { return ctx->debug; }
-int npnr_context_id(const Context *ctx, const char *str) { return ctx->id(str).hash(); }
+int npnr_context_id(const Context *ctx, const char *str) { return ctx->id(str).index; }
 const char *npnr_context_name_of(const Context *ctx, IdString str) { return ctx->nameOf(str); }
 const char *npnr_context_name_of_pip(const Context *ctx, uint64_t pip) { return ctx->nameOfPip(unwrap_pip(pip)); }
 const char *npnr_context_name_of_wire(const Context *ctx, uint64_t wire) { return ctx->nameOfWire(unwrap_wire(wire)); }

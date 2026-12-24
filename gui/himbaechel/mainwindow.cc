@@ -93,9 +93,8 @@ void MainWindow::open_constraints()
 {
     QString filter = QString::fromStdString(ctx->uarch->getConstraintsFilter());
     if (filter.isEmpty()) {
-        QMessageBox::information(
-                this, "Open Constraints",
-                QString::fromStdString("Loading constraints is not implemented."));
+        QMessageBox::information(this, "Open Constraints",
+                                 QString::fromStdString("Loading constraints is not implemented."));
         return;
     }
     QString fileName = QFileDialog::getOpenFileName(this, QString("Open Constraints"), QString(), filter);

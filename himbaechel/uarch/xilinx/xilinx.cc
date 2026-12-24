@@ -53,12 +53,13 @@ struct FFControlSet
     {
         return flags == other.flags && clk == other.clk && ce == other.ce && sr == other.sr;
     };
-    unsigned hash() const
+    Hasher hash_into(Hasher h) const
     {
-        unsigned hash = mkhash(clk.hash(), sr.hash());
-        hash = mkhash(hash, ce.hash());
-        hash = mkhash(hash, flags);
-        return hash;
+        h.hash32(clk.index);
+        h.hash32(sr.index);
+        h.hash32(ce.index);
+        h.hash32(flags);
+        return h;
     }
 };
 
@@ -418,6 +419,60 @@ void XilinxImpl::configurePlacerStatic(PlacerStaticCfg &cfg)
             }
         }
     };
+}
+
+Loc XilinxImpl::getClusterOffset(const CellInfo *cell) const
+{
+    if (cell->type == id_DSP48E1_DSP48E1 && cell->cluster != ClusterId()) {
+        CellInfo *root = ctx->getClusterRootCell(cell->cluster);
+        std::vector<std::pair<CellInfo *, BelId>> placement;
+        if (root->bel != BelId() && getClusterPlacement(cell->cluster, root->bel, placement)) {
+            Loc root_loc = ctx->getBelLocation(root->bel);
+            for (auto &entry : placement) {
+                if (entry.first == cell) {
+                    Loc loc = ctx->getBelLocation(entry.second);
+                    return Loc(loc.x - root_loc.x, loc.y - root_loc.y, 0);
+                }
+            }
+        }
+    }
+    return HimbaechelAPI::getClusterOffset(cell);
+}
+
+int XilinxImpl::next_dsp_tile_y(int x, int y) const
+{
+    for (int dy = 1; dy <= 6; dy++)
+        if (ctx->getBelByLocation(Loc(x, y - dy, BEL_LOWER_DSP)) != BelId())
+            return y - dy;
+    return -1;
+}
+
+bool XilinxImpl::getClusterPlacement(ClusterId cluster, BelId root_bel,
+                                     std::vector<std::pair<CellInfo *, BelId>> &placement) const
+{
+    CellInfo *root = ctx->getClusterRootCell(cluster);
+    if (root->type != id_DSP48E1_DSP48E1)
+        return HimbaechelAPI::getClusterPlacement(cluster, root_bel, placement);
+    placement.clear();
+    Loc loc = ctx->getBelLocation(root_bel);
+    loc.z = root->constr_z;
+    BelId bel = ctx->getBelByLocation(loc);
+    if (bel == BelId() || !ctx->isValidBelForCellType(root->type, bel))
+        return false;
+    placement.emplace_back(root, bel);
+    for (auto child : root->constr_children) {
+        if (child->constr_z == BEL_LOWER_DSP) {
+            loc.y = next_dsp_tile_y(loc.x, loc.y);
+            if (loc.y < 0)
+                return false;
+        }
+        loc.z = child->constr_z;
+        bel = ctx->getBelByLocation(loc);
+        if (bel == BelId() || !ctx->isValidBelForCellType(child->type, bel))
+            return false;
+        placement.emplace_back(child, bel);
+    }
+    return true;
 }
 
 void XilinxImpl::preRoute()

@@ -1007,7 +1007,7 @@ bool GowinImpl::isBelLocationValid(BelId bel, bool explain_invalid) const
     if (!ctx->getBoundBelCell(bel)) {
         return true;
     }
-    switch (bel_type.hash()) {
+    switch (bel_type.index) {
     case ID_LUT4: /* fall-through */
     case ID_DFF:
         return slice_valid(l.x, l.y, l.z / 2);
@@ -1559,7 +1559,7 @@ void GowinImpl::notifyBelChange(BelId bel, CellInfo *cell)
 {
 
     IdString bel_type = ctx->getBelType(bel);
-    switch (bel_type.hash()) {
+    switch (bel_type.index) {
     case ID_LUT4: /* fall-through */
     case ID_DFF:
     case ID_ALU:

@@ -126,7 +126,6 @@ void XC7Packer::pack_carries()
     unsigned muxcy_feed_through_luts = 0;
 
     // Create chains from root MUXCYs
-    pool<IdString> processed_muxcys;
     std::vector<CarryGroup> groups;
     int muxcy_count = 0, xorcy_count = 0;
     for (auto root : root_muxcys) {

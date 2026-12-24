@@ -105,7 +105,7 @@ void GowinPacker::pack_wideluts(void)
         if (is_lut(ci_cursor)) {
             return;
         }
-        switch (ci_cursor->type.hash()) {
+        switch (ci_cursor->type.index) {
         case ID_MUX2_LUT8:
             inputs = mux_inputs[0];
             break;
@@ -154,7 +154,7 @@ void GowinPacker::pack_wideluts(void)
             continue;
         }
         if (ci.type.in(id_MUX2_LUT7, id_MUX2_LUT6, id_MUX2_LUT5)) {
-            switch (ci.type.hash()) {
+            switch (ci.type.index) {
             case ID_MUX2_LUT7:
                 muxes[0].push_back(cell.first);
                 break;

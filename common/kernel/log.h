@@ -56,7 +56,12 @@ enum class LogLevel
 struct loglevel_hash_ops
 {
     static inline bool cmp(LogLevel a, LogLevel b) { return a == b; }
-    static inline unsigned int hash(LogLevel a) { return unsigned(a); }
+    static inline Hasher hash_into(LogLevel a, Hasher h)
+    {
+        h.hash32(uint32_t(a));
+        return h;
+    }
+    HASH_TOP_LOOP_FST(LogLevel a) HASH_TOP_LOOP_SND
 };
 
 extern std::vector<std::pair<std::ostream *, LogLevel>> log_streams;

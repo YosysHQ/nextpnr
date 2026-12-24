@@ -78,7 +78,7 @@ void GowinPacker::check_iologic_placement(CellInfo &ci, Loc iob_loc, int diff /*
 // used.
 bool are_iologic_compatible(CellInfo *ci_0, CellInfo *ci_1)
 {
-    switch (ci_0->type.hash()) {
+    switch (ci_0->type.index) {
     case ID_ODDR:
         return ci_1->type == id_IDDR;
     case ID_ODDRC:
@@ -127,7 +127,7 @@ void GowinPacker::pack_bi_output_iol(CellInfo &ci, std::vector<IdString> &nets_t
     }
     ctx->bindBel(l_bel, &ci, PlaceStrength::STRENGTH_LOCKED);
     std::string out_mode;
-    switch (ci.type.hash()) {
+    switch (ci.type.index) {
     case ID_ODDR:
     case ID_ODDRC:
         out_mode = "ODDRX1";
@@ -159,7 +159,7 @@ void GowinPacker::pack_bi_output_iol(CellInfo &ci, std::vector<IdString> &nets_t
         out_iob->disconnectPort(id_OEN);
         ci.disconnectPort(tx_port);
     } else { // disconnect TXx ports, ignore these nets
-        switch (ci.type.hash()) {
+        switch (ci.type.index) {
         case ID_OSER8:
             ci.disconnectPort(id_TX3);
             ci.disconnectPort(id_TX2); /* fall-through */
@@ -199,7 +199,7 @@ void GowinPacker::pack_single_output_iol(CellInfo &ci, std::vector<IdString> &ne
     }
     ctx->bindBel(l_bel, &ci, PlaceStrength::STRENGTH_LOCKED);
     std::string out_mode;
-    switch (ci.type.hash()) {
+    switch (ci.type.index) {
     case ID_IOLOGICO_EMPTY:
         out_mode = "EMPTY";
         break;
@@ -280,7 +280,7 @@ void GowinPacker::reconnect_ides_outs(CellInfo *ci)
     bool gw5a = gwu.has_5A_IDES();
     int base = gw5a ? 0 : 6;
 
-    switch (ci->type.hash()) {
+    switch (ci->type.index) {
     case ID_IDDR: /* fall-through*/
     case ID_IDDRC:
         ci->renamePort(id_Q1, dest_ports[base]);
@@ -334,7 +334,7 @@ void GowinPacker::pack_ides_iol(CellInfo &ci, std::vector<IdString> &nets_to_rem
     }
     ctx->bindBel(l_bel, &ci, PlaceStrength::STRENGTH_LOCKED);
     std::string in_mode;
-    switch (ci.type.hash()) {
+    switch (ci.type.index) {
     case ID_IOLOGICI_EMPTY:
         in_mode = "EMPTY";
         break;
@@ -453,7 +453,7 @@ void GowinPacker::pack_iem(void)
         NetInfo *vcc_net = ctx->nets.at(ctx->id("$PACKER_VCC")).get();
         NetInfo *vss_net = ctx->nets.at(ctx->id("$PACKER_GND")).get();
         IdString winsize = ctx->id(ci.params.at(id_WINSIZE).as_string());
-        switch (winsize.hash()) {
+        switch (winsize.index) {
         case ID_SMALL:
             iologic->connectPort(id_WINSIZE0, vss_net);
             iologic->connectPort(id_WINSIZE1, vss_net);

@@ -99,7 +99,13 @@ struct DelayKey
     {
         return celltype == other.celltype && from == other.from && to == other.to;
     }
-    unsigned int hash() const { return mkhash(celltype.hash(), mkhash(from.hash(), to.hash())); }
+    inline Hasher hash_into(Hasher h) const
+    {
+        h.hash32(celltype.index);
+        h.hash32(from.index);
+        h.hash32(to.index);
+        return h;
+    }
 };
 
 struct MachXO2Impl : HimbaechelAPI

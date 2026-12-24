@@ -36,7 +36,12 @@ struct CellPortKey
         port = pr.port;
     }
     IdString cell, port;
-    unsigned int hash() const { return mkhash(cell.hash(), port.hash()); }
+    inline Hasher hash_into(Hasher h) const
+    {
+        h.hash32(cell.index);
+        h.hash32(port.index);
+        return h;
+    }
     inline bool operator==(const CellPortKey &other) const { return (cell == other.cell) && (port == other.port); }
     inline bool operator!=(const CellPortKey &other) const { return (cell != other.cell) || (port != other.port); }
     inline bool operator<(const CellPortKey &other) const
@@ -53,7 +58,12 @@ struct ClockDomainKey
     // probably also need something here to deal with constraints
     inline bool is_async() const { return clock == IdString(); }
 
-    unsigned int hash() const { return mkhash(clock.hash(), int(edge)); }
+    inline Hasher hash_into(Hasher h) const
+    {
+        h.hash32(clock.index);
+        h.hash32(int32_t(edge));
+        return h;
+    }
 
     inline bool operator==(const ClockDomainKey &other) const { return (clock == other.clock) && (edge == other.edge); }
 };
@@ -68,7 +78,12 @@ struct ClockDomainPairKey
     {
         return (launch == other.launch) && (capture == other.capture);
     }
-    unsigned int hash() const { return mkhash(launch, capture); }
+    inline Hasher hash_into(Hasher h) const
+    {
+        h.hash32(launch);
+        h.hash32(capture);
+        return h;
+    }
 };
 
 struct TimingAnalyser

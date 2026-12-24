@@ -75,17 +75,16 @@ struct XilinxPacker
             return wa != other.wa || wclk != other.wclk || we != other.we || wclk_inv != other.wclk_inv ||
                    memtype != other.memtype;
         }
-        unsigned int hash() const
+        inline Hasher hash_into(Hasher h) const
         {
-            unsigned seed = 0;
-            seed = mkhash(seed, wa.size());
+            h.hash32(wa.size());
             for (auto abit : wa)
-                seed = mkhash(seed, (abit == nullptr ? IdString() : abit->name).hash());
-            seed = mkhash(seed, (wclk == nullptr ? IdString() : wclk->name).hash());
-            seed = mkhash(seed, (we == nullptr ? IdString() : we->name).hash());
-            seed = mkhash(seed, wclk_inv);
-            seed = mkhash(seed, memtype.hash());
-            return seed;
+                h.hash32((abit == nullptr ? IdString() : abit->name).index);
+            h.hash32((wclk == nullptr ? IdString() : wclk->name).index);
+            h.hash32((we == nullptr ? IdString() : we->name).index);
+            h.hash32(wclk_inv);
+            h.hash32(memtype.index);
+            return h;
         }
     };
 

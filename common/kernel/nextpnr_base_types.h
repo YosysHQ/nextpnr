@@ -92,7 +92,13 @@ struct Loc
 
     bool operator==(const Loc &other) const { return (x == other.x) && (y == other.y) && (z == other.z); }
     bool operator!=(const Loc &other) const { return (x != other.x) || (y != other.y) || (z != other.z); }
-    unsigned int hash() const { return mkhash(x, mkhash(y, z)); }
+    Hasher hash_into(Hasher h) const
+    {
+        h.hash32(x);
+        h.hash32(y);
+        h.hash32(z);
+        return h;
+    }
 };
 
 struct BoundingBox

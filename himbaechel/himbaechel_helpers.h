@@ -48,7 +48,12 @@ struct CellTypePort
     {
         return cell_type != other.cell_type || port != other.port;
     }
-    inline unsigned hash() const { return mkhash(cell_type.hash(), port.hash()); }
+    inline Hasher hash_into(Hasher h) const
+    {
+        h.hash32(cell_type.index);
+        h.hash32(port.index);
+        return h;
+    }
     IdString cell_type, port;
 };
 

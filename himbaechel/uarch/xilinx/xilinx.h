@@ -76,7 +76,12 @@ struct SiteIndex
     {
         return (tile < other.tile) || (tile == other.tile && site < other.site);
     }
-    unsigned hash() const { return mkhash(tile, site); }
+    Hasher hash_into(Hasher h) const
+    {
+        h.hash32(tile);
+        h.hash32(site);
+        return h;
+    }
 };
 
 struct XilinxImpl : HimbaechelAPI
@@ -146,6 +151,11 @@ struct XilinxImpl : HimbaechelAPI
 
     void configurePlacerHeap(PlacerHeapCfg &cfg) override;
     void configurePlacerStatic(PlacerStaticCfg &cfg) override;
+
+    Loc getClusterOffset(const CellInfo *cell) const override;
+    bool getClusterPlacement(ClusterId cluster, BelId root_bel,
+                             std::vector<std::pair<CellInfo *, BelId>> &placement) const override;
+    int next_dsp_tile_y(int x, int y) const;
 
     void fixup_placement();
     void fixup_routing();
