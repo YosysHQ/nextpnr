@@ -74,8 +74,8 @@ struct MistralBitgen
         return get_rnode(WireId(tile_by_xy(ctx->chip_info, oein.x, oein.y), oein.wire));
     }
 
-    const auto &combInfo(const CellInfo *cell) const { return uarch->cell_info.at(cell->flat_index).combInfo; }
-    const auto &ffInfo(const CellInfo *cell) const { return uarch->cell_info.at(cell->flat_index).ffInfo; }
+    const auto &combInfo(const CellInfo *cell) const { return uarch->comb_info(cell); }
+    const auto &ffInfo(const CellInfo *cell) const { return uarch->ff_info(cell); }
 
     void options()
     {

@@ -99,7 +99,7 @@ struct FFControlSet
 
 struct MistralCellInfo
 {
-    struct
+    struct CombInfo
     {
         // Store the nets here for fast validity checking (avoids too many map lookups in a hot path)
         std::array<const NetInfo *, 7> lut_in{};
@@ -124,7 +124,7 @@ struct MistralCellInfo
         int mlab_group = -1;
         ControlSig wclk, we;
     } combInfo;
-    struct
+    struct FFInfo
     {
         FFControlSet ctrlset;
         const NetInfo *sdata = nullptr, *datain = nullptr;
@@ -224,6 +224,14 @@ struct MistralImpl : HimbaechelAPI
 
     // Indexed by flat_index, empty until cells are packed
     std::vector<MistralCellInfo> cell_info;
+    inline const MistralCellInfo::CombInfo &comb_info(const CellInfo *cell) const
+    {
+        return cell_info.at(cell->flat_index).combInfo;
+    }
+    inline const MistralCellInfo::FFInfo &ff_info(const CellInfo *cell) const
+    {
+        return cell_info.at(cell->flat_index).ffInfo;
+    }
     idict<dict<IdString, IdString>> mlab_groups;
     void assign_cell_info();
     void assign_comb_info(CellInfo *cell); // lab.cc
