@@ -40,6 +40,12 @@ void MistralImpl::init_database(Arch *arch)
     arch->load_partnumber();
 }
 
+void MistralImpl::init(Context *ctx)
+{
+    HimbaechelAPI::init(ctx);
+    create_labs();
+}
+
 void MistralImpl::loadConstraints(const std::string &filename)
 {
     auto in = open_ifstream_and_log_error(filename, "input QSF file");
@@ -161,40 +167,41 @@ int Arch::getTileBelDimZ(int x, int y) const
     // This seems like a reasonable upper bound
     return 256;
 }
-
-bool Arch::isBelLocationValid(BelId bel, bool explain_invalid) const
-{
-    auto &data = bel_data(bel);
-    if (data.type.in(id_MISTRAL_COMB, id_MISTRAL_MCOMB)) {
-        return is_alm_legal(data.lab_data.lab, data.lab_data.alm) && check_lab_input_count(data.lab_data.lab) &&
-               check_mlab_groups(data.lab_data.lab);
-    } else if (data.type == id_MISTRAL_FF) {
-        return is_alm_legal(data.lab_data.lab, data.lab_data.alm) && check_lab_input_count(data.lab_data.lab) &&
-               is_lab_ctrlset_legal(data.lab_data.lab) && check_mlab_groups(data.lab_data.lab);
-    }
-    return true;
-}
-
-void Arch::update_bel(BelId bel)
-{
-    auto &data = bel_data(bel);
-    if (data.type.in(id_MISTRAL_COMB, id_MISTRAL_MCOMB, id_MISTRAL_FF)) {
-        update_alm_input_count(data.lab_data.lab, data.lab_data.alm);
-    }
-}
 */
+
+bool MistralImpl::isBelLocationValid(BelId bel, bool explain_invalid) const
+{
+    int lab = tile_to_lab.at(bel.tile);
+    if (lab == -1)
+        return true;
+    int alm = ctx->getBelLocation(bel).z / 6;
+    if (ctx->getBelType(bel).in(id_MISTRAL_COMB, id_MISTRAL_MCOMB)) {
+        return is_alm_legal(lab, alm) && check_lab_input_count(lab) && check_mlab_groups(lab);
+    } else {
+        return is_alm_legal(lab, alm) && check_lab_input_count(lab) && is_lab_ctrlset_legal(lab) &&
+               check_mlab_groups(lab);
+    }
+}
+
+void MistralImpl::notifyBelChange(BelId bel, CellInfo *cell)
+{
+    int lab = tile_to_lab.at(bel.tile);
+    // Cell info is not available when loading a pre-placed design, that is resolved in preRoute
+    if (lab == -1 || cell_info.empty())
+        return;
+    update_alm_input_count(lab, ctx->getBelLocation(bel).z / 6, bel, cell);
+}
 
 bool MistralImpl::isValidBelForCellType(IdString cell_type, BelId bel) const
 {
     // Any combinational cell type can - theoretically - be placed at a combinational ALM bel
     // The precise legality mechanics will be dealt with in isBelLocationValid.
     IdString bel_type = ctx->getBelType(bel);
-    // if (bel_type == id_MISTRAL_COMB)
-    //     return is_comb_cell(cell_type);
-    // else if (bel_type == id_MISTRAL_MCOMB)
-    //     return is_comb_cell(cell_type) || (cell_type == id_MISTRAL_MLAB);
-    // else
-    if (bel_type == id_MISTRAL_IO)
+    if (bel_type == id_MISTRAL_COMB)
+        return is_comb_cell(cell_type);
+    else if (bel_type == id_MISTRAL_MCOMB)
+        return is_comb_cell(cell_type) || (cell_type == id_MISTRAL_MLAB);
+    else if (bel_type == id_MISTRAL_IO)
         return is_io_cell(cell_type);
     // else if (bel_type == id_MISTRAL_CLKENA)
     //     return is_clkbuf_cell(cell_type);
@@ -204,10 +211,9 @@ bool MistralImpl::isValidBelForCellType(IdString cell_type, BelId bel) const
 
 BelBucketId MistralImpl::getBelBucketForCellType(IdString cell_type) const
 {
-    // if (is_comb_cell(cell_type) || cell_type == id_MISTRAL_MLAB)
-    //     return id_MISTRAL_COMB;
-    // else
-    if (is_io_cell(cell_type))
+    if (is_comb_cell(cell_type) || cell_type == id_MISTRAL_MLAB)
+        return id_MISTRAL_COMB;
+    else if (is_io_cell(cell_type))
         return id_MISTRAL_IO;
     // else if (is_clkbuf_cell(cell_type))
     //     return id_MISTRAL_CLKENA;
@@ -224,38 +230,45 @@ BelBucketId MistralImpl::getBelBucketForBel(BelId bel) const
         return bel_type;
 }
 
-/*
-void Arch::reserve_route(WireId src, WireId dst)
+void MistralImpl::reserve_route(uint32_t lab, WireId dst, int index)
 {
-    auto &dst_data = wires.at(dst);
-    int idx = -1;
-
-    for (int i = 0; i < int(dst_data.wires_uphill.size()); i++) {
-        if (dst_data.wires_uphill.at(i) == src) {
-            idx = i;
-            break;
-        }
+    // Only allow given uphill pip to drive the wire. Control set muxes are created in same order as in the control set
+    auto &blocked_pips = labs.at(lab).blocked_pips;
+    blocked_pips.resize(chip_tile_info(ctx->chip_info, dst.tile).pips.ssize(), false);
+    int i = 0;
+    for (PipId pip : ctx->getPipsUphill(dst)) {
+        NPNR_ASSERT(pip.tile == dst.tile);
+        blocked_pips.at(pip.index) = (i++ != index);
     }
-
-    NPNR_ASSERT(idx != -1);
-
-    dst_data.flags = WireInfo::RESERVED_ROUTE | unsigned(idx);
+    NPNR_ASSERT(index < i);
 }
 
+bool MistralImpl::checkPipAvail(PipId pip) const
+{
+    int lab = tile_to_lab.at(pip.tile);
+    if (lab == -1)
+        return true;
+    auto &blocked_pips = labs.at(lab).blocked_pips;
+    return blocked_pips.empty() || !blocked_pips.at(pip.index);
+}
+
+/*
 bool Arch::wires_connected(WireId src, WireId dst) const
 {
     PipId pip(src.node, dst.node);
     return getBoundPipNet(pip) != nullptr;
 }
+*/
 
-void Arch::assign_default_pinmap(CellInfo *cell)
+void MistralImpl::assign_default_pinmap(CellInfo *cell) const
 {
     if (cell->type == id_MISTRAL_M10K)
         return; // M10Ks always have a custom pinmap
     for (auto &port : cell->ports) {
-        auto &pinmap = cell->pin_data[port.first].bel_pins;
-        if (!pinmap.empty())
-            continue; // already mapped
+        auto &pinmap = cell->cell_bel_pins[port.first];
+        // if (!pinmap.empty())
+        //     continue; // already mapped
+        pinmap.clear();
         if (is_comb_cell(cell->type) && comb_pinmap.count(port.first))
             pinmap.push_back(comb_pinmap.at(port.first)); // default comb mapping for placer purposes
         else
@@ -263,11 +276,14 @@ void Arch::assign_default_pinmap(CellInfo *cell)
     }
 }
 
-void Arch::assignArchInfo()
+void MistralImpl::assign_cell_info()
 {
-    for (auto &cell : cells) {
+    ctx->assignArchInfo(); // sets flat_index
+    cell_info.clear();
+    cell_info.resize(ctx->cells.size());
+    for (auto &cell : ctx->cells) {
         CellInfo *ci = cell.second.get();
-        if (is_comb_cell(ci->type) || ci->type == id_MISTRAL_MLAB)
+        if (is_comb_cell(ci->type) || ci->type.in(id_MISTRAL_BUF, id_MISTRAL_MLAB))
             assign_comb_info(ci);
         else if (ci->type == id_MISTRAL_FF)
             assign_ff_info(ci);
@@ -275,6 +291,7 @@ void Arch::assignArchInfo()
     }
 }
 
+/*
 BoundingBox Arch::getRouteBoundingBox(WireId src, WireId dst) const
 {
     BoundingBox bounds;
@@ -307,39 +324,27 @@ void MistralImpl::configurePlacerHeap(PlacerHeapCfg &cfg)
     cfg.criticalityExponent = 7;
 }
 
-/*
-bool Arch::route()
+void MistralImpl::preRoute()
 {
+    if (cell_info.empty())
+        assign_cell_info();
+
     lab_pre_route();
 
-    route_globals();
-
-    std::string router = str_or_default(settings, id_router, defaultRouter);
-    bool result;
-    if (router == "router1") {
-        result = router1(getCtx(), Router1Cfg(getCtx()));
-    } else if (router == "router2") {
-        router2(getCtx(), Router2Cfg(getCtx()));
-        result = true;
-    } else {
-        log_error("Mistral architecture does not support router '%s'\n", router.c_str());
-    }
-    getCtx()->attrs[id_step] = std::string("route");
-    archInfoToAttributes();
-    return result;
+    // route_globals();
 }
-*/
 
-/*
-CellPinState ArchCellInfo::get_pin_state(IdString pin) const
+CellPinState MistralImpl::get_pin_state(const CellInfo *cell, IdString port) const
 {
-    auto fnd = pin_data.find(pin);
-    if (fnd != pin_data.end())
-        return fnd->second.state;
+    auto fnd_cell = pin_states.find(cell->name);
+    if (fnd_cell == pin_states.end())
+        return PIN_SIG;
+    auto fnd = fnd_cell->second.find(port);
+    if (fnd != fnd_cell->second.end())
+        return fnd->second;
     else
         return PIN_SIG;
 }
-*/
 
 namespace {
 struct MistralArch : HimbaechelArch

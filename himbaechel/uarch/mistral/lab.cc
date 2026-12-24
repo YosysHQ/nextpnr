@@ -19,6 +19,7 @@
 
 #include "design_utils.h"
 #include "log.h"
+#include "mistral.h"
 #include "nextpnr.h"
 #include "util.h"
 
@@ -27,9 +28,35 @@ NEXTPNR_NAMESPACE_BEGIN
 // This file contains functions related to our custom LAB structure, including creating the LAB bels; checking the
 // legality of LABs; and manipulating LUT inputs and equations
 
+void MistralImpl::create_labs()
+{
+    tile_to_lab.resize(ctx->chip_info->tile_insts.ssize(), -1);
+    for (BelId bel : ctx->getBels()) {
+        IdString type = ctx->getBelType(bel);
+        if (!type.in(id_MISTRAL_COMB, id_MISTRAL_MCOMB, id_MISTRAL_FF))
+            continue;
+        int &lab_idx = tile_to_lab.at(bel.tile);
+        if (lab_idx == -1) {
+            lab_idx = int(labs.size());
+            labs.emplace_back();
+        }
+        auto &lab = labs.at(lab_idx);
+        if (type == id_MISTRAL_MCOMB)
+            lab.is_mlab = true;
+        // 2 COMB, 4 FF per ALM
+        int z = ctx->getBelLocation(bel).z;
+        auto &alm = lab.alms.at(z / 6);
+        if (type == id_MISTRAL_FF)
+            alm.ff_bels.at(z % 6 - 2) = bel;
+        else
+            alm.lut_bels.at(z % 6) = bel;
+    }
+}
+
 // Cell handling and annotation functions
 namespace {
-ControlSig get_ctrlsig(const Context *ctx, const CellInfo *cell, IdString port, bool explicit_const = false)
+ControlSig get_ctrlsig(const Context *ctx, const MistralImpl *uarch, const CellInfo *cell, IdString port,
+                       bool explicit_const = false)
 {
     ControlSig result;
     result.net = cell->getPort(port);
@@ -39,15 +66,12 @@ ControlSig get_ctrlsig(const Context *ctx, const CellInfo *cell, IdString port, 
         CellPinState st = PIN_1;
         result.net = ctx->nets.at((st == PIN_1) ? ctx->id("$PACKER_VCC_NET") : ctx->id("$PACKER_GND_NET")).get();
     }
-    if (cell->pin_data.count(port))
-        result.inverted = cell->pin_data.at(port).state == PIN_INV;
-    else
-        result.inverted = false;
+    result.inverted = (uarch->get_pin_state(cell, port) == PIN_INV);
     return result;
 }
 } // namespace
 
-bool Arch::is_comb_cell(IdString cell_type) const
+bool MistralImpl::is_comb_cell(IdString cell_type) const
 {
     // Return true if a cell is a combinational cell type, to be a placed at a MISTRAL_COMB location
     switch (cell_type.index) {
@@ -65,63 +89,64 @@ bool Arch::is_comb_cell(IdString cell_type) const
     }
 }
 
-dict<IdString, IdString> Arch::get_mlab_key(const CellInfo *cell, bool include_raddr) const
+dict<IdString, IdString> MistralImpl::get_mlab_key(const CellInfo *cell, bool include_raddr) const
 {
     dict<IdString, IdString> key;
     for (auto &port : cell->ports) {
         if (port.first.in(id_A1DATA, id_B1DATA))
             continue;
-        if (!include_raddr && port.first.str(this).find("B1ADDR") == 0)
+        if (!include_raddr && port.first.str(ctx).find("B1ADDR") == 0)
             continue;
         key[port.first] = port.second.net ? port.second.net->name : IdString();
     }
-    if (cell->pin_data.count(id_CLK1) && cell->pin_data.at(id_CLK1).state == PIN_INV)
+    if (get_pin_state(cell, id_CLK1) == PIN_INV)
         key[id_WCLK_INV] = id_Y;
-    if (cell->pin_data.count(id_A1EN) && cell->pin_data.at(id_A1EN).state == PIN_INV)
+    if (get_pin_state(cell, id_A1EN) == PIN_INV)
         key[id_WE_INV] = id_Y;
     return key;
 }
 
-void Arch::assign_comb_info(CellInfo *cell) const
+void MistralImpl::assign_comb_info(CellInfo *cell)
 {
-    cell->combInfo.is_carry = false;
-    cell->combInfo.is_shared = false;
-    cell->combInfo.is_extended = false;
-    cell->combInfo.carry_start = false;
-    cell->combInfo.carry_end = false;
-    cell->combInfo.chain_shared_input_count = 0;
-    cell->combInfo.mlab_group = -1;
+    auto &combInfo = cell_info.at(cell->flat_index).combInfo;
+    combInfo.is_carry = false;
+    combInfo.is_shared = false;
+    combInfo.is_extended = false;
+    combInfo.carry_start = false;
+    combInfo.carry_end = false;
+    combInfo.chain_shared_input_count = 0;
+    combInfo.mlab_group = -1;
 
     if (cell->type == id_MISTRAL_MLAB) {
-        cell->combInfo.wclk = get_ctrlsig(getCtx(), cell, id_CLK1);
-        cell->combInfo.we = get_ctrlsig(getCtx(), cell, id_A1EN, true);
-        cell->combInfo.lut_input_count = 5;
-        cell->combInfo.lut_bits_count = 32;
+        combInfo.wclk = get_ctrlsig(ctx, this, cell, id_CLK1);
+        combInfo.we = get_ctrlsig(ctx, this, cell, id_A1EN, true);
+        combInfo.lut_input_count = 5;
+        combInfo.lut_bits_count = 32;
         for (int i = 0; i < 5; i++)
-            cell->combInfo.lut_in[i] = cell->getPort(idf("B1ADDR[%d]", i));
+            combInfo.lut_in[i] = cell->getPort(ctx->idf("B1ADDR[%d]", i));
         auto key = get_mlab_key(cell);
-        cell->combInfo.mlab_group = mlab_groups(key);
-        cell->combInfo.comb_out = cell->getPort(id_B1DATA);
+        combInfo.mlab_group = mlab_groups(key);
+        combInfo.comb_out = cell->getPort(id_B1DATA);
     } else if (cell->type == id_MISTRAL_ALUT_ARITH) {
-        cell->combInfo.is_carry = true;
-        cell->combInfo.lut_input_count = 5;
-        cell->combInfo.lut_bits_count = 32;
+        combInfo.is_carry = true;
+        combInfo.lut_input_count = 5;
+        combInfo.lut_bits_count = 32;
 
         // This is a special case in terms of naming
         const std::array<IdString, 5> arith_pins{id_A, id_B, id_C, id_D0, id_D1};
         {
             int i = 0;
             for (auto pin : arith_pins) {
-                cell->combInfo.lut_in[i++] = cell->getPort(pin);
+                combInfo.lut_in[i++] = cell->getPort(pin);
             }
         }
 
         const NetInfo *ci = cell->getPort(id_CI);
         const NetInfo *co = cell->getPort(id_CO);
 
-        cell->combInfo.comb_out = cell->getPort(id_SO);
-        cell->combInfo.carry_start = (ci == nullptr) || (ci->driver.cell == nullptr);
-        cell->combInfo.carry_end = (co == nullptr) || (co->users.empty());
+        combInfo.comb_out = cell->getPort(id_SO);
+        combInfo.carry_start = (ci == nullptr) || (ci->driver.cell == nullptr);
+        combInfo.carry_end = (co == nullptr) || (co->users.empty());
 
         // Compute cross-ALM routing sharing - only check the z=0 case inside ALMs
         if (cell->constr_z > 0 && ((cell->constr_z % 2) == 0) && ci) {
@@ -133,81 +158,84 @@ void Arch::assign_comb_info(CellInfo *cell) const
                         continue;
                     const NetInfo *b = prev->getPort(arith_pins[i]);
                     if (a == b)
-                        ++cell->combInfo.chain_shared_input_count;
+                        ++combInfo.chain_shared_input_count;
                 }
             }
         }
 
     } else {
-        cell->combInfo.comb_out = cell->getPort(id_Q);
-        cell->combInfo.lut_input_count = 0;
+        combInfo.comb_out = cell->getPort(id_Q);
+        combInfo.lut_input_count = 0;
         switch (cell->type.index) {
         case ID_MISTRAL_ALUT6:
-            ++cell->combInfo.lut_input_count;
-            cell->combInfo.lut_in[5] = cell->getPort(id_F);
+            ++combInfo.lut_input_count;
+            combInfo.lut_in[5] = cell->getPort(id_F);
             [[fallthrough]];
         case ID_MISTRAL_ALUT5:
-            ++cell->combInfo.lut_input_count;
-            cell->combInfo.lut_in[4] = cell->getPort(id_E);
+            ++combInfo.lut_input_count;
+            combInfo.lut_in[4] = cell->getPort(id_E);
             [[fallthrough]];
         case ID_MISTRAL_ALUT4:
-            ++cell->combInfo.lut_input_count;
-            cell->combInfo.lut_in[3] = cell->getPort(id_D);
+            ++combInfo.lut_input_count;
+            combInfo.lut_in[3] = cell->getPort(id_D);
             [[fallthrough]];
         case ID_MISTRAL_ALUT3:
-            ++cell->combInfo.lut_input_count;
-            cell->combInfo.lut_in[2] = cell->getPort(id_C);
+            ++combInfo.lut_input_count;
+            combInfo.lut_in[2] = cell->getPort(id_C);
             [[fallthrough]];
         case ID_MISTRAL_ALUT2:
-            ++cell->combInfo.lut_input_count;
-            cell->combInfo.lut_in[1] = cell->getPort(id_B);
+            ++combInfo.lut_input_count;
+            combInfo.lut_in[1] = cell->getPort(id_B);
             [[fallthrough]];
         case ID_MISTRAL_BUF: // used to route through to FFs etc
         case ID_MISTRAL_NOT: // used for inverters that map to LUTs
-            ++cell->combInfo.lut_input_count;
-            cell->combInfo.lut_in[0] = cell->getPort(id_A);
+            ++combInfo.lut_input_count;
+            combInfo.lut_in[0] = cell->getPort(id_A);
             [[fallthrough]];
         case ID_MISTRAL_CONST:
             // MISTRAL_CONST is a nextpnr-inserted cell type for 0-input, constant-generating LUTs
             break;
         default:
-            log_error("unexpected combinational cell type %s\n", getCtx()->nameOf(cell->type));
+            log_error("unexpected combinational cell type %s\n", ctx->nameOf(cell->type));
         }
         // Note that this relationship won't hold for extended mode, when that is supported
-        cell->combInfo.lut_bits_count = (1 << cell->combInfo.lut_input_count);
+        combInfo.lut_bits_count = (1 << combInfo.lut_input_count);
     }
-    cell->combInfo.used_lut_input_count = 0;
-    for (int i = 0; i < cell->combInfo.lut_input_count; i++)
-        if (cell->combInfo.lut_in[i])
-            ++cell->combInfo.used_lut_input_count;
+    combInfo.used_lut_input_count = 0;
+    for (int i = 0; i < combInfo.lut_input_count; i++)
+        if (combInfo.lut_in[i])
+            ++combInfo.used_lut_input_count;
 }
 
-void Arch::assign_ff_info(CellInfo *cell) const
+void MistralImpl::assign_ff_info(CellInfo *cell)
 {
-    cell->ffInfo.ctrlset.clk = get_ctrlsig(getCtx(), cell, id_CLK);
-    cell->ffInfo.ctrlset.ena = get_ctrlsig(getCtx(), cell, id_ENA, true);
-    cell->ffInfo.ctrlset.aclr = get_ctrlsig(getCtx(), cell, id_ACLR);
-    cell->ffInfo.ctrlset.sclr = get_ctrlsig(getCtx(), cell, id_SCLR);
-    cell->ffInfo.ctrlset.sload = get_ctrlsig(getCtx(), cell, id_SLOAD);
+    auto &ffInfo = cell_info.at(cell->flat_index).ffInfo;
+    ffInfo.ctrlset.clk = get_ctrlsig(ctx, this, cell, id_CLK);
+    ffInfo.ctrlset.ena = get_ctrlsig(ctx, this, cell, id_ENA, true);
+    ffInfo.ctrlset.aclr = get_ctrlsig(ctx, this, cell, id_ACLR);
+    ffInfo.ctrlset.sclr = get_ctrlsig(ctx, this, cell, id_SCLR);
+    ffInfo.ctrlset.sload = get_ctrlsig(ctx, this, cell, id_SLOAD);
     // If SCLR is used, but SLOAD isn't, then it seems like we need to pretend as if SLOAD is connected GND (so set
     // [BT]SLOAD_EN inside the ALMs, and clear SLOAD_INV)
-    if (cell->ffInfo.ctrlset.sclr.net != nullptr && cell->ffInfo.ctrlset.sload.net == nullptr) {
-        cell->ffInfo.ctrlset.sload.net = nets.at(id("$PACKER_GND_NET")).get();
-        cell->ffInfo.ctrlset.sload.inverted = false;
+    if (ffInfo.ctrlset.sclr.net != nullptr && ffInfo.ctrlset.sload.net == nullptr) {
+        ffInfo.ctrlset.sload.net = ctx->nets.at(ctx->id("$PACKER_GND_NET")).get();
+        ffInfo.ctrlset.sload.inverted = false;
     }
 
-    cell->ffInfo.sdata = cell->getPort(id_SDATA);
-    cell->ffInfo.datain = cell->getPort(id_DATAIN);
+    ffInfo.sdata = cell->getPort(id_SDATA);
+    ffInfo.datain = cell->getPort(id_DATAIN);
 }
 
 // Validity checking functions
-bool Arch::is_alm_legal(uint32_t lab, uint8_t alm) const
+bool MistralImpl::is_alm_legal(uint32_t lab, uint8_t alm) const
 {
     auto &alm_data = labs.at(lab).alms.at(alm);
     // Get cells into an array for fast access
-    std::array<const CellInfo *, 2> luts{getBoundBelCell(alm_data.lut_bels[0]), getBoundBelCell(alm_data.lut_bels[1])};
-    std::array<const CellInfo *, 4> ffs{getBoundBelCell(alm_data.ff_bels[0]), getBoundBelCell(alm_data.ff_bels[1]),
-                                        getBoundBelCell(alm_data.ff_bels[2]), getBoundBelCell(alm_data.ff_bels[3])};
+    std::array<const CellInfo *, 2> luts{ctx->getBoundBelCell(alm_data.lut_bels[0]),
+                                         ctx->getBoundBelCell(alm_data.lut_bels[1])};
+    std::array<const CellInfo *, 4> ffs{
+            ctx->getBoundBelCell(alm_data.ff_bels[0]), ctx->getBoundBelCell(alm_data.ff_bels[1]),
+            ctx->getBoundBelCell(alm_data.ff_bels[2]), ctx->getBoundBelCell(alm_data.ff_bels[3])};
     int used_lut_bits = 0;
 
     int total_lut_inputs = 0;
@@ -217,8 +245,8 @@ bool Arch::is_alm_legal(uint32_t lab, uint8_t alm) const
     for (int i = 0; i < 2; i++) {
         if (!luts[i])
             continue;
-        total_lut_inputs += luts[i]->combInfo.lut_input_count;
-        used_lut_bits += luts[i]->combInfo.lut_bits_count;
+        total_lut_inputs += cell_info.at(luts[i]->flat_index).combInfo.lut_input_count;
+        used_lut_bits += cell_info.at(luts[i]->flat_index).combInfo.lut_bits_count;
     }
     // An ALM only has 64 bits of storage. In theory some of these cases might be legal because of overlap between the
     // two functions, but the current placer is unlikely to stumble upon these cases frequently without anything to
@@ -233,10 +261,10 @@ bool Arch::is_alm_legal(uint32_t lab, uint8_t alm) const
         int shared_lut_inputs = 0;
         // Even though this N^2 search looks inefficient, it's unlikely a set lookup or similar is going to be much
         // better given the low N.
-        for (int i = 0; i < luts[1]->combInfo.lut_input_count; i++) {
-            const NetInfo *sig = luts[1]->combInfo.lut_in[i];
-            for (int j = 0; j < luts[0]->combInfo.lut_input_count; j++) {
-                if (sig == luts[0]->combInfo.lut_in[j]) {
+        for (int i = 0; i < cell_info.at(luts[1]->flat_index).combInfo.lut_input_count; i++) {
+            const NetInfo *sig = cell_info.at(luts[1]->flat_index).combInfo.lut_in[i];
+            for (int j = 0; j < cell_info.at(luts[0]->flat_index).combInfo.lut_input_count; j++) {
+                if (sig == cell_info.at(luts[0]->flat_index).combInfo.lut_in[j]) {
                     ++shared_lut_inputs;
                     break;
                 }
@@ -246,10 +274,12 @@ bool Arch::is_alm_legal(uint32_t lab, uint8_t alm) const
             return false;
     }
 
-    bool carry_mode = (luts[0] && luts[0]->combInfo.is_carry) || (luts[1] && luts[1]->combInfo.is_carry);
+    bool carry_mode = (luts[0] && cell_info.at(luts[0]->flat_index).combInfo.is_carry) ||
+                      (luts[1] && cell_info.at(luts[1]->flat_index).combInfo.is_carry);
 
     // No mixing of carry and non-carry
-    if (luts[0] && luts[1] && luts[0]->combInfo.is_carry != luts[1]->combInfo.is_carry)
+    if (luts[0] && luts[1] &&
+        cell_info.at(luts[0]->flat_index).combInfo.is_carry != cell_info.at(luts[1]->flat_index).combInfo.is_carry)
         return false;
 
     // For each ALM half; check FF control set sharing and input routeability
@@ -259,7 +289,8 @@ bool Arch::is_alm_legal(uint32_t lab, uint8_t alm) const
         bool route_thru_lut_avail = !luts[i] && !carry_mode && (total_lut_inputs < 8) && (used_lut_bits < 64);
         // E/F is available if this LUT is using 3 or fewer inputs - this is conservative and sharing can probably
         // improve this situation. (1 - i) because the F input to EF_SEL is mirrored.
-        bool ef_available = (!luts[1 - i] || (luts[1 - i]->combInfo.used_lut_input_count <= 2));
+        bool ef_available =
+                (!luts[1 - i] || (cell_info.at(luts[1 - i]->flat_index).combInfo.used_lut_input_count <= 2));
         // Control set checking
         bool found_ff = false;
 
@@ -272,20 +303,22 @@ bool Arch::is_alm_legal(uint32_t lab, uint8_t alm) const
                 return false; // TODO: why are these FFs broken?
             if (found_ff) {
                 // Two FFs in the same half with an incompatible control set
-                if (ctrlset != ff->ffInfo.ctrlset)
+                if (ctrlset != cell_info.at(ff->flat_index).ffInfo.ctrlset)
                     return false;
             } else {
-                ctrlset = ff->ffInfo.ctrlset;
+                ctrlset = cell_info.at(ff->flat_index).ffInfo.ctrlset;
             }
             // SDATA must use the E/F input
             // TODO: rare case of two FFs with the same SDATA in the same ALM half
-            if (ff->ffInfo.sdata) {
+            if (cell_info.at(ff->flat_index).ffInfo.sdata) {
                 if (!ef_available)
                     return false;
                 ef_available = false;
             }
             // Find a way of routing the input through fabric, if it's not driven by the LUT
-            if (ff->ffInfo.datain && (!luts[i] || (ff->ffInfo.datain != luts[i]->combInfo.comb_out))) {
+            if (cell_info.at(ff->flat_index).ffInfo.datain &&
+                (!luts[i] ||
+                 (cell_info.at(ff->flat_index).ffInfo.datain != cell_info.at(luts[i]->flat_index).combInfo.comb_out))) {
                 if (route_thru_lut_avail)
                     route_thru_lut_avail = false;
                 else if (ef_available)
@@ -300,40 +333,42 @@ bool Arch::is_alm_legal(uint32_t lab, uint8_t alm) const
     return true;
 }
 
-void Arch::update_alm_input_count(uint32_t lab, uint8_t alm)
+void MistralImpl::update_alm_input_count(uint32_t lab, uint8_t alm, BelId changed_bel, const CellInfo *new_cell)
 {
     // TODO: duplication with above
     auto &alm_data = labs.at(lab).alms.at(alm);
+    auto get_cell = [&](BelId bel) { return (bel == changed_bel) ? new_cell : ctx->getBoundBelCell(bel); };
     // Get cells into an array for fast access
-    std::array<const CellInfo *, 2> luts{getBoundBelCell(alm_data.lut_bels[0]), getBoundBelCell(alm_data.lut_bels[1])};
-    std::array<const CellInfo *, 4> ffs{getBoundBelCell(alm_data.ff_bels[0]), getBoundBelCell(alm_data.ff_bels[1]),
-                                        getBoundBelCell(alm_data.ff_bels[2]), getBoundBelCell(alm_data.ff_bels[3])};
+    std::array<const CellInfo *, 2> luts{get_cell(alm_data.lut_bels[0]), get_cell(alm_data.lut_bels[1])};
+    std::array<const CellInfo *, 4> ffs{get_cell(alm_data.ff_bels[0]), get_cell(alm_data.ff_bels[1]),
+                                        get_cell(alm_data.ff_bels[2]), get_cell(alm_data.ff_bels[3])};
     int total_inputs = 0;
     int total_lut_inputs = 0;
     for (int i = 0; i < 2; i++) {
         if (!luts[i])
             continue;
         // MLAB that has been clustered with other MLABs (due to shared read port) costs no extra inputs
-        if (luts[i]->combInfo.mlab_group != -1 && luts[i]->constr_z > 2) {
+        if (cell_info.at(luts[i]->flat_index).combInfo.mlab_group != -1 && luts[i]->constr_z > 2) {
             alm_data.unique_input_count = 0;
             return;
         }
 
-        total_lut_inputs += luts[i]->combInfo.used_lut_input_count - luts[i]->combInfo.chain_shared_input_count;
+        total_lut_inputs += cell_info.at(luts[i]->flat_index).combInfo.used_lut_input_count -
+                            cell_info.at(luts[i]->flat_index).combInfo.chain_shared_input_count;
     }
     int shared_lut_inputs = 0;
     if (luts[0] && luts[1]) {
-        for (int i = 0; i < luts[1]->combInfo.lut_input_count; i++) {
-            const NetInfo *sig = luts[1]->combInfo.lut_in[i];
+        for (int i = 0; i < cell_info.at(luts[1]->flat_index).combInfo.lut_input_count; i++) {
+            const NetInfo *sig = cell_info.at(luts[1]->flat_index).combInfo.lut_in[i];
             if (!sig)
                 continue;
-            for (int j = 0; j < luts[0]->combInfo.lut_input_count; j++) {
-                if (sig == luts[0]->combInfo.lut_in[j]) {
+            for (int j = 0; j < cell_info.at(luts[0]->flat_index).combInfo.lut_input_count; j++) {
+                if (sig == cell_info.at(luts[0]->flat_index).combInfo.lut_in[j]) {
                     ++shared_lut_inputs;
                     break;
                 }
             }
-            if (shared_lut_inputs >= 2 && luts[0]->combInfo.mlab_group == -1) {
+            if (shared_lut_inputs >= 2 && cell_info.at(luts[0]->flat_index).combInfo.mlab_group == -1) {
                 // only 2 inputs have guaranteed sharing in non-MLAB mode, without routeability based LUT permutation at
                 // least
                 break;
@@ -345,16 +380,18 @@ void Arch::update_alm_input_count(uint32_t lab, uint8_t alm)
         const CellInfo *ff = ffs[i];
         if (!ff)
             continue;
-        if (ff->ffInfo.sdata)
+        if (cell_info.at(ff->flat_index).ffInfo.sdata)
             ++total_inputs;
         // FF input doesn't consume routing resources if driven by associated LUT
-        if (ff->ffInfo.datain && (!luts[i / 2] || ff->ffInfo.datain != luts[i / 2]->combInfo.comb_out))
+        if (cell_info.at(ff->flat_index).ffInfo.datain &&
+            (!luts[i / 2] ||
+             cell_info.at(ff->flat_index).ffInfo.datain != cell_info.at(luts[i / 2]->flat_index).combInfo.comb_out))
             ++total_inputs;
     }
     alm_data.unique_input_count = total_inputs;
 }
 
-bool Arch::check_lab_input_count(uint32_t lab) const
+bool MistralImpl::check_lab_input_count(uint32_t lab) const
 {
     // There are only 46 TD signals available to route signals from general routing to the ALM input. Currently, we
     // check the total sum of ALM inputs is less than 42; 46 minus 4 FF control inputs. This is a conservative check for
@@ -370,29 +407,29 @@ bool Arch::check_lab_input_count(uint32_t lab) const
     return (count <= 42);
 }
 
-bool Arch::check_mlab_groups(uint32_t lab) const
+bool MistralImpl::check_mlab_groups(uint32_t lab) const
 {
     auto &lab_data = labs.at(lab);
     if (!lab_data.is_mlab)
         return true;
     int found_group = -2;
     for (const auto &alm_data : lab_data.alms) {
-        std::array<const CellInfo *, 2> luts{getBoundBelCell(alm_data.lut_bels[0]),
-                                             getBoundBelCell(alm_data.lut_bels[1])};
+        std::array<const CellInfo *, 2> luts{ctx->getBoundBelCell(alm_data.lut_bels[0]),
+                                             ctx->getBoundBelCell(alm_data.lut_bels[1])};
         for (const CellInfo *lut : luts) {
             if (!lut)
                 continue;
             if (found_group == -2)
-                found_group = lut->combInfo.mlab_group;
-            else if (found_group != lut->combInfo.mlab_group)
+                found_group = cell_info.at(lut->flat_index).combInfo.mlab_group;
+            else if (found_group != cell_info.at(lut->flat_index).combInfo.mlab_group)
                 return false;
         }
     }
     if (found_group >= 0) {
         for (const auto &alm_data : lab_data.alms) {
             std::array<const CellInfo *, 4> ffs{
-                    getBoundBelCell(alm_data.ff_bels[0]), getBoundBelCell(alm_data.ff_bels[1]),
-                    getBoundBelCell(alm_data.ff_bels[2]), getBoundBelCell(alm_data.ff_bels[3])};
+                    ctx->getBoundBelCell(alm_data.ff_bels[0]), ctx->getBoundBelCell(alm_data.ff_bels[1]),
+                    ctx->getBoundBelCell(alm_data.ff_bels[2]), ctx->getBoundBelCell(alm_data.ff_bels[3])};
             for (const CellInfo *ff : ffs) {
                 if (ff)
                     return false; // be conservative and don't allow LUTRAMs and FFs together
@@ -444,31 +481,33 @@ struct LabCtrlSetWorker
 
     std::array<ControlSig, 4> datain{};
 
-    bool run(const Arch *arch, uint32_t lab)
+    bool run(const Context *ctx, const MistralImpl *uarch, uint32_t lab)
     {
         // Strictly speaking the constraint is up to 2 unique CLK and 3 CLK+ENA pairs. For now we simplify this to 1 CLK
         // and 3 ENA though.
         for (uint8_t alm = 0; alm < 10; alm++) {
             for (uint8_t i = 0; i < 4; i++) {
-                const CellInfo *ff = arch->getBoundBelCell(arch->labs.at(lab).alms.at(alm).ff_bels.at(i));
+                const CellInfo *ff = ctx->getBoundBelCell(uarch->labs.at(lab).alms.at(alm).ff_bels.at(i));
                 if (ff == nullptr)
                     continue;
-                if (!check_assign_sig(clk, ff->ffInfo.ctrlset.clk))
+                const auto &ctrlset = uarch->cell_info.at(ff->flat_index).ffInfo.ctrlset;
+                if (!check_assign_sig(clk, ctrlset.clk))
                     return false;
-                if (!check_assign_sig(sload, ff->ffInfo.ctrlset.sload))
+                if (!check_assign_sig(sload, ctrlset.sload))
                     return false;
-                if (!check_assign_sig(sclr, ff->ffInfo.ctrlset.sclr))
+                if (!check_assign_sig(sclr, ctrlset.sclr))
                     return false;
-                if (!check_assign_sig(aclr, ff->ffInfo.ctrlset.aclr))
+                if (!check_assign_sig(aclr, ctrlset.aclr))
                     return false;
-                if (!check_assign_sig(ena, ff->ffInfo.ctrlset.ena))
+                if (!check_assign_sig(ena, ctrlset.ena))
                     return false;
             }
         }
         // Check for overuse of the shared, LAB-wide datain signals
-        if (clk.net != nullptr && !clk.net->is_global)
-            if (!check_assign_sig(datain[0], clk)) // CLK only needs DATAIN[0] if it's not global
-                return false;
+        // TODO: CLK only needs DATAIN[0] if it's not global
+        // if (clk.net != nullptr && !clk.net->is_global)
+        if (!check_assign_sig(datain[0], clk))
+            return false;
         if (!check_assign_sig(datain[1], sload))
             return false;
         if (!check_assign_sig(datain[3], sclr))
@@ -501,13 +540,13 @@ struct LabCtrlSetWorker
 
 }; // namespace
 
-bool Arch::is_lab_ctrlset_legal(uint32_t lab) const
+bool MistralImpl::is_lab_ctrlset_legal(uint32_t lab) const
 {
     LabCtrlSetWorker worker;
-    return worker.run(this, lab);
+    return worker.run(ctx, this, lab);
 }
 
-void Arch::lab_pre_route()
+void MistralImpl::lab_pre_route()
 {
     log_info("Preparing LABs for routing...\n");
     for (uint32_t lab = 0; lab < labs.size(); lab++) {
@@ -518,14 +557,14 @@ void Arch::lab_pre_route()
     }
 }
 
-void Arch::assign_control_sets(uint32_t lab)
+void MistralImpl::assign_control_sets(uint32_t lab)
 {
     // Set up reservations for checkPipAvail for control set signals
     // This will be needed because clock and CE are routed together and must be kept together, there isn't free choice
     // e.g. CLK0 & ENA0 must be use for one control set, and CLK1 & ENA1 for another, they can't be mixed and matched
     // Similarly for how inverted & noninverted variants must be kept separate
     LabCtrlSetWorker worker;
-    bool legal = worker.run(this, lab);
+    bool legal = worker.run(ctx, this, lab);
     NPNR_ASSERT(legal);
     auto &lab_data = labs.at(lab);
 
@@ -538,45 +577,45 @@ void Arch::assign_control_sets(uint32_t lab)
         if (lab_data.is_mlab) {
             for (uint8_t i = 0; i < 2; i++) {
                 BelId lut_bel = alm_data.lut_bels.at(i);
-                const CellInfo *lut = getBoundBelCell(lut_bel);
-                if (!lut || lut->combInfo.mlab_group == -1)
+                const CellInfo *lut = ctx->getBoundBelCell(lut_bel);
+                if (!lut || cell_info.at(lut->flat_index).combInfo.mlab_group == -1)
                     continue;
-                WireId wclk_wire = getBelPinWire(lut_bel, id_WCLK);
-                WireId we_wire = getBelPinWire(lut_bel, id_WE);
+                WireId wclk_wire = ctx->getBelPinWire(lut_bel, id_WCLK);
+                WireId we_wire = ctx->getBelPinWire(lut_bel, id_WE);
                 // Force use of CLK0/ENA0 for LUTRAMs. Might have to revisit if we ever support packing LUTRAMs and FFs
-                reserve_route(lab_data.clk_wires[0], wclk_wire);
-                reserve_route(lab_data.ena_wires[0], we_wire);
+                reserve_route(lab, wclk_wire, 0);
+                reserve_route(lab, we_wire, 0);
             }
         }
         for (uint8_t i = 0; i < 4; i++) {
             BelId ff_bel = alm_data.ff_bels.at(i);
-            const CellInfo *ff = getBoundBelCell(ff_bel);
+            const CellInfo *ff = ctx->getBoundBelCell(ff_bel);
             if (ff == nullptr)
                 continue;
-            ControlSig ena_sig = ff->ffInfo.ctrlset.ena;
-            WireId clk_wire = getBelPinWire(ff_bel, id_CLK);
-            WireId ena_wire = getBelPinWire(ff_bel, id_ENA);
+            ControlSig ena_sig = cell_info.at(ff->flat_index).ffInfo.ctrlset.ena;
+            WireId clk_wire = ctx->getBelPinWire(ff_bel, id_CLK);
+            WireId ena_wire = ctx->getBelPinWire(ff_bel, id_ENA);
             for (int j = 0; j < 3; j++) {
                 if (ena_sig == worker.datain[ena_datain[j]]) {
-                    if (getCtx()->debug) {
-                        log_info("Assigned CLK/ENA set %d to FF %s (%s)\n", j, nameOf(ff), getCtx()->nameOfBel(ff_bel));
+                    if (ctx->debug) {
+                        log_info("Assigned CLK/ENA set %d to FF %s (%s)\n", j, ctx->nameOf(ff), ctx->nameOfBel(ff_bel));
                     }
                     // TODO: lock clock according to ENA choice, too, when we support two clocks per ALM
-                    reserve_route(lab_data.clk_wires[0], clk_wire);
-                    reserve_route(lab_data.ena_wires[j], ena_wire);
+                    reserve_route(lab, clk_wire, 0);
+                    reserve_route(lab, ena_wire, j);
                     alm_data.clk_ena_idx[i / 2] = j;
                     break;
                 }
             }
-            ControlSig aclr_sig = ff->ffInfo.ctrlset.aclr;
-            WireId aclr_wire = getBelPinWire(ff_bel, id_ACLR);
+            ControlSig aclr_sig = cell_info.at(ff->flat_index).ffInfo.ctrlset.aclr;
+            WireId aclr_wire = ctx->getBelPinWire(ff_bel, id_ACLR);
             for (int j = 0; j < 2; j++) {
                 // TODO: could be global ACLR, too
                 if (aclr_sig == worker.datain[aclr_datain[j]]) {
-                    if (getCtx()->debug) {
-                        log_info("Assigned ACLR set %d to FF %s (%s)\n", i, nameOf(ff), getCtx()->nameOfBel(ff_bel));
+                    if (ctx->debug) {
+                        log_info("Assigned ACLR set %d to FF %s (%s)\n", i, ctx->nameOf(ff), ctx->nameOfBel(ff_bel));
                     }
-                    reserve_route(lab_data.aclr_wires[j], aclr_wire);
+                    reserve_route(lab, aclr_wire, j);
                     lab_data.aclr_used[j] = (aclr_sig.net != nullptr);
                     alm_data.aclr_idx[i / 2] = j;
                     break;
@@ -603,29 +642,29 @@ static void assign_lut6_inputs(CellInfo *cell, int lut)
         IdString log = get_lut_pin(cell, i);
         if (!cell->ports.count(log) || cell->ports.at(log).net == nullptr)
             continue;
-        cell->pin_data[log].bel_pins.clear();
-        cell->pin_data[log].bel_pins.push_back(phys_pins.at(phys_idx++));
+        cell->cell_bel_pins[log].clear();
+        cell->cell_bel_pins[log].push_back(phys_pins.at(phys_idx++));
     }
 }
 
 static void assign_mlab_inputs(Context *ctx, CellInfo *cell, int lut)
 {
-    cell->pin_data[id_CLK1].bel_pins = {id_WCLK};
-    cell->pin_data[id_A1EN].bel_pins = {id_WE};
-    cell->pin_data[id_A1DATA].bel_pins = {(lut == 1) ? id_E1 : id_E0};
-    cell->pin_data[id_B1DATA].bel_pins = {id_COMBOUT};
-    cell->pin_data[id_A1EN].bel_pins = {id_WE};
+    cell->cell_bel_pins[id_CLK1] = {id_WCLK};
+    cell->cell_bel_pins[id_A1EN] = {id_WE};
+    cell->cell_bel_pins[id_A1DATA] = {(lut == 1) ? id_E1 : id_E0};
+    cell->cell_bel_pins[id_B1DATA] = {id_COMBOUT};
+    cell->cell_bel_pins[id_A1EN] = {id_WE};
 
     std::array<IdString, 6> raddr_pins{id_A, id_B, id_C, id_D, id_F0};
     for (int i = 0; i < 5; i++) {
-        cell->pin_data[ctx->idf("A1ADDR[%d]", i)].bel_pins = {ctx->idf("WA%d", i)};
-        cell->pin_data[ctx->idf("B1ADDR[%d]", i)].bel_pins = {raddr_pins.at(i)};
+        cell->cell_bel_pins[ctx->idf("A1ADDR[%d]", i)] = {ctx->idf("WA%d", i)};
+        cell->cell_bel_pins[ctx->idf("B1ADDR[%d]", i)] = {raddr_pins.at(i)};
     }
 }
 
 } // namespace
 
-void Arch::reassign_alm_inputs(uint32_t lab, uint8_t alm)
+void MistralImpl::reassign_alm_inputs(uint32_t lab, uint8_t alm)
 {
     // Based on the usage of LUTs inside the ALM, set up cell-bel pin map for the combinational cells in the ALM
     // so that each physical bel pin is only used for one net; and the logical functions can be implemented correctly.
@@ -633,16 +672,17 @@ void Arch::reassign_alm_inputs(uint32_t lab, uint8_t alm)
     auto &alm_data = labs.at(lab).alms.at(alm);
     alm_data.l6_mode = false;
     alm_data.carry_mode = false;
-    std::array<CellInfo *, 2> luts{getBoundBelCell(alm_data.lut_bels[0]), getBoundBelCell(alm_data.lut_bels[1])};
-    std::array<CellInfo *, 4> ffs{getBoundBelCell(alm_data.ff_bels[0]), getBoundBelCell(alm_data.ff_bels[1]),
-                                  getBoundBelCell(alm_data.ff_bels[2]), getBoundBelCell(alm_data.ff_bels[3])};
+    std::array<CellInfo *, 2> luts{ctx->getBoundBelCell(alm_data.lut_bels[0]),
+                                   ctx->getBoundBelCell(alm_data.lut_bels[1])};
+    std::array<CellInfo *, 4> ffs{ctx->getBoundBelCell(alm_data.ff_bels[0]), ctx->getBoundBelCell(alm_data.ff_bels[1]),
+                                  ctx->getBoundBelCell(alm_data.ff_bels[2]), ctx->getBoundBelCell(alm_data.ff_bels[3])};
 
     bool found_mlab = false;
     for (int i = 0; i < 2; i++) {
         // Currently we treat LUT6s and MLABs as a special case, as they never share inputs or have fixed mappings
         if (!luts[i])
             continue;
-        if (luts[i]->combInfo.is_carry)
+        if (cell_info.at(luts[i]->flat_index).combInfo.is_carry)
             alm_data.carry_mode = true;
         if (luts[i]->type == id_MISTRAL_ALUT6) {
             alm_data.l6_mode = true;
@@ -650,7 +690,7 @@ void Arch::reassign_alm_inputs(uint32_t lab, uint8_t alm)
             assign_lut6_inputs(luts[i], i);
         } else if (luts[i]->type == id_MISTRAL_MLAB) {
             found_mlab = true;
-            assign_mlab_inputs(getCtx(), luts[i], i);
+            assign_mlab_inputs(ctx, luts[i], i);
         }
     }
 
@@ -662,13 +702,14 @@ void Arch::reassign_alm_inputs(uint32_t lab, uint8_t alm)
         // First find up to two shared inputs
         dict<IdString, int> shared_nets;
         if (luts[0] && luts[1]) {
-            for (int i = 0; i < luts[0]->combInfo.lut_input_count; i++) {
-                for (int j = 0; j < luts[1]->combInfo.lut_input_count; j++) {
-                    if (luts[0]->combInfo.lut_in[i] == nullptr)
+            for (int i = 0; i < cell_info.at(luts[0]->flat_index).combInfo.lut_input_count; i++) {
+                for (int j = 0; j < cell_info.at(luts[1]->flat_index).combInfo.lut_input_count; j++) {
+                    if (cell_info.at(luts[0]->flat_index).combInfo.lut_in[i] == nullptr)
                         continue;
-                    if (luts[0]->combInfo.lut_in[i] != luts[1]->combInfo.lut_in[j])
+                    if (cell_info.at(luts[0]->flat_index).combInfo.lut_in[i] !=
+                        cell_info.at(luts[1]->flat_index).combInfo.lut_in[j])
                         continue;
-                    IdString net = luts[0]->combInfo.lut_in[i]->name;
+                    IdString net = cell_info.at(luts[0]->flat_index).combInfo.lut_in[i]->name;
                     if (shared_nets.count(net))
                         continue;
                     int idx = int(shared_nets.size());
@@ -691,7 +732,7 @@ void Arch::reassign_alm_inputs(uint32_t lab, uint8_t alm)
             avail_phys_ports.push_back((i == 1) ? id_D : id_C);
             // In arithmetic mode, Ei can only be used for D0 and Fi can only be used for D1
             // otherwise, these are general and dedicated to one half
-            if (!luts[i]->combInfo.is_carry) {
+            if (!cell_info.at(luts[i]->flat_index).combInfo.is_carry) {
                 avail_phys_ports.push_back((i == 1) ? id_E1 : id_E0);
                 avail_phys_ports.push_back((i == 1) ? id_F1 : id_F0);
             }
@@ -702,9 +743,9 @@ void Arch::reassign_alm_inputs(uint32_t lab, uint8_t alm)
                 avail_phys_ports.push_back(id_A);
             int phys_idx = 0;
 
-            for (int j = 0; j < luts[i]->combInfo.lut_input_count; j++) {
+            for (int j = 0; j < cell_info.at(luts[i]->flat_index).combInfo.lut_input_count; j++) {
                 IdString log = get_lut_pin(luts[i], j);
-                auto &bel_pins = luts[i]->pin_data[log].bel_pins;
+                auto &bel_pins = luts[i]->cell_bel_pins[log];
                 bel_pins.clear();
 
                 NetInfo *net = luts[i]->getPort(log);
@@ -740,9 +781,9 @@ void Arch::reassign_alm_inputs(uint32_t lab, uint8_t alm)
             continue;
         for (int j = 0; j < 2; j++) {
             CellInfo *ff = ffs[i * 2 + j];
-            if (!ff || !ff->ffInfo.datain || alm_data.l6_mode || alm_data.carry_mode)
+            if (!ff || !cell_info.at(ff->flat_index).ffInfo.datain || alm_data.l6_mode || alm_data.carry_mode)
                 continue;
-            CellInfo *rt_lut = createCell(idf("%s$ROUTETHRU", nameOf(ff)), id_MISTRAL_BUF);
+            CellInfo *rt_lut = ctx->createCell(ctx->idf("%s$ROUTETHRU", ctx->nameOf(ff)), id_MISTRAL_BUF);
             rt_lut->addInput(id_A);
             rt_lut->addOutput(id_Q);
             // Disconnect the original data input to the FF, and connect it to the route-thru LUT instead
@@ -751,11 +792,13 @@ void Arch::reassign_alm_inputs(uint32_t lab, uint8_t alm)
             rt_lut->connectPort(id_A, datain);
             rt_lut->connectPorts(id_Q, ff, id_DATAIN);
             // Assign route-thru LUT physical ports, input goes to the first half-specific input
-            rt_lut->pin_data[id_A].bel_pins.push_back(i ? id_D : id_C);
-            rt_lut->pin_data[id_Q].bel_pins.push_back(id_COMBOUT);
+            rt_lut->cell_bel_pins[id_A].push_back(i ? id_D : id_C);
+            rt_lut->cell_bel_pins[id_Q].push_back(id_COMBOUT);
+            rt_lut->flat_index = int(cell_info.size());
+            cell_info.emplace_back();
             assign_comb_info(rt_lut);
             // Place the route-thru LUT at the relevant combinational bel
-            bindBel(alm_data.lut_bels[i], rt_lut, STRENGTH_STRONG);
+            ctx->bindBel(alm_data.lut_bels[i], rt_lut, STRENGTH_STRONG);
             break;
         }
     }
@@ -768,12 +811,13 @@ void Arch::reassign_alm_inputs(uint32_t lab, uint8_t alm)
 
 // This default cell-bel pin mapping is used to provide estimates during placement only. It will have errors and
 // overlaps and a correct mapping will be resolved twixt placement and routing
-const dict<IdString, IdString> Arch::comb_pinmap = {
+const dict<IdString, IdString> MistralImpl::comb_pinmap = {
         {id_A, id_F0}, // fastest input first
         {id_B, id_E0}, {id_C, id_D}, {id_D, id_C},       {id_D0, id_C},       {id_D1, id_B},
         {id_E, id_B},  {id_F, id_A}, {id_Q, id_COMBOUT}, {id_SO, id_COMBOUT},
 };
 
+/*
 namespace {
 // gets the value of the ith LUT init property of a given cell
 uint64_t get_lut_init(const CellInfo *cell, int i)
@@ -931,5 +975,6 @@ uint64_t Arch::compute_lut_mask(uint32_t lab, uint8_t alm)
 
     return mask;
 }
+*/
 
 NEXTPNR_NAMESPACE_END

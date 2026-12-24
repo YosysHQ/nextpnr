@@ -31,7 +31,6 @@ struct MistralPacker
     Context *ctx;
     MistralImpl *uarch;
 
-    /*
     NetInfo *gnd_net, *vcc_net;
 
     void init_constant_nets()
@@ -54,11 +53,11 @@ struct MistralPacker
         if (net == nullptr || net->driver.cell == nullptr) {
             // Pin is disconnected
             // If a mux value exists already, honour it
-            CellPinState exist_mux = cell->get_pin_state(port);
+            CellPinState exist_mux = uarch->get_pin_state(cell, port);
             if (exist_mux != PIN_SIG)
                 return exist_mux;
             // Otherwise, look up the default value and use that
-            CellPinStyle pin_style = ctx->get_cell_pin_style(cell, port);
+            CellPinStyle pin_style = uarch->get_cell_pin_style(cell, port);
             if ((pin_style & PINDEF_MASK) == PINDEF_0)
                 return PIN_0;
             else if ((pin_style & PINDEF_MASK) == PINDEF_1)
@@ -108,20 +107,20 @@ struct MistralPacker
                 continue;
             }
 
-            CellPinStyle pin_style = ctx->get_cell_pin_style(cell, port_name);
+            CellPinStyle pin_style = uarch->get_cell_pin_style(cell, port_name);
 
             if (req_mux == PIN_INV) {
                 // Pin is inverted. If there is a hard inverter; then use it
                 if (pin_style & PINOPT_INV) {
                     uninvert_port(cell, port_name);
-                    cell->pin_data[port_name].state = PIN_INV;
+                    uarch->pin_states[cell->name][port_name] = PIN_INV;
                 }
             } else if (req_mux == PIN_0 || req_mux == PIN_1) {
                 // Pin is tied to a constant
                 // If there is a hard constant option; use it
                 if ((pin_style & int(req_mux)) == req_mux) {
                     cell->disconnectPort(port_name);
-                    cell->pin_data[port_name].state = req_mux;
+                    uarch->pin_states[cell->name][port_name] = req_mux;
                 } else {
                     cell->disconnectPort(port_name);
                     // There is no hard constant, we need to connect it to the relevant soft-constant net
@@ -175,14 +174,13 @@ struct MistralPacker
             CellInfo *ci = cell.second.get();
             if (ci->type != id_MISTRAL_FF)
                 continue;
-            if (ci->get_pin_state(id_SLOAD) != PIN_0)
+            if (uarch->get_pin_state(ci, id_SLOAD) != PIN_0)
                 continue;
             ci->disconnectPort(id_SDATA);
         }
         // Remove superfluous inverters and constant drivers
         trim_design();
     }
-    */
 
     void prepare_io()
     {
@@ -291,7 +289,6 @@ struct MistralPacker
         }
     }
 
-    /*
     void constrain_carries()
     {
         for (auto &cell : ctx->cells) {
@@ -362,7 +359,7 @@ struct MistralPacker
             CellInfo *ci = cell.second.get();
             if (ci->type != id_MISTRAL_MLAB)
                 continue;
-            auto key = ctx->get_mlab_key(ci, true);
+            auto key = uarch->get_mlab_key(ci, true);
             int key_idx = mlab_keys(key);
             if (key_idx >= int(mlab_groups.size()))
                 mlab_groups.resize(key_idx + 1);
@@ -390,6 +387,7 @@ struct MistralPacker
         }
     }
 
+    /*
     void setup_m10ks()
     {
         for (auto &cell : ctx->cells) {
@@ -502,11 +500,11 @@ struct MistralPacker
 
     void run()
     {
-        // init_constant_nets();
-        // pack_constants();
+        init_constant_nets();
+        pack_constants();
         pack_io();
-        // constrain_carries();
-        // constrain_lutram();
+        constrain_carries();
+        constrain_lutram();
         // setup_m10ks();
     }
 };
@@ -520,6 +518,8 @@ void MistralImpl::pack()
 
     MistralPacker packer(ctx, this);
     packer.run();
+
+    assign_cell_info();
 }
 
 NEXTPNR_NAMESPACE_END

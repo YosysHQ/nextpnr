@@ -18,12 +18,13 @@
  */
 
 #include "log.h"
+#include "mistral.h"
 #include "nextpnr.h"
 #include "util.h"
 
 NEXTPNR_NAMESPACE_BEGIN
 
-const dict<IdString, Arch::CellPinsData> Arch::cell_pins_db = {
+const dict<IdString, MistralImpl::CellPinsData> MistralImpl::cell_pins_db = {
         // For combinational cells, inversion and tieing can be implemented by manipulating the LUT function
         {id_MISTRAL_ALUT2, {{{}, PINSTYLE_COMB}}},
         {id_MISTRAL_ALUT3, {{{}, PINSTYLE_COMB}}},
@@ -50,7 +51,7 @@ const dict<IdString, Arch::CellPinsData> Arch::cell_pins_db = {
                  {id_A1EN, PINSTYLE_CE},
          }}};
 
-CellPinStyle Arch::get_cell_pin_style(const CellInfo *cell, IdString port) const
+CellPinStyle MistralImpl::get_cell_pin_style(const CellInfo *cell, IdString port) const
 {
     // Look up the pin style in the cell database
     auto fnd_cell = cell_pins_db.find(cell->type);
