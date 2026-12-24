@@ -126,21 +126,51 @@ def create_gpio(cv, tt, ports):
             tt.add_bel_pin(bel, "O", ports.get_port("GPIO", z, "DATAIN", 0), PinType.OUTPUT)
 
 def create_clkbuf(cv, tt, ports):
-    for i in range(4):
-        # Only CLKBUF[2] is used, as in https://github.com/YosysHQ/nextpnr/pull/707
-        if i != 2:
-            continue
-        tt.create_bel(f"CLKBUF[{i}]", "MISTRAL_CLKENA", z=BelZ.CLKBUF0 + i)
+    for z in range(4):
+        if z != 2:
+            continue # TODO: why do other Zs not work?
+        # For now we only consider the input path from general routing, other inputs like dedicated clock pins are
+        # still a TODO
+        bel = tt.create_bel(f"CLKBUF[{z}]", "MISTRAL_CLKENA", z=BelZ.CLKBUF0 + z)
+        tt.add_bel_pin(bel, "A", ports.get_port("CMUXHG", -1, "CLKIN", z), PinType.INPUT)
+        tt.add_bel_pin(bel, "Q", ports.get_port("CMUXHG", z, "CLKOUT"), PinType.OUTPUT)
+        # TODO: enable pin
 
 def create_control(cv, tt, ports):
-    tt.create_bel("cyclonev_oscillator", "cyclonev_oscillator", z=BelZ.OSCILLATOR)
+    bel = tt.create_bel("cyclonev_oscillator", "cyclonev_oscillator", z=BelZ.OSCILLATOR)
+    tt.add_bel_pin(bel, "oscena", ports.get_port("CTRL", -1, "OSC_ENA"), PinType.INPUT)
+    tt.add_bel_pin(bel, "clkout", ports.get_port("CTRL", -1, "CLK_OUT"), PinType.OUTPUT)
+    tt.add_bel_pin(bel, "clkout1", ports.get_port("CTRL", -1, "CLK_OUT1"), PinType.OUTPUT)
 
 def create_hps_mpu_general_purpose(cv, tt, ports):
-    tt.create_bel("cyclonev_hps_interface_mpu_general_purpose", "cyclonev_hps_interface_mpu_general_purpose",
-                  z=BelZ.HPS_MPU_GENERAL_PURPOSE)
+    bel = tt.create_bel("cyclonev_hps_interface_mpu_general_purpose", "cyclonev_hps_interface_mpu_general_purpose",
+                        z=BelZ.HPS_MPU_GENERAL_PURPOSE)
+    for i in range(32):
+        tt.add_bel_pin(bel, f"gp_in[{i}]", ports.get_port("HPS_MPU_GENERAL_PURPOSE", -1, "GP_IN", i), PinType.INPUT)
+        tt.add_bel_pin(bel, f"gp_out[{i}]", ports.get_port("HPS_MPU_GENERAL_PURPOSE", -1, "GP_OUT", i), PinType.OUTPUT)
 
 def create_m10k(cv, tt, ports):
-    tt.create_bel("MISTRAL_M10K", "MISTRAL_M10K", z=BelZ.M10K)
+    bel = tt.create_bel("MISTRAL_M10K", "MISTRAL_M10K", z=BelZ.M10K)
+    tt.add_bel_pin(bel, "ADDRSTALLA", ports.get_port("M10K", -1, "ADDRSTALLA", 0), PinType.INPUT)
+    tt.add_bel_pin(bel, "ADDRSTALLB", ports.get_port("M10K", -1, "ADDRSTALLB", 0), PinType.INPUT)
+    for z in range(2):
+        tt.add_bel_pin(bel, f"BYTEENABLEA[{z}]", ports.get_port("M10K", -1, "BYTEENABLEA", z), PinType.INPUT)
+        tt.add_bel_pin(bel, f"BYTEENABLEB[{z}]", ports.get_port("M10K", -1, "BYTEENABLEB", z), PinType.INPUT)
+        tt.add_bel_pin(bel, f"ACLR[{z}]", ports.get_port("M10K", -1, "ACLR", z), PinType.INPUT)
+        tt.add_bel_pin(bel, f"RDEN[{z}]", ports.get_port("M10K", -1, "RDEN", z), PinType.INPUT)
+        tt.add_bel_pin(bel, f"WREN[{z}]", ports.get_port("M10K", -1, "WREN", z), PinType.INPUT)
+        tt.add_bel_pin(bel, f"CLKIN[{z}]", ports.get_port("M10K", -1, "CLKIN", z), PinType.INPUT)
+        tt.add_bel_pin(bel, f"CLKIN[{z + 6}]", ports.get_port("M10K", -1, "CLKIN", z + 6), PinType.INPUT)
+    for z in range(4):
+        tt.add_bel_pin(bel, f"ENABLE[{z}]", ports.get_port("M10K", -1, "ENABLE", z), PinType.INPUT)
+    for z in range(12):
+        tt.add_bel_pin(bel, f"ADDRA[{z}]", ports.get_port("M10K", -1, "ADDRA", z), PinType.INPUT)
+        tt.add_bel_pin(bel, f"ADDRB[{z}]", ports.get_port("M10K", -1, "ADDRB", z), PinType.INPUT)
+    for z in range(20):
+        tt.add_bel_pin(bel, f"DATAAIN[{z}]", ports.get_port("M10K", -1, "DATAAIN", z), PinType.INPUT)
+        tt.add_bel_pin(bel, f"DATABIN[{z}]", ports.get_port("M10K", -1, "DATABIN", z), PinType.INPUT)
+        tt.add_bel_pin(bel, f"DATAAOUT[{z}]", ports.get_port("M10K", -1, "DATAAOUT", z), PinType.OUTPUT)
+        tt.add_bel_pin(bel, f"DATABOUT[{z}]", ports.get_port("M10K", -1, "DATABOUT", z), PinType.OUTPUT)
 
 MISTRAL_BELS = {
     # "CBUF": [],
@@ -228,14 +258,16 @@ class Ports:
     def __init__(self, cv, tt, locs, wires, nodes):
         self.cv, self.tt, self.locs, self.wires, self.nodes = cv, tt, locs, wires, nodes
 
-    def find_rnodes(self, block, bi, port, pi):
+    def find_rnodes(self, block, bi, port, pi=-1):
         return tuple([self.cv.port_to_rnode(x, y, block, bi, port, pi) for x, y in self.locs])
 
-    def has_port(self, block, bi, port, pi):
+    def has_port(self, block, bi, port, pi=-1):
         return any(rnode is not None for rnode in self.find_rnodes(block, bi, port, pi))
 
-    def get_port(self, block, bi, port, pi):
+    def get_port(self, block, bi, port, pi=-1):
         source = self.find_rnodes(block, bi, port, pi)
+        if all(rnode is None for rnode in source):
+            raise ValueError(f"port {block}.{bi}.{port}.{pi} is not connected in {self.tt.name}")
         if source not in self.wires:
             self.wires[source] = create_input(self.tt, self.locs, source, self.nodes, "PORT")
         return self.wires[source]
