@@ -63,114 +63,6 @@ IdString MistralImpl::get_bank_name(BelId bel) const
     return IdString(extra_data->bank_names[pad->pad_bank]);
 }
 
-/*
-CycloneV::rnode_t Arch::find_rnode(CycloneV::block_type_t bt, int x, int y, CycloneV::port_type_t port, int bi,
-                                   int pi) const
-{
-    auto pn1 = CycloneV::pnode(bt, x, y, port, bi, pi);
-    auto rn1 = cyclonev->pnode_to_rnode(pn1);
-    if (rn1)
-        return rn1;
-
-    if (bt == CycloneV::GPIO) {
-        auto pn2 = cyclonev->p2p_to(pn1);
-        if (!pn2) {
-            auto pnv = cyclonev->p2p_from(pn1);
-            if (!pnv.empty())
-                pn2 = pnv[0];
-        }
-        auto pn3 = cyclonev->hmc_get_bypass(pn2);
-        auto rn2 = cyclonev->pnode_to_rnode(pn3);
-        return rn2;
-    }
-
-    return 0;
-}
-
-WireId Arch::get_port(CycloneV::block_type_t bt, int x, int y, int bi, CycloneV::port_type_t port, int pi) const
-{
-    auto rn = find_rnode(bt, x, y, port, bi, pi);
-    if (rn)
-        return WireId(rn);
-
-    log_error("Trying to connect unknown node %s\n", CycloneV::pn2s(CycloneV::pnode(bt, x, y, port, bi, pi)).c_str());
-}
-
-bool Arch::has_port(CycloneV::block_type_t bt, int x, int y, int bi, CycloneV::port_type_t port, int pi) const
-{
-    return find_rnode(bt, x, y, port, bi, pi) != 0;
-}
-
-Arch::Arch(ArchArgs args)
-{
-    this->args = args;
-    this->cyclonev = mistral::CycloneV::get_model(args.device);
-    NPNR_ASSERT(this->cyclonev != nullptr);
-
-    // Setup fast identifier maps
-    for (int i = 0; i < 1024; i++) {
-        IdString int_id = idf("%d", i);
-        int2id.push_back(int_id);
-        id2int[int_id] = i;
-    }
-
-    for (int t = int(CycloneV::NONE); t <= int(CycloneV::DCMUX); t++) {
-        IdString rnode_id = id(CycloneV::rnode_type_names[t]);
-        rn_t2id.push_back(rnode_id);
-        id2rn_t[rnode_id] = CycloneV::rnode_type_t(t);
-    }
-
-    log_info("Initialising bels...\n");
-    bels_by_tile.resize(cyclonev->get_tile_sx() * cyclonev->get_tile_sy());
-
-    for (auto lab_pos : cyclonev->lab_get_pos())
-        create_lab(CycloneV::pos2x(lab_pos), CycloneV::pos2y(lab_pos), false);
-
-    for (auto mlab_pos : cyclonev->mlab_get_pos())
-        create_lab(CycloneV::pos2x(mlab_pos), CycloneV::pos2y(mlab_pos), true);
-
-    for (auto gpio_pos : cyclonev->gpio_get_pos())
-        create_gpio(CycloneV::pos2x(gpio_pos), CycloneV::pos2y(gpio_pos));
-
-    for (auto cmuxh_pos : cyclonev->cmuxh_get_pos())
-        create_clkbuf(CycloneV::pos2x(cmuxh_pos), CycloneV::pos2y(cmuxh_pos));
-
-    create_control(CycloneV::pos2x(cyclonev->ctrl_get_pos()[0]), CycloneV::pos2y(cyclonev->ctrl_get_pos()[0]));
-
-    auto hps_pos = cyclonev->hps_get_pos();
-    if (!hps_pos.empty()) {
-        create_hps_mpu_general_purpose(CycloneV::pos2x(hps_pos[CycloneV::I_HPS_MPU_GENERAL_PURPOSE]),
-                                       CycloneV::pos2y(hps_pos[CycloneV::I_HPS_MPU_GENERAL_PURPOSE]));
-    }
-
-    for (auto m10k_pos : cyclonev->m10k_get_pos())
-        create_m10k(CycloneV::pos2x(m10k_pos), CycloneV::pos2y(m10k_pos));
-
-    // This import takes about 5s, perhaps long term we can speed it up, e.g. defer to Mistral more...
-    log_info("Initialising routing graph...\n");
-    int pip_count = 0;
-    for (const auto &rnode : cyclonev->rnodes()) {
-        WireId dst_wire(rnode.id());
-        for (const auto &src : rnode.sources()) {
-            WireId src_wire(src);
-            wires[dst_wire].wires_uphill.push_back(src_wire);
-            wires[src_wire].wires_downhill.push_back(dst_wire);
-            ++pip_count;
-        }
-    }
-
-    log_info("    imported %d wires and %d pips\n", int(wires.size()), pip_count);
-
-    BaseArch::init_bel_buckets();
-}
-
-int Arch::getTileBelDimZ(int x, int y) const
-{
-    // This seems like a reasonable upper bound
-    return 256;
-}
-*/
-
 bool MistralImpl::isBelLocationValid(BelId bel, bool explain_invalid) const
 {
     int lab = tile_to_lab.at(bel.tile);
@@ -275,22 +167,6 @@ void MistralImpl::assign_cell_info()
             assign_ff_info(ci);
     }
 }
-
-/*
-BoundingBox Arch::getRouteBoundingBox(WireId src, WireId dst) const
-{
-    BoundingBox bounds;
-    int src_x = CycloneV::rn2x(src.node);
-    int src_y = CycloneV::rn2y(src.node);
-    int dst_x = CycloneV::rn2x(dst.node);
-    int dst_y = CycloneV::rn2y(dst.node);
-    bounds.x0 = std::min(src_x, dst_x);
-    bounds.y0 = std::min(src_y, dst_y);
-    bounds.x1 = std::max(src_x, dst_x);
-    bounds.y1 = std::max(src_y, dst_y);
-    return bounds;
-}
-*/
 
 void MistralImpl::configurePlacerHeap(PlacerHeapCfg &cfg)
 {
