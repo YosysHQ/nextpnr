@@ -161,9 +161,9 @@ if (EXTERNAL_CHIPDB)
 endif()
 
 # List of families to build
-set(FAMILIES generic ice40 ecp5 nexus mistral himbaechel)
+set(FAMILIES generic ice40 ecp5 nexus himbaechel)
 set(STABLE_FAMILIES generic ice40 ecp5)
-set(EXPERIMENTAL_FAMILIES nexus mistral himbaechel)
+set(EXPERIMENTAL_FAMILIES nexus himbaechel)
 
 set(ARCH "" CACHE STRING "Architecture family for nextpnr build")
 set_property(CACHE ARCH PROPERTY STRINGS ${FAMILIES})
