@@ -131,6 +131,11 @@ struct MistralCellInfo
 
 struct ALMInfo
 {
+    // Wires, so bitstream gen can determine connectivity
+    std::array<WireId, 2> comb_out;
+    std::array<WireId, 2> sel_ef;
+    std::array<WireId, 4> ff_in;
+    std::array<WireId, 6> mux_out; // FFT0, FFT1, FFT1L, FFB0, FFB1 and FFB1L
     // Pointers to bels
     std::array<BelId, 2> lut_bels;
     std::array<BelId, 4> ff_bels;
@@ -150,6 +155,9 @@ struct LABInfo
     // LAB or MLAB?
     bool is_mlab = false;
     std::array<ALMInfo, 10> alms;
+    // Clock wires, and general routing (DATAIN.0) that can drive them
+    std::array<WireId, 3> clk_wires;
+    WireId fabric_clk;
     // TODO: LAB configuration (control set etc)
     std::array<bool, 2> aclr_used{};
     // Pips of the LAB tile that can't be used due to control set preallocations, empty if there are none
@@ -165,6 +173,7 @@ struct MistralImpl : HimbaechelAPI
     void init(Context *ctx) override;
     void pack() override;
     void preRoute() override;
+    void postRoute() override;
 
     void notifyBelChange(BelId bel, CellInfo *cell) override;
     bool isBelLocationValid(BelId bel, bool explain_invalid = false) const override;
@@ -187,6 +196,9 @@ struct MistralImpl : HimbaechelAPI
 
     std::string getConstraintsFilter() const override { return "*.qsf"; }
     void loadConstraints(const std::string &filename) override;
+
+    std::string getBitstreamFilter() const override { return "*.bt"; }
+    void writeBitstream(const std::string &filename) override { write_bitstream(filename); }
 
     IdString get_bank_name(BelId bel) const;
     bool is_io_cell(IdString cell_type) const;
@@ -228,7 +240,11 @@ struct MistralImpl : HimbaechelAPI
     void reassign_alm_inputs(uint32_t lab, uint8_t alm);  // lab.cc
     void reserve_route(uint32_t lab, WireId dst, int index);
 
+    bool wires_connected(WireId src, WireId dst) const;
+
     void route_globals(); // globals.cc
+
+    void write_bitstream(const std::string &filename); // bitstream.cc
 
     // List of IO constraints, used by QSF parser
     dict<IdString, dict<IdString, Property>> io_attr;

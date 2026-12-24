@@ -1,5 +1,7 @@
 set(SOURCES
+    bitstream.cc
     constids.inc
+    cyclonev.h
     delay.cc
     extra_data.h
     globals.cc

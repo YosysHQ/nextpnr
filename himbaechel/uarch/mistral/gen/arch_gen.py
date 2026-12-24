@@ -17,16 +17,41 @@ args = parser.parse_args()
 sys.path += args.lib
 import pymistral
 
+WIRE_ROUTING_NODE = 1
+
+@dataclass
+class GpioData(BBAStruct):
+    x: int
+    y: int
+    bi: int
+    dqs: tuple
+    oein: list[NodeWire]
+
+    def serialise_lists(self, context: str, bba: BBAWriter):
+        pass
+    def serialise(self, context: str, bba: BBAWriter):
+        for value in (self.x, self.y, self.bi, *self.dqs):
+            bba.u16(value)
+        for node in self.oein:
+            bba.u16(node.x)
+            bba.u16(node.y)
+            bba.u32(node.wire)
+
 @dataclass
 class ChipExtraData(BBAStruct):
     bank_names: list[IdString] = field(default_factory=list)
+    gpios: list[GpioData] = field(default_factory=list)
 
     def serialise_lists(self, context: str, bba: BBAWriter):
         bba.label(f"{context}_bank_names")
         for name in self.bank_names:
             bba.u32(name.index)
+        bba.label(f"{context}_gpios")
+        for i, gpio in enumerate(self.gpios):
+            gpio.serialise(f"{context}_gpio{i}", bba)
     def serialise(self, context: str, bba: BBAWriter):
         bba.slice(f"{context}_bank_names", len(self.bank_names))
+        bba.slice(f"{context}_gpios", len(self.gpios))
 
 class BelZ(IntEnum):
     # LAB/MLAB, repeated for each ALM
@@ -421,7 +446,8 @@ def create_routing(cv, tt, locs, names, rnodes, nodes):
     muxes = list(zip(*[rnodes[x][y] for x, y in locs]))
     wires = dict(zip(muxes, names))
     for name in names:
-        tt.create_wire(name, name.split("[")[0])
+        wire = tt.create_wire(name, name.split("[")[0])
+        wire.flags = WIRE_ROUTING_NODE
 
     for mux, name in zip(muxes, names):
         all_sources = [cv.rnode_sources(rnode) for rnode in mux]
@@ -452,6 +478,13 @@ class Ports:
         if source not in self.wires:
             self.wires[source] = create_input(self.tt, self.locs, source, self.nodes, "PORT")
         return self.wires[source]
+
+def get_gpio_data(cv, x, y, z, nodes):
+    oein = []
+    for i in range(2):
+        rnode = cv.port_to_rnode(x, y, "GPIO", z, "OEIN", i)
+        oein.append(NodeWire(0, 0, -1) if rnode is None else nodes[rnode][0])
+    return GpioData(x, y, z, cv.gpio_to_dqs16(x, y, z) or (0, 0, -1), oein)
 
 def main():
     gc.disable()
@@ -506,7 +539,8 @@ def main():
     set_pip_delays(ch, speed_grades)
     packages = {m.package: m for m in models}
     banks = sorted({pin.bank for model in packages.values() for pin in model.io_pins})
-    ch.extra_data = ChipExtraData([ch.strs.id(bank) for bank in banks])
+    gpios = [get_gpio_data(cv, x, y, z, nodes) for x in range(width) for y in range(height) if "GPIO" in cv.pos_get_bels(x, y) for z in range(4)]
+    ch.extra_data = ChipExtraData([ch.strs.id(bank) for bank in banks], gpios)
     for package, model in sorted(packages.items()):
         pkg = ch.create_package(package)
         for pin in model.io_pins:

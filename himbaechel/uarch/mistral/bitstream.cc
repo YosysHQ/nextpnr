@@ -17,7 +17,9 @@
  *
  */
 
+#include "cyclonev.h"
 #include "log.h"
+#include "mistral.h"
 #include "nextpnr.h"
 #include "timing.h"
 #include "util.h"
@@ -26,45 +28,56 @@ NEXTPNR_NAMESPACE_BEGIN
 namespace {
 struct MistralBitgen
 {
-    MistralBitgen(Context *ctx) : ctx(ctx), cv(ctx->cyclonev) {};
+    MistralBitgen(Context *ctx, MistralImpl *uarch, CycloneV *cv) : ctx(ctx), uarch(uarch), cv(cv) {};
     Context *ctx;
+    MistralImpl *uarch;
     CycloneV *cv;
 
     using rnode_t = CycloneV::rnode_t;
-    using pnode_t = CycloneV::pnode_t;
     using pos_t = CycloneV::pos_t;
     using block_type_t = CycloneV::block_type_t;
     using port_type_t = CycloneV::port_type_t;
 
+    bool is_nextpnr_created(WireId wire) const
+    {
+        return !(chip_wire_info(ctx->chip_info, wire).flags & WIRE_ROUTING_NODE);
+    }
+
+    rnode_t get_rnode(WireId wire) const
+    {
+        NPNR_ASSERT(!is_nextpnr_created(wire));
+        int x, y;
+        tile_xy(ctx->chip_info, wire.tile, x, y);
+        std::string name = IdString(chip_wire_info(ctx->chip_info, wire).name).str(ctx);
+        size_t p = name.find('[');
+        return CycloneV::rnode(name.substr(0, p), x, y, std::stoi(name.substr(p + 1)));
+    }
+
+    const MistralGpioDataPOD &gpio_data(pos_t pos, int bi) const
+    {
+        auto extra_data = reinterpret_cast<const MistralChipExtraDataPOD *>(ctx->chip_info->extra_data.get());
+        for (auto &gpio : extra_data->gpios)
+            if (gpio.x == pos.x && gpio.y == pos.y && gpio.bi == bi)
+                return gpio;
+        log_error("No data for GPIO %d at X%dY%d\n", bi, pos.x, pos.y);
+    }
+
     rnode_t find_rnode(block_type_t bt, pos_t pos, port_type_t port, int bi = -1, int pi = -1) const
     {
-        auto pn1 = CycloneV::pnode(bt, pos, port, bi, pi);
-        auto rn1 = cv->pnode_to_rnode(pn1);
-        if (rn1)
-            return rn1;
-
-        if (bt == CycloneV::GPIO) {
-            auto pn2 = cv->p2p_to(pn1);
-            if (!pn2) {
-                auto pnv = cv->p2p_from(pn1);
-                if (!pnv.empty())
-                    pn2 = pnv[0];
-            }
-            auto pn3 = cv->hmc_get_bypass(pn2);
-            auto rn2 = cv->pnode_to_rnode(pn3);
-            return rn2;
-        }
-
-        return 0;
+        NPNR_ASSERT(bt == CycloneV::GPIO && port == CycloneV::OEIN);
+        auto &oein = gpio_data(pos, bi).oein[pi];
+        if (oein.wire == -1)
+            return rnode_t();
+        return get_rnode(WireId(tile_by_xy(ctx->chip_info, oein.x, oein.y), oein.wire));
     }
+
+    const auto &combInfo(const CellInfo *cell) const { return uarch->cell_info.at(cell->flat_index).combInfo; }
+    const auto &ffInfo(const CellInfo *cell) const { return uarch->cell_info.at(cell->flat_index).ffInfo; }
 
     void options()
     {
-        if (!ctx->setting<bool>("compress_rbf", false)) {
+        if (!ctx->args.options.count("compress-rbf"))
             cv->opt_b_set(CycloneV::COMPRESSION_DIS, true);
-            cv->opt_r_set(CycloneV::OPT_B, 0xffffff40adffffffULL);
-        } else
-            cv->opt_r_set(CycloneV::OPT_B, 0xffffff402dffffffULL);
     }
 
     void write_routing()
@@ -78,9 +91,9 @@ struct MistralBitgen
                 WireId src = ctx->getPipSrcWire(pip), dst = ctx->getPipDstWire(pip);
                 // Only write out routes that are entirely in the Mistral domain. Everything else is dealt with
                 // specially
-                if (src.is_nextpnr_created() || dst.is_nextpnr_created())
+                if (is_nextpnr_created(src) || is_nextpnr_created(dst))
                     continue;
-                cv->rnode_link(src.node, dst.node);
+                cv->rnode_link(get_rnode(src), get_rnode(dst));
             }
         }
     }
@@ -96,12 +109,12 @@ struct MistralBitgen
             cv->bmux_m_set(CycloneV::GPIO, pos, CycloneV::IOCSR_STD, bi, CycloneV::DIS);
 
             // Output gpios must also bypass things in the associated dqs
-            auto dqs = cv->p2p_to(CycloneV::pnode(CycloneV::GPIO, pos, CycloneV::PNONE, bi, -1));
-            if (dqs) {
-                cv->bmux_m_set(CycloneV::DQS16, CycloneV::pn2p(dqs), CycloneV::INPUT_REG4_SEL, CycloneV::pn2bi(dqs),
+            auto &gpio = gpio_data(pos, bi);
+            if (gpio.dqs_bi != -1) {
+                auto dqs_pos = CycloneV::xy2pos(gpio.dqs_x, gpio.dqs_y);
+                cv->bmux_m_set(CycloneV::DQS16, dqs_pos, CycloneV::INPUT_REG4_SEL, gpio.dqs_bi,
                                CycloneV::SEL_LOCKED_DPA);
-                cv->bmux_r_set(CycloneV::DQS16, CycloneV::pn2p(dqs), CycloneV::RB_T9_SEL_EREG_CFF_DELAY,
-                               CycloneV::pn2bi(dqs), 0x1f);
+                cv->bmux_r_set(CycloneV::DQS16, dqs_pos, CycloneV::RB_T9_SEL_EREG_CFF_DELAY, gpio.dqs_bi, 0x1f);
             }
         }
         // There seem to be two mirrored OEIN inversion bits for constant OE for inputs/outputs. This might be to
@@ -181,10 +194,10 @@ struct MistralBitgen
         for (auto &cell : ctx->cells) {
             CellInfo *ci = cell.second.get();
             Loc loc = ctx->getBelLocation(ci->bel);
-            int bi = ctx->bel_data(ci->bel).block_index;
-            if (ctx->is_io_cell(ci->type))
+            int bi = loc.z; // IO, CLKBUF and M10K bels all start from zero
+            if (uarch->is_io_cell(ci->type))
                 write_io_cell(ci, loc.x, loc.y, bi);
-            else if (ctx->is_clkbuf_cell(ci->type))
+            else if (uarch->is_clkbuf_cell(ci->type))
                 write_clkbuf_cell(ci, loc.x, loc.y, bi);
             else if (ci->type == id_MISTRAL_M10K)
                 write_m10k_cell(ci, loc.x, loc.y, bi);
@@ -193,8 +206,8 @@ struct MistralBitgen
 
     bool write_alm(uint32_t lab, uint8_t alm)
     {
-        auto &alm_data = ctx->labs.at(lab).alms.at(alm);
-        auto block_type = ctx->labs.at(lab).is_mlab ? CycloneV::MLAB : CycloneV::LAB;
+        auto &alm_data = uarch->labs.at(lab).alms.at(alm);
+        auto block_type = uarch->labs.at(lab).is_mlab ? CycloneV::MLAB : CycloneV::LAB;
 
         std::array<CellInfo *, 2> luts{ctx->getBoundBelCell(alm_data.lut_bels[0]),
                                        ctx->getBoundBelCell(alm_data.lut_bels[1])};
@@ -207,9 +220,9 @@ struct MistralBitgen
             return false;
 
         bool is_lutram =
-                (luts[0] && luts[0]->combInfo.mlab_group != -1) || (luts[1] && luts[1]->combInfo.mlab_group != -1);
+                (luts[0] && combInfo(luts[0]).mlab_group != -1) || (luts[1] && combInfo(luts[1]).mlab_group != -1);
 
-        auto pos = alm_data.lut_bels[0].pos;
+        auto pos = ctx->getBelLocation(alm_data.lut_bels[0]);
         if (is_lutram) {
             for (int i = 0; i < 10; i++) {
                 // Many MLAB settings apply to the whole LAB, not just the ALM
@@ -232,24 +245,21 @@ struct MistralBitgen
             cv->bmux_m_set(block_type, pos, CycloneV::TMODE, alm, alm_data.l6_mode ? CycloneV::C_E : CycloneV::E_0);
             cv->bmux_m_set(block_type, pos, CycloneV::BMODE, alm, alm_data.l6_mode ? CycloneV::D_E : CycloneV::E_1);
             // LUT function
-            cv->bmux_r_set(block_type, pos, CycloneV::LUT_MASK, alm, ctx->compute_lut_mask(lab, alm));
+            cv->bmux_r_set(block_type, pos, CycloneV::LUT_MASK, alm, uarch->compute_lut_mask(lab, alm));
         }
         // DFF/LUT output selection
         const std::array<CycloneV::bmux_type_t, 6> mux_settings{CycloneV::TDFF0, CycloneV::TDFF1, CycloneV::TDFF1L,
                                                                 CycloneV::BDFF0, CycloneV::BDFF1, CycloneV::BDFF1L};
-        const std::array<CycloneV::port_type_t, 6> mux_port{CycloneV::FFT0, CycloneV::FFT1, CycloneV::FFT1L,
-                                                            CycloneV::FFB0, CycloneV::FFB1, CycloneV::FFB1L};
         for (int i = 0; i < 6; i++) {
-            if (ctx->wires_connected(alm_data.comb_out[i / 3], ctx->get_port(block_type, CycloneV::pos2x(pos),
-                                                                             CycloneV::pos2y(pos), alm, mux_port[i])))
+            if (uarch->wires_connected(alm_data.comb_out[i / 3], alm_data.mux_out[i]))
                 cv->bmux_m_set(block_type, pos, mux_settings[i], alm, CycloneV::NLUT);
         }
 
-        bool is_carry = (luts[0] && luts[0]->combInfo.is_carry) || (luts[1] && luts[1]->combInfo.is_carry);
+        bool is_carry = (luts[0] && combInfo(luts[0]).is_carry) || (luts[1] && combInfo(luts[1]).is_carry);
         if (is_carry)
             cv->bmux_m_set(block_type, pos, CycloneV::ARITH_SEL, alm, CycloneV::ADDER);
         // The carry in/out enable bits
-        if (is_carry && alm == 0 && !luts[0]->combInfo.carry_start)
+        if (is_carry && alm == 0 && !combInfo(luts[0]).carry_start)
             cv->bmux_b_set(block_type, pos, CycloneV::TTO_DIS, 0, true);
         if (is_carry && alm == 5)
             cv->bmux_b_set(block_type, pos, CycloneV::BTO_DIS, 0, true);
@@ -272,8 +282,8 @@ struct MistralBitgen
 
         for (int i = 0; i < 2; i++) {
             // EF selection mux
-            if (ctx->wires_connected(ctx->getBelPinWire(alm_data.lut_bels[i], i ? id_F0 : id_F1), alm_data.sel_ef[i]))
-                cv->bmux_m_set(block_type, pos, ef_sel[i], alm, CycloneV::bmux_type_t::F);
+            if (uarch->wires_connected(ctx->getBelPinWire(alm_data.lut_bels[i], i ? id_F0 : id_F1), alm_data.sel_ef[i]))
+                cv->bmux_m_set(block_type, pos, ef_sel[i], alm, CycloneV::F);
         }
 
         for (int i = 0; i < 4; i++) {
@@ -281,55 +291,55 @@ struct MistralBitgen
             if (!ff)
                 continue;
             // PKREG (input selection)
-            if (ctx->wires_connected(alm_data.sel_ef[i / 2], alm_data.ff_in[i]))
+            if (uarch->wires_connected(alm_data.sel_ef[i / 2], alm_data.ff_in[i]))
                 cv->bmux_b_set(block_type, pos, pkreg[i], alm, true);
             // Control set
             // CLK+ENA
             int ce_idx = alm_data.clk_ena_idx[i / 2];
             cv->bmux_m_set(block_type, pos, clk_sel[i / 2], alm, clk_choice[ce_idx]);
-            if (ff->ffInfo.ctrlset.clk.inverted)
+            if (ffInfo(ff).ctrlset.clk.inverted)
                 cv->bmux_b_set(block_type, pos, clk_inv[ce_idx], 0, true);
             if (ff->getPort(id_ENA) != nullptr) { // not using ffInfo.ctrlset, this has a fake net always to
                                                   // ensure different constants don't collide
                 cv->bmux_b_set(block_type, pos, en_en[ce_idx], 0, true);
-                cv->bmux_b_set(block_type, pos, en_ninv[ce_idx], 0, ff->ffInfo.ctrlset.ena.inverted);
+                cv->bmux_b_set(block_type, pos, en_ninv[ce_idx], 0, ffInfo(ff).ctrlset.ena.inverted);
             } else {
                 cv->bmux_b_set(block_type, pos, en_en[ce_idx], 0, false);
             }
             // ACLR
             int aclr_idx = alm_data.aclr_idx[i / 2];
             cv->bmux_b_set(block_type, pos, clr_sel[i / 2], alm, aclr_idx == 1);
-            if (ff->ffInfo.ctrlset.aclr.inverted)
+            if (ffInfo(ff).ctrlset.aclr.inverted)
                 cv->bmux_b_set(block_type, pos, aclr_inv[aclr_idx], 0, true);
             // SCLR
-            if (ff->ffInfo.ctrlset.sclr.net != nullptr) {
-                cv->bmux_b_set(block_type, pos, CycloneV::SCLR_INV, 0, ff->ffInfo.ctrlset.sclr.inverted);
+            if (ffInfo(ff).ctrlset.sclr.net != nullptr) {
+                cv->bmux_b_set(block_type, pos, CycloneV::SCLR_INV, 0, ffInfo(ff).ctrlset.sclr.inverted);
                 cv->bmux_b_set(block_type, pos, CycloneV::SCLR_DIS, 0, false);
             } else {
                 cv->bmux_b_set(block_type, pos, sclr_dis[i / 2], alm, true);
             }
             // SLOAD
-            if (ff->ffInfo.ctrlset.sload.net != nullptr) {
+            if (ffInfo(ff).ctrlset.sload.net != nullptr) {
                 cv->bmux_b_set(block_type, pos, sload_en[i / 2], alm, true);
-                if (ff->ffInfo.ctrlset.sload.net->name == ctx->id("$PACKER_GND_NET")) {
+                if (ffInfo(ff).ctrlset.sload.net->name == ctx->id("$PACKER_GND_NET")) {
                     // force-disabled LOAD (see workaround in assign_ff_info)
                     cv->bmux_b_set(block_type, pos, CycloneV::SLOAD_EN, 0, false);
                 }
-                cv->bmux_b_set(block_type, pos, CycloneV::SLOAD_INV, 0, ff->ffInfo.ctrlset.sload.inverted);
+                cv->bmux_b_set(block_type, pos, CycloneV::SLOAD_INV, 0, ffInfo(ff).ctrlset.sload.inverted);
             }
         }
         if (is_lutram) {
             for (int i = 0; i < 2; i++) {
                 CellInfo *lut = luts[i];
-                if (!lut || lut->combInfo.mlab_group == -1)
+                if (!lut || combInfo(lut).mlab_group == -1)
                     continue;
                 int ce_idx = alm_data.clk_ena_idx[1];
                 cv->bmux_m_set(block_type, pos, clk_sel[1], alm, clk_choice[ce_idx]);
-                if (lut->combInfo.wclk.inverted)
+                if (combInfo(lut).wclk.inverted)
                     cv->bmux_b_set(block_type, pos, clk_inv[ce_idx], 0, true);
                 if (lut->getPort(id_A1EN) != nullptr) {
                     cv->bmux_b_set(block_type, pos, en_en[ce_idx], 0, true);
-                    cv->bmux_b_set(block_type, pos, en_ninv[ce_idx], 0, lut->combInfo.we.inverted);
+                    cv->bmux_b_set(block_type, pos, en_ninv[ce_idx], 0, combInfo(lut).we.inverted);
                 } else {
                     cv->bmux_b_set(block_type, pos, en_en[ce_idx], 0, false);
                 }
@@ -343,9 +353,9 @@ struct MistralBitgen
 
     void write_ff_routing(uint32_t lab)
     {
-        auto &lab_data = ctx->labs.at(lab);
-        auto pos = lab_data.alms.at(0).lut_bels[0].pos;
-        auto block_type = ctx->labs.at(lab).is_mlab ? CycloneV::MLAB : CycloneV::LAB;
+        auto &lab_data = uarch->labs.at(lab);
+        auto pos = ctx->getBelLocation(lab_data.alms.at(0).lut_bels[0]);
+        auto block_type = uarch->labs.at(lab).is_mlab ? CycloneV::MLAB : CycloneV::LAB;
 
         const std::array<CycloneV::bmux_type_t, 2> aclr_inp{CycloneV::ACLR0_SEL, CycloneV::ACLR1_SEL};
         for (int i = 0; i < 2; i++) {
@@ -357,16 +367,14 @@ struct MistralBitgen
         }
         for (int i = 0; i < 3; i++) {
             // Check for fabric->clock routing
-            if (ctx->wires_connected(
-                        ctx->get_port(block_type, CycloneV::pos2x(pos), CycloneV::pos2y(pos), -1, CycloneV::DATAIN, 0),
-                        lab_data.clk_wires[i]))
+            if (uarch->wires_connected(lab_data.fabric_clk, lab_data.clk_wires[i]))
                 cv->bmux_m_set(block_type, pos, CycloneV::CLKA_SEL, 0, CycloneV::DIN0);
         }
     }
 
     void write_labs()
     {
-        for (size_t lab = 0; lab < ctx->labs.size(); lab++) {
+        for (size_t lab = 0; lab < uarch->labs.size(); lab++) {
             bool used = false;
             for (uint8_t alm = 0; alm < 10; alm++)
                 used |= write_alm(lab, alm);
@@ -382,16 +390,20 @@ struct MistralBitgen
         write_routing();
         write_cells();
         write_labs();
-        ctx->bitstream_configured = true;
     }
 };
 } // namespace
 
-void Arch::build_bitstream()
+void MistralImpl::write_bitstream(const std::string &filename)
 {
-    MistralBitgen gen(getCtx());
+    CycloneV cyclonev(ctx->args.device);
+    MistralBitgen gen(ctx, this, &cyclonev);
     gen.run();
 
+    auto out = open_ofstream_and_log_error(filename, "bitstream text file");
+    cyclonev.bt_save(out);
+
+    /*
     // This is a hack to run timing analysis yet again after the bitstream is
     // configured in Mistral, because the analogue simulator won't work until
     // it has a bitstream in the library.
@@ -401,6 +413,7 @@ void Arch::build_bitstream()
     log_info("Running signoff timing analysis...\n");
 
     timing_analysis(getCtx(), true, true, true, true, true);
+    */
 }
 
 NEXTPNR_NAMESPACE_END

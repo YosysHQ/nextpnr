@@ -24,8 +24,26 @@
 
 NEXTPNR_NAMESPACE_BEGIN
 
+// Flags of tile wires
+enum MistralWireFlags
+{
+    WIRE_ROUTING_NODE = 1,
+};
+
+NPNR_PACKED_STRUCT(struct MistralNodeRefPOD {
+    int16_t x, y;
+    int32_t wire; // -1 if not connected
+});
+
+NPNR_PACKED_STRUCT(struct MistralGpioDataPOD {
+    int16_t x, y, bi;
+    int16_t dqs_x, dqs_y, dqs_bi;
+    MistralNodeRefPOD oein[2];
+});
+
 NPNR_PACKED_STRUCT(struct MistralChipExtraDataPOD {
     RelSlice<int32_t> bank_names;
+    RelSlice<MistralGpioDataPOD> gpios;
 });
 
 NEXTPNR_NAMESPACE_END

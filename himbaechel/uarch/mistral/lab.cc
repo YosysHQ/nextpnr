@@ -51,6 +51,30 @@ void MistralImpl::create_labs()
         else
             alm.lut_bels.at(z % 6) = bel;
     }
+
+    // Pips are in same order as created in arch_gen.py
+    for (auto &lab : labs) {
+        for (auto &alm : lab.alms) {
+            size_t out = 0;
+            for (int i = 0; i < 2; i++) {
+                alm.comb_out[i] = ctx->getBelPinWire(alm.lut_bels[i], id_COMBOUT);
+                alm.sel_ef[i] = ctx->getBelPinWire(alm.ff_bels[i * 2], id_SDATA);
+            }
+            for (int i = 0; i < 4; i++) {
+                alm.ff_in[i] = ctx->getBelPinWire(alm.ff_bels[i], id_DATAIN);
+                for (PipId pip : ctx->getPipsDownhill(ctx->getBelPinWire(alm.ff_bels[i], id_Q)))
+                    alm.mux_out.at(out++) = ctx->getPipDstWire(pip);
+            }
+            NPNR_ASSERT(out == alm.mux_out.size());
+        }
+        size_t clk = 0;
+        for (PipId pip : ctx->getPipsUphill(ctx->getBelPinWire(lab.alms[0].ff_bels[0], id_CLK)))
+            lab.clk_wires.at(clk++) = ctx->getPipSrcWire(pip);
+        NPNR_ASSERT(clk == lab.clk_wires.size());
+        // First source is dedicated routing, second is general routing
+        for (PipId pip : ctx->getPipsUphill(lab.clk_wires[0]))
+            lab.fabric_clk = ctx->getPipSrcWire(pip);
+    }
 }
 
 // Cell handling and annotation functions

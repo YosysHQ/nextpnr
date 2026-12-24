@@ -8,6 +8,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace py = pybind11;
@@ -115,6 +116,15 @@ namespace {
     auto bypass = cv.hmc_get_bypass(hmc);
     return bypass ? find(bypass) : std::nullopt;
   }
+
+  // Position and index of DQS16 associated with GPIO
+  std::optional<std::tuple<int, int, int>> gpio_to_dqs16(const CycloneV &cv, int x, int y, int bi)
+  {
+    auto dqs = cv.p2p_to(CycloneV::pnode_coords(CycloneV::GPIO, x, y, CycloneV::PNONE, bi, -1));
+    if(!dqs)
+      return std::nullopt;
+    return std::make_tuple(int(dqs.x()), int(dqs.y()), int(dqs.bi()));
+  }
 }
 
 PYBIND11_MODULE(pymistral, m)
@@ -152,5 +162,6 @@ PYBIND11_MODULE(pymistral, m)
     .def("get_rnodes", get_rnodes)
     .def("rnode_name", rnode_name)
     .def("rnode_sources", rnode_sources)
-    .def("port_to_rnode", port_to_rnode);
+    .def("port_to_rnode", port_to_rnode)
+    .def("gpio_to_dqs16", gpio_to_dqs16);
 }

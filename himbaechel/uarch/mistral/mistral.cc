@@ -31,6 +31,8 @@ po::options_description MistralImpl::getUArchOptions()
 {
     po::options_description specific("Mistral specific options");
     specific.add_options()("qsf", po::value<std::string>(), "path to QSF constraints file");
+    specific.add_options()("bt", po::value<std::string>(), "bitstream in Mistral text format to write");
+    specific.add_options()("compress-rbf", "generate compressed bitstream");
     return specific;
 }
 
@@ -252,13 +254,13 @@ bool MistralImpl::checkPipAvail(PipId pip) const
     return blocked_pips.empty() || !blocked_pips.at(pip.index);
 }
 
-/*
-bool Arch::wires_connected(WireId src, WireId dst) const
+bool MistralImpl::wires_connected(WireId src, WireId dst) const
 {
-    PipId pip(src.node, dst.node);
-    return getBoundPipNet(pip) != nullptr;
+    for (PipId pip : ctx->getPipsUphill(dst))
+        if (ctx->getPipSrcWire(pip) == src)
+            return ctx->getBoundPipNet(pip) != nullptr;
+    return false;
 }
-*/
 
 void MistralImpl::assign_cell_info()
 {
@@ -315,6 +317,13 @@ void MistralImpl::preRoute()
     lab_pre_route();
 
     route_globals();
+}
+
+void MistralImpl::postRoute()
+{
+    const ArchArgs &args = ctx->args;
+    if (args.options.count("bt"))
+        write_bitstream(args.options.at("bt").as<std::string>());
 }
 
 CellPinState MistralImpl::get_pin_state(const CellInfo *cell, IdString port) const
