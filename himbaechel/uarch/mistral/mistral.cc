@@ -218,7 +218,10 @@ namespace {
 struct MistralArch : HimbaechelArch
 {
     MistralArch() : HimbaechelArch("mistral") {};
-    bool match_device(const std::string &device) override { return device.size() > 2 && device.substr(0, 2) == "5C"; }
+    bool match_device(const std::string &device) override
+    {
+        return device.size() > 3 && (device.substr(0, 3) == "5CE" || device.substr(0, 3) == "5CG" || device.substr(0, 3) == "5CS");
+    }
     std::unique_ptr<HimbaechelAPI> create(const std::string &device) override
     {
         return std::make_unique<MistralImpl>();
