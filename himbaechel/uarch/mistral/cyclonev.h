@@ -115,6 +115,7 @@ struct CycloneV
     static constexpr bmux_type_t E_1 = "E_1";
     static constexpr bmux_type_t F = "F";
     static constexpr bmux_type_t FAST = "FAST";
+    static constexpr bmux_type_t GIN2 = "GIN2";
     static constexpr bmux_type_t INPUT_REG4_SEL = "INPUT_REG4_SEL";
     static constexpr bmux_type_t INPUT_SEL = "INPUT_SEL";
     static constexpr bmux_type_t IOCSR_STD = "IOCSR_STD";
