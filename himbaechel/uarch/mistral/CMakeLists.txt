@@ -4,6 +4,7 @@ set(SOURCES
     cyclonev.h
     delay.cc
     extra_data.h
+    gfx.cc
     globals.cc
     io.cc
     lab.cc
