@@ -706,25 +706,32 @@ struct Arch : BaseArch<ArchRanges>
     void bindBel(BelId bel, CellInfo *cell, PlaceStrength strength) override
     {
         uarch->notifyBelChange(bel, cell);
-        BaseArch::bindBel(bel, cell, strength); // TODO: faster?
+        NPNR_ASSERT(cell->bel == BelId());
+        auto &entry = bel_to_cell.at(bel.tile).at(bel.index);
+        NPNR_ASSERT(entry == nullptr);
+        entry = cell;
+        cell->bel = bel;
+        cell->belStrength = strength;
     }
 
     void unbindBel(BelId bel) override
     {
         uarch->notifyBelChange(bel, nullptr);
-        BaseArch::unbindBel(bel); // TODO: faster?
-        // TODO: fast tile status and bind
+        auto cell = bel_to_cell.at(bel.tile).at(bel.index);
+        NPNR_ASSERT(cell != nullptr);
+        cell->bel = BelId();
+        cell->belStrength = STRENGTH_NONE;
+        bel_to_cell.at(bel.tile).at(bel.index) = nullptr;
     }
 
     bool checkBelAvail(BelId bel) const override
     {
-        // TODO: fast tile status and bind
         if (!uarch->checkBelAvail(bel))
             return false;
-        return BaseArch::checkBelAvail(bel);
+        return bel_to_cell.at(bel.tile).at(bel.index) == nullptr;
     }
 
-    // getBoundBelCell: BaseArch
+    CellInfo *getBoundBelCell(BelId bel) const override { return bel_to_cell.at(bel.tile).at(bel.index); }
 
     // ------------------------------------------------
 
@@ -893,6 +900,7 @@ struct Arch : BaseArch<ArchRanges>
     void set_fast_pip_delays(bool fast_mode);
     std::vector<IdString> tile_name;
     dict<IdString, int> tile_name2idx;
+    std::vector<std::vector<CellInfo *>> bel_to_cell;
 
     // -------------------------------------------------
     IdString get_tile_type(int tile) const;
