@@ -502,6 +502,113 @@ struct MistralPacker
         }
     }
 
+    bool can_add_dff_to_cluster(CellInfo *cluster_root, int dx, int dy, CellInfo *ff)
+    {
+        std::vector<CellInfo *> ffs;
+
+        auto process_cell = [&](CellInfo *c) {
+            if (c->type == id_MISTRAL_FF && c->constr_x == dx && c->constr_y == dy)
+                ffs.push_back(c);
+        };
+        process_cell(cluster_root);
+        for (auto child : cluster_root->constr_children)
+            process_cell(child);
+        ffs.push_back(ff);
+
+        ControlSig clk{}, sload{}, sclr{};
+        std::array<ControlSig, 2> aclr{};
+        std::array<ControlSig, 3> ena{};
+
+        std::array<ControlSig, 4> datain{};
+        // Strictly speaking the constraint is up to 2 unique CLK and 3 CLK+ENA pairs. For now we simplify this to 1 CLK
+        // and 3 ENA though.
+        for (auto ff : ffs) {
+            auto ctrlset = uarch->get_ctrlset(ff);
+            if (!check_assign_sig(clk, ctrlset.clk))
+                return false;
+            if (!check_assign_sig(sload, ctrlset.sload))
+                return false;
+            if (!check_assign_sig(sclr, ctrlset.sclr))
+                return false;
+            if (!check_assign_sig(aclr, ctrlset.aclr))
+                return false;
+            if (!check_assign_sig(ena, ctrlset.ena))
+                return false;
+        }
+        // Check for overuse of the shared, LAB-wide datain signals
+        // TODO: CLK only needs DATAIN[0] if it's not global
+        // if (clk.net != nullptr && !clk.net->is_global)
+        if (!check_assign_sig(datain[0], clk))
+            return false;
+        if (!check_assign_sig(datain[1], sload))
+            return false;
+        if (!check_assign_sig(datain[3], sclr))
+            return false;
+        for (const auto &aclr_sig : aclr) {
+            // Check both possibilities that ACLR can map to
+            // TODO: ACLR could be global, too
+            if (check_assign_sig(datain[aclr_datain[0]], aclr_sig))
+                continue;
+            if (check_assign_sig(datain[aclr_datain[1]], aclr_sig))
+                continue;
+            // Failed to find any free ACLR-capable DATAIN
+            return false;
+        }
+        for (const auto &ena_sig : ena) {
+            // Check all 3 possibilities that ACLR can map to
+            // TODO: ACLR could be global, too
+            if (check_assign_sig(datain[ena_datain[0]], ena_sig))
+                continue;
+            if (check_assign_sig(datain[ena_datain[1]], ena_sig))
+                continue;
+            if (check_assign_sig(datain[ena_datain[2]], ena_sig))
+                continue;
+            // Failed to find any free ENA-capable DATAIN
+            return false;
+        }
+        return true;
+    }
+
+    void constrain_lutffs()
+    {
+        pool<IdString> already_used_drivers;
+        for (auto &cell : ctx->cells) {
+            CellInfo *ci = cell.second.get();
+            if (ci->type != id_MISTRAL_FF)
+                continue;
+            // Annoying with TD input constraint, skip
+            if (ci->getPort(id_SDATA))
+                continue;
+
+            NetInfo *din = ci->getPort(id_DATAIN);
+            if (!din || !din->driver.cell || !uarch->is_comb_cell(din->driver.cell->type) ||
+                !din->driver.port.in(id_Q, id_SO))
+                continue;
+            if (already_used_drivers.count(din->name))
+                continue;
+            CellInfo *comb = din->driver.cell;
+            if (comb->cluster != ClusterId()) {
+                if (!can_add_dff_to_cluster(ctx->getClusterRootCell(comb->cluster), comb->constr_x, comb->constr_y, ci))
+                    continue;
+                NPNR_ASSERT(comb->constr_abs_z);
+                ci->cluster = comb->cluster;
+                ci->constr_x = comb->constr_x;
+                ci->constr_y = comb->constr_y;
+                ci->constr_z = ((comb->constr_z % 2) == 1) ? (comb->constr_z + 3) : (comb->constr_z + 2);
+                ctx->getClusterRootCell(comb->cluster)->constr_children.push_back(ci);
+            } else {
+                comb->cluster = comb->name;
+                ci->cluster = comb->name;
+                ci->constr_x = 0;
+                ci->constr_y = 0;
+                ci->constr_z = 2;
+                ci->constr_abs_z = false;
+                comb->constr_children.push_back(ci);
+            }
+            already_used_drivers.insert(din->name);
+        }
+    }
+
     void run()
     {
         init_constant_nets();
@@ -509,6 +616,7 @@ struct MistralPacker
         pack_io();
         constrain_carries();
         constrain_lutram();
+        constrain_lutffs();
         setup_m10ks();
     }
 };

@@ -80,9 +80,7 @@ void MistralImpl::create_labs()
 }
 
 // Cell handling and annotation functions
-namespace {
-ControlSig get_ctrlsig(const Context *ctx, const MistralImpl *uarch, const CellInfo *cell, IdString port,
-                       bool explicit_const = false)
+ControlSig MistralImpl::get_ctrlsig(const CellInfo *cell, IdString port, bool explicit_const)
 {
     ControlSig result;
     result.net = cell->getPort(port);
@@ -92,10 +90,9 @@ ControlSig get_ctrlsig(const Context *ctx, const MistralImpl *uarch, const CellI
         CellPinState st = PIN_1;
         result.net = ctx->nets.at((st == PIN_1) ? ctx->id("$PACKER_VCC_NET") : ctx->id("$PACKER_GND_NET")).get();
     }
-    result.inverted = (uarch->get_pin_state(cell, port) == PIN_INV);
+    result.inverted = get_pin_state(cell, port) == PIN_INV;
     return result;
 }
-} // namespace
 
 bool MistralImpl::is_comb_cell(IdString cell_type) const
 {
@@ -144,8 +141,8 @@ void MistralImpl::assign_comb_info(CellInfo *cell)
     combInfo.mlab_group = -1;
 
     if (cell->type == id_MISTRAL_MLAB) {
-        combInfo.wclk = get_ctrlsig(ctx, this, cell, id_CLK1);
-        combInfo.we = get_ctrlsig(ctx, this, cell, id_A1EN, true);
+        combInfo.wclk = get_ctrlsig(cell, id_CLK1);
+        combInfo.we = get_ctrlsig(cell, id_A1EN, true);
         combInfo.lut_input_count = 5;
         combInfo.lut_bits_count = 32;
         for (int i = 0; i < 5; i++)
@@ -233,20 +230,28 @@ void MistralImpl::assign_comb_info(CellInfo *cell)
             ++combInfo.used_lut_input_count;
 }
 
+FFControlSet MistralImpl::get_ctrlset(const CellInfo *cell)
+{
+    FFControlSet ctrlset;
+    ctrlset.clk = get_ctrlsig(cell, id_CLK);
+    ctrlset.ena = get_ctrlsig(cell, id_ENA, true);
+    ctrlset.aclr = get_ctrlsig(cell, id_ACLR);
+    ctrlset.sclr = get_ctrlsig(cell, id_SCLR);
+    ctrlset.sload = get_ctrlsig(cell, id_SLOAD);
+    // If SCLR is used, but SLOAD isn't, then it seems like we need to pretend as if SLOAD is connected GND (so set
+    // [BT]SLOAD_EN inside the ALMs, and clear SLOAD_INV)
+    if (ctrlset.sclr.net != nullptr && ctrlset.sload.net == nullptr) {
+        ctrlset.sload.net = ctx->nets.at(ctx->id("$PACKER_GND_NET")).get();
+        ctrlset.sload.inverted = false;
+    }
+    return ctrlset;
+}
+
 void MistralImpl::assign_ff_info(CellInfo *cell)
 {
     auto &ffInfo = cell_info.at(cell->flat_index).ffInfo;
-    ffInfo.ctrlset.clk = get_ctrlsig(ctx, this, cell, id_CLK);
-    ffInfo.ctrlset.ena = get_ctrlsig(ctx, this, cell, id_ENA, true);
-    ffInfo.ctrlset.aclr = get_ctrlsig(ctx, this, cell, id_ACLR);
-    ffInfo.ctrlset.sclr = get_ctrlsig(ctx, this, cell, id_SCLR);
-    ffInfo.ctrlset.sload = get_ctrlsig(ctx, this, cell, id_SLOAD);
-    // If SCLR is used, but SLOAD isn't, then it seems like we need to pretend as if SLOAD is connected GND (so set
-    // [BT]SLOAD_EN inside the ALMs, and clear SLOAD_INV)
-    if (ffInfo.ctrlset.sclr.net != nullptr && ffInfo.ctrlset.sload.net == nullptr) {
-        ffInfo.ctrlset.sload.net = ctx->nets.at(ctx->id("$PACKER_GND_NET")).get();
-        ffInfo.ctrlset.sload.inverted = false;
-    }
+
+    ffInfo.ctrlset = get_ctrlset(cell);
 
     ffInfo.sdata = cell->getPort(id_SDATA);
     ffInfo.datain = cell->getPort(id_DATAIN);
@@ -456,43 +461,9 @@ bool MistralImpl::check_mlab_groups(uint32_t lab) const
     }
     return true;
 }
-
 namespace {
-bool check_assign_sig(ControlSig &sig_set, const ControlSig &sig)
-{
-    if (sig.net == nullptr) {
-        return true;
-    } else if (sig_set == sig) {
-        return true;
-    } else if (sig_set.net == nullptr) {
-        sig_set = sig;
-        return true;
-    } else {
-        return false;
-    }
-};
-
-template <size_t N> bool check_assign_sig(std::array<ControlSig, N> &sig_set, const ControlSig &sig)
-{
-    if (sig.net == nullptr)
-        return true;
-    for (size_t i = 0; i < N; i++)
-        if (sig_set[i] == sig) {
-            return true;
-        } else if (sig_set[i].net == nullptr) {
-            sig_set[i] = sig;
-            return true;
-        }
-    return false;
-};
-
-// DATAIN mapping rules - which LAB DATAIN signals can be used for ENA and ACLR
-static constexpr std::array<int, 3> ena_datain{2, 3, 0};
-static constexpr std::array<int, 2> aclr_datain{3, 2};
-
 struct LabCtrlSetWorker
 {
-
     ControlSig clk{}, sload{}, sclr{};
     std::array<ControlSig, 2> aclr{};
     std::array<ControlSig, 3> ena{};
@@ -555,7 +526,6 @@ struct LabCtrlSetWorker
         return true;
     }
 };
-
 }; // namespace
 
 bool MistralImpl::is_lab_ctrlset_legal(uint32_t lab) const
