@@ -35,7 +35,7 @@ void MistralImpl::create_labs()
     tile_to_lab.resize(ctx->chip_info->tile_insts.ssize(), -1);
     for (BelId bel : ctx->getBels()) {
         IdString type = ctx->getBelType(bel);
-        if (!type.in(id_MISTRAL_COMB, id_MISTRAL_MCOMB, id_MISTRAL_FF))
+        if (!type.in(id_MISTRAL_COMB, id_MISTRAL_MCOMB, id_MISTRAL_FF, id_MISTRAL_UNUSABLE_FF))
             continue;
         int &lab_idx = tile_to_lab.at(bel.tile);
         if (lab_idx == -1) {
@@ -48,7 +48,7 @@ void MistralImpl::create_labs()
         // 2 COMB, 4 FF per ALM
         int z = ctx->getBelLocation(bel).z;
         auto &alm = lab.alms.at(z / 6);
-        if (type == id_MISTRAL_FF)
+        if (type.in(id_MISTRAL_FF, id_MISTRAL_UNUSABLE_FF))
             alm.ff_bels.at(z % 6 - 2) = bel;
         else
             alm.lut_bels.at(z % 6) = bel;
