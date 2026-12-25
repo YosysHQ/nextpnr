@@ -242,6 +242,7 @@ struct MistralImpl : HimbaechelAPI
     bool getClusterPlacement(ClusterId cluster, BelId root_bel,
                              std::vector<std::pair<CellInfo *, BelId>> &placement) const override;
 
+    void configurePlacerStatic(PlacerStaticCfg &cfg) override;
     void configurePlacerHeap(PlacerHeapCfg &cfg) override;
     std::string getDefaultRouter() const override { return "router2"; }
 
