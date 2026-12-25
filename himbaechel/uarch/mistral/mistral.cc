@@ -20,6 +20,7 @@
 #include "log.h"
 #include "nextpnr.h"
 #include "placer_heap.h"
+#include "placer_static.h"
 
 #define GEN_INIT_CONSTIDS
 #define HIMBAECHEL_UARCH mistral
@@ -201,6 +202,59 @@ void MistralImpl::configurePlacerHeap(PlacerHeapCfg &cfg)
             return -1;
         return ff_info(ci).ctrl_set_idx;
     };
+}
+
+void MistralImpl::configurePlacerStatic(PlacerStaticCfg &cfg)
+{
+    cfg.hpwl_scale_x = 1;
+    cfg.hpwl_scale_y = 2;
+
+    cfg.logic_dark_nodes = true;
+
+    cfg.glbBufTypes.insert(id_MISTRAL_CLKENA);
+    {
+        cfg.cell_groups.emplace_back();
+        auto &comb = cfg.cell_groups.back();
+        comb.name = ctx->id("COMB");
+        comb.bel_area[id_MISTRAL_COMB] = StaticRect(1.0f, 0.05f);
+        comb.bel_area[id_MISTRAL_MCOMB] = StaticRect(1.0f, 0.05f);
+
+        comb.cell_area[id_MISTRAL_MLAB] = StaticRect(1.0f, 0.05f);
+        comb.cell_area[id_MISTRAL_ALUT_ARITH] = StaticRect(1.0f, 0.05f);
+
+        comb.cell_area[id_MISTRAL_BUF] = StaticRect(1.0f, 0.025f);
+        comb.cell_area[id_MISTRAL_NOT] = StaticRect(1.0f, 0.025f);
+        comb.cell_area[id_MISTRAL_CONST] = StaticRect(1.0f, 0.025f);
+
+        comb.cell_area[id_MISTRAL_ALUT2] = StaticRect(1.0f, 0.05f);
+        comb.cell_area[id_MISTRAL_ALUT3] = StaticRect(1.0f, 0.05f);
+        comb.cell_area[id_MISTRAL_ALUT4] = StaticRect(1.0f, 0.1f);
+        comb.cell_area[id_MISTRAL_ALUT5] = StaticRect(1.0f, 0.125f);
+        comb.cell_area[id_MISTRAL_ALUT6] = StaticRect(1.0f, 0.15f);
+
+        comb.spacer_rect = StaticRect(1.0f, 0.05f);
+    }
+
+    {
+        cfg.cell_groups.emplace_back();
+        auto &ff = cfg.cell_groups.back();
+        ff.name = ctx->id("FF");
+
+        ff.bel_area[id_MISTRAL_FF] = StaticRect(1.0f, 0.05f);
+        ff.cell_area[id_MISTRAL_FF] = StaticRect(1.0f, 0.075f);
+
+        ff.spacer_rect = StaticRect(1.0f, 0.05f);
+    }
+
+    {
+        cfg.cell_groups.emplace_back();
+        auto &ram = cfg.cell_groups.back();
+        ram.name = ctx->id("RAM");
+
+        ram.bel_area[id_MISTRAL_M10K] = StaticRect(1.0f, 1.0f);
+        ram.cell_area[id_MISTRAL_M10K] = StaticRect(1.0f, 1.0f);
+        ram.spacer_rect = StaticRect(1.0f, 1.0f);
+    }
 }
 
 void MistralImpl::preRoute()
