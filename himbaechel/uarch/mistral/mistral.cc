@@ -179,6 +179,7 @@ void MistralImpl::configurePlacerHeap(PlacerHeapCfg &cfg)
     cfg.cellGroups.emplace_back();
     cfg.cellGroups.back().insert({id_MISTRAL_COMB});
     cfg.cellGroups.back().insert({id_MISTRAL_FF});
+    cfg.placeAllAtOnce = true;
 
     // The Cyclone V is asymmetrical enough that it's somewhat beneficial to prefer connecting things horizontally.
     cfg.hpwl_scale_x = 1;
