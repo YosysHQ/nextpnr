@@ -166,6 +166,38 @@ struct LABInfo
     std::vector<bool> blocked_pips;
 };
 
+template <size_t N> bool check_assign_sig(std::array<ControlSig, N> &sig_set, const ControlSig &sig)
+{
+    if (sig.net == nullptr)
+        return true;
+    for (size_t i = 0; i < N; i++)
+        if (sig_set[i] == sig) {
+            return true;
+        } else if (sig_set[i].net == nullptr) {
+            sig_set[i] = sig;
+            return true;
+        }
+    return false;
+};
+
+inline bool check_assign_sig(ControlSig &sig_set, const ControlSig &sig)
+{
+    if (sig.net == nullptr) {
+        return true;
+    } else if (sig_set == sig) {
+        return true;
+    } else if (sig_set.net == nullptr) {
+        sig_set = sig;
+        return true;
+    } else {
+        return false;
+    }
+};
+
+// DATAIN mapping rules - which LAB DATAIN signals can be used for ENA and ACLR
+static constexpr std::array<int, 3> ena_datain{2, 3, 0};
+static constexpr std::array<int, 2> aclr_datain{3, 2};
+
 struct MistralImpl : HimbaechelAPI
 {
     ~MistralImpl() {};
@@ -192,6 +224,9 @@ struct MistralImpl : HimbaechelAPI
     TimingPortClass getPortTimingClass(const CellInfo *cell, IdString port,
                                        int &clockInfoCount) const override;                                // delay.cc
     TimingClockingInfo getPortClockingInfo(const CellInfo *cell, IdString port, int index) const override; // delay.cc
+
+    bool getClusterPlacement(ClusterId cluster, BelId root_bel,
+                             std::vector<std::pair<CellInfo *, BelId>> &placement) const override;
 
     void configurePlacerHeap(PlacerHeapCfg &cfg) override;
     std::string getDefaultRouter() const override { return "router2"; }
@@ -236,6 +271,9 @@ struct MistralImpl : HimbaechelAPI
     void assign_cell_info();
     void assign_comb_info(CellInfo *cell); // lab.cc
     void assign_ff_info(CellInfo *cell);   // lab.cc
+
+    ControlSig get_ctrlsig(const CellInfo *cell, IdString port, bool explicit_const = false);
+    FFControlSet get_ctrlset(const CellInfo *cell);
 
     bool is_alm_legal(uint32_t lab, uint8_t alm) const; // lab.cc
     // Change of cell bound to bel is notified before it is done, so that one is given explicitly
