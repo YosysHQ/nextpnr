@@ -69,6 +69,9 @@ struct PlacerStaticCfg
     // allow chains to ripup other chains during legalisation
     bool chainRipup = false;
 
+    // also use dark nodes in logic groups (useful for arches with notches)
+    bool logic_dark_nodes = false;
+
     // this is an optional callback to override the area of a cell e.g. based on configuration
     std::function<std::optional<StaticRect>(Context *, const CellInfo *)> get_cell_area_override =
             [](Context *, const CellInfo *) { return std::optional<StaticRect>{}; };

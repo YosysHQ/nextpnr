@@ -812,7 +812,7 @@ class StaticPlacer
             auto pos = ref ? mc.ref_pos : mc.pos;
             iter_slithers(pos, mc.rect, [&](int x, int y, float area) { g.density.at(x, y) += area; });
         }
-        if (group >= cfg.logic_groups) {
+        if (group >= cfg.logic_groups || cfg.logic_dark_nodes) {
             // Insert dark area to repel cells from areas where there are no bels
             for (auto loc : g.loc_area) {
                 if (loc.value > 0)
@@ -858,7 +858,10 @@ class StaticPlacer
             float total_area = 0;
             for (auto tile : g.loc_area) {
                 // g.overlap += std::max<float>(0, g.conc_density.at(tile.x, tile.y) - tile.value);
-                g.overlap += std::max<float>(0, g.conc_density.at(tile.x, tile.y) - 1);
+                int avail_area = 1;
+                if (idx < cfg.logic_groups && cfg.logic_dark_nodes)
+                    avail_area = tile.value;
+                g.overlap += std::max<float>(0, g.conc_density.at(tile.x, tile.y) - avail_area);
                 total_area += g.conc_density.at(tile.x, tile.y);
             }
             g.overlap /= std::max(1.0f, total_area);
