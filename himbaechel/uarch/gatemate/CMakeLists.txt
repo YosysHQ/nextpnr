@@ -26,6 +26,7 @@ set(SOURCES
 
 set(TEST_SOURCES
     tests/lut.cc
+    tests/region.cc
     tests/testing.cc
 )
 

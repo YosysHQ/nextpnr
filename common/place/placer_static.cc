@@ -338,6 +338,84 @@ class StaticPlacer
         }
     }
 
+    // Whether a cell is still to be placed, or could be ripped up and placed somewhere else during legalisation
+    bool is_movable(const CellInfo *ci)
+    {
+        if (ci->bel == BelId())
+            return true;
+        if (ci->belStrength > STRENGTH_STRONG)
+            return false;
+        if (ci->cluster == ClusterId())
+            return true;
+        if (!cfg.chainRipup)
+            return false;
+        // Ripping up a cluster is pointless if its root has nowhere else to go (e.g. the only SERDES of a device)
+        const CellInfo *root = ctx->getClusterRootCell(ci->cluster);
+        int root_bels = 0;
+        for (auto bel : ctx->getBelsInBucket(ctx->getBelBucketForCellType(root->type))) {
+            if (root->testRegion(bel) && ++root_bels > 1)
+                return true;
+        }
+        return false;
+    }
+
+    // Stop early, and name the region, if a region can't possibly hold the cells constrained to it. Otherwise density
+    // spreading never converges, or strict legalisation keeps ripping up the same cells for a long time.
+    // This only compares cell and bel counts, so a region that passes might still turn out to be too small.
+    void check_region_capacity()
+    {
+        struct BucketCells
+        {
+            int count = 0;
+            NEXTPNR_NAMESPACE_PREFIX pool<IdString> types;
+        };
+        dict<IdString, dict<BelBucketId, BucketCells>> region_cells;
+        for (auto &cell : ctx->cells) {
+            const CellInfo *ci = cell.second.get();
+            if (ci->region == nullptr || !ci->region->constr_bels || !is_movable(ci))
+                continue;
+            auto &bucket = region_cells[ci->region->name][ctx->getBelBucketForCellType(ci->type)];
+            bucket.count++;
+            bucket.types.insert(ci->type);
+        }
+
+        for (auto &entry : region_cells) {
+            const Region *r = ctx->region.at(entry.first).get();
+            // Cells of other regions that are entirely inside this one compete for the same bels
+            auto cells = entry.second;
+            bool nested = false;
+            for (auto &other : region_cells) {
+                const Region *o = ctx->region.at(other.first).get();
+                if (o == r || o->bels.size() > r->bels.size() ||
+                    !std::all_of(o->bels.begin(), o->bels.end(), [&](BelId bel) { return r->bels.count(bel); }))
+                    continue;
+                nested = true;
+                for (auto &bucket : other.second) {
+                    cells[bucket.first].count += bucket.second.count;
+                    for (auto type : bucket.second.types)
+                        cells[bucket.first].types.insert(type);
+                }
+            }
+            for (auto &bucket : cells) {
+                int total = 0, usable = 0;
+                for (auto bel : r->bels) {
+                    if (!std::any_of(bucket.second.types.begin(), bucket.second.types.end(),
+                                     [&](IdString type) { return ctx->isValidBelForCellType(type, bel); }))
+                        continue;
+                    total++;
+                    const CellInfo *bound = ctx->getBoundBelCell(bel);
+                    if (bound == nullptr || is_movable(bound))
+                        usable++;
+                }
+                if (bucket.second.count > usable)
+                    log_error("Region '%s' is too small: %d %s cells are constrained to it%s, but only %d of its %d "
+                              "bels for them are available.\n",
+                              r->name.c_str(ctx), bucket.second.count, ctx->getBelBucketName(bucket.first).c_str(ctx),
+                              nested ? " (including regions inside it)" : "", usable, total);
+            }
+        }
+    }
+
     bool lookup_group(const CellInfo *ci, int &group, StaticRect &rect)
     {
         for (size_t i = 0; i < cfg.cell_groups.size(); i++) {
@@ -1772,6 +1850,7 @@ class StaticPlacer
         if (ccells.empty()) {
             log_info("No cells available for static to place\n");
         } else {
+            check_region_capacity();
             initialise();
             bool legalised_ip = false;
             float best_overlap = 1.0;
