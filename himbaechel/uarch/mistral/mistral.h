@@ -85,7 +85,8 @@ struct ControlSig
     bool operator==(const ControlSig &other) const { return net == other.net && inverted == other.inverted; }
     bool operator!=(const ControlSig &other) const { return !(*this == other); }
 
-    Hasher hash_into(Hasher h) const {
+    Hasher hash_into(Hasher h) const
+    {
         h.hash32((net ? net->name.index : 0) | (inverted ? (1U << 30U) : 0));
         return h;
     }
@@ -100,7 +101,8 @@ struct FFControlSet
         return clk == other.clk && ena == other.ena && aclr == other.aclr && sclr == other.sclr && sload == other.sload;
     }
     bool operator!=(const FFControlSet &other) const { return !(*this == other); }
-    Hasher hash_into(Hasher h) const {
+    Hasher hash_into(Hasher h) const
+    {
         h.eat(clk);
         h.eat(ena);
         h.eat(aclr);
@@ -252,7 +254,8 @@ struct MistralImpl : HimbaechelAPI
     std::string getBitstreamFilter() const override { return "*.bt"; }
     void writeBitstream(const std::string &filename) override { write_bitstream(filename); }
 
-    void drawBel(std::vector<GraphicElement> &g, GraphicElement::style_t style, IdString bel_type, Loc loc) override; // gfx.cc
+    void drawBel(std::vector<GraphicElement> &g, GraphicElement::style_t style, IdString bel_type,
+                 Loc loc) override; // gfx.cc
 
     IdString get_bank_name(BelId bel) const;
     bool is_io_cell(IdString cell_type) const;
