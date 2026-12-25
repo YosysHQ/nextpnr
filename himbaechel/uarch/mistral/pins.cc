@@ -45,7 +45,7 @@ const dict<IdString, MistralImpl::CellPinsData> MistralImpl::cell_pins_db = {
                  {id_SCLR, PINSTYLE_RST},
                  {id_SLOAD, PINSTYLE_RST},
                  {id_SDATA, PINSTYLE_DEDI},
-                 {id_DATAIN, PINSTYLE_INP},
+                 {id_DATAIN, PINSTYLE_NONE},
          }},
         {id_MISTRAL_MLAB,
          {
