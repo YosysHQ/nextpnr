@@ -252,6 +252,8 @@ struct MistralImpl : HimbaechelAPI
     std::string getBitstreamFilter() const override { return "*.bt"; }
     void writeBitstream(const std::string &filename) override { write_bitstream(filename); }
 
+    void drawBel(std::vector<GraphicElement> &g, GraphicElement::style_t style, IdString bel_type, Loc loc) override; // gfx.cc
+
     IdString get_bank_name(BelId bel) const;
     bool is_io_cell(IdString cell_type) const;
     bool is_clkbuf_cell(IdString cell_type) const;                                                 // globals.cc
