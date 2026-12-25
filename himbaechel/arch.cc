@@ -225,7 +225,18 @@ void Arch::init_tiles()
     }
 }
 
-void Arch::late_init() { BaseArch::init_bel_buckets(); }
+void Arch::late_init()
+{
+    BaseArch::init_bel_buckets();
+    bel_to_cell.resize(chip_info->tile_insts.size());
+    for (int y = 0; y < chip_info->height; y++) {
+        for (int x = 0; x < chip_info->width; x++) {
+            int tile = y * chip_info->width + x;
+            const auto &ttype = chip_tile_info(chip_info, tile);
+            bel_to_cell.at(tile).resize(ttype.bels.size(), nullptr);
+        }
+    }
+}
 
 BelId Arch::getBelByName(IdStringList name) const
 {
