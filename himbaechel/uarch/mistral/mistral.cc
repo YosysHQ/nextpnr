@@ -168,6 +168,7 @@ void MistralImpl::assign_cell_info()
         else if (ci->type == id_MISTRAL_FF)
             assign_ff_info(ci);
     }
+    index_control_sets();
 }
 
 void MistralImpl::configurePlacerHeap(PlacerHeapCfg &cfg)
@@ -185,6 +186,20 @@ void MistralImpl::configurePlacerHeap(PlacerHeapCfg &cfg)
 
     cfg.beta = 0.5; // TODO: find a good value of beta for sensible ALM spreading
     cfg.criticalityExponent = 7;
+
+    cfg.ff_bel_bucket = id_MISTRAL_FF;
+    cfg.ff_control_set_groups.resize(1);
+    for (int z = 0; z < 10; z++) {
+        cfg.ff_control_set_groups.at(0).push_back(z * 6 + 2);
+        cfg.ff_control_set_groups.at(0).push_back(z * 6 + 4);
+    }
+    cfg.ctrl_set_max_radius = std::vector<int>{9, 7, 5, 3, 2};
+
+    cfg.get_cell_control_set = [this](Context *, const CellInfo *ci) {
+        if (ci->type != id_MISTRAL_FF)
+            return -1;
+        return ff_info(ci).ctrl_set_idx;
+    };
 }
 
 void MistralImpl::preRoute()

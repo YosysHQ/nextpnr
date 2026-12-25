@@ -1426,6 +1426,8 @@ class HeAPPlacer
                     if (ctrl_set_group != -1 && ctx->getBelBucketForBel(target.second) == p->cfg.ff_bel_bucket &&
                         p->z_to_ctrl_set.at(ctx->getBelLocation(target.second).z) == ctrl_set_group)
                         ctrl_set_match = true;
+                    if (!p->test_ctrl_set(target.second, target.first->name))
+                        goto fail;
                     CellInfo *bound = ctx->getBoundBelCell(target.second);
                     // Chains cannot overlap; so if we have to ripup a cell make sure it isn't part of a chain
                     if (bound != nullptr) {

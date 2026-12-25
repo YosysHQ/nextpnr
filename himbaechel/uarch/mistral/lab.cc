@@ -257,6 +257,19 @@ void MistralImpl::assign_ff_info(CellInfo *cell)
     ffInfo.datain = cell->getPort(id_DATAIN);
 }
 
+void MistralImpl::index_control_sets()
+{
+    idict<FFControlSet> control_sets;
+    for (auto &cell : ctx->cells) {
+        CellInfo *ci = cell.second.get();
+        if (ci->type == id_MISTRAL_FF) {
+            auto &ffInfo = cell_info.at(ci->flat_index).ffInfo;
+            ffInfo.ctrl_set_idx = control_sets(ffInfo.ctrlset);
+        }
+    }
+    log_info("Indexed %d control sets.\n", int(control_sets.size()));
+}
+
 // Validity checking functions
 bool MistralImpl::is_alm_legal(uint32_t lab, uint8_t alm) const
 {
@@ -480,6 +493,7 @@ struct LabCtrlSetWorker
                 if (ff == nullptr)
                     continue;
                 const auto &ctrlset = uarch->ff_info(ff).ctrlset;
+
                 if (!check_assign_sig(clk, ctrlset.clk))
                     return false;
                 if (!check_assign_sig(sload, ctrlset.sload))

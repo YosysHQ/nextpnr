@@ -84,6 +84,11 @@ struct ControlSig
     bool connected() const { return net != nullptr; }
     bool operator==(const ControlSig &other) const { return net == other.net && inverted == other.inverted; }
     bool operator!=(const ControlSig &other) const { return !(*this == other); }
+
+    Hasher hash_into(Hasher h) const {
+        h.hash32((net ? net->name.index : 0) | (inverted ? (1U << 30U) : 0));
+        return h;
+    }
 };
 
 struct FFControlSet
@@ -95,6 +100,14 @@ struct FFControlSet
         return clk == other.clk && ena == other.ena && aclr == other.aclr && sclr == other.sclr && sload == other.sload;
     }
     bool operator!=(const FFControlSet &other) const { return !(*this == other); }
+    Hasher hash_into(Hasher h) const {
+        h.eat(clk);
+        h.eat(ena);
+        h.eat(aclr);
+        h.eat(sclr);
+        h.eat(sload);
+        return h;
+    }
 };
 
 struct MistralCellInfo
@@ -128,6 +141,7 @@ struct MistralCellInfo
     {
         FFControlSet ctrlset;
         const NetInfo *sdata = nullptr, *datain = nullptr;
+        int32_t ctrl_set_idx;
     } ffInfo;
 };
 
@@ -271,6 +285,7 @@ struct MistralImpl : HimbaechelAPI
     void assign_cell_info();
     void assign_comb_info(CellInfo *cell); // lab.cc
     void assign_ff_info(CellInfo *cell);   // lab.cc
+    void index_control_sets();
 
     ControlSig get_ctrlsig(const CellInfo *cell, IdString port, bool explicit_const = false);
     FFControlSet get_ctrlset(const CellInfo *cell);
