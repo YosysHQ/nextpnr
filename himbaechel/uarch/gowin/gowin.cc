@@ -1183,8 +1183,10 @@ void GowinImpl::create_passthrough_luts(void)
             Loc loc = ctx->getBelLocation(ci->bel);
             BelId lut_bel = ctx->getBelByLocation(Loc(loc.x, loc.y, loc.z - 1));
             CellInfo *lut = ctx->getBoundBelCell(lut_bel);
-            CellInfo *alu = ctx->getBoundBelCell(ctx->getBelByLocation(Loc(loc.x, loc.y, loc.z / 2 + BelZ::ALU0_Z)));
-            const CellInfo *ramw = ctx->getBoundBelCell(ctx->getBelByLocation(Loc(loc.x, loc.y, BelZ::RAMW_Z)));
+            BelId alu_bel = ctx->getBelByLocation(Loc(loc.x, loc.y, loc.z / 2 + BelZ::ALU0_Z));
+            CellInfo *alu = alu_bel != BelId() ? ctx->getBoundBelCell(alu_bel) : nullptr;
+            BelId ramw_bel = ctx->getBelByLocation(Loc(loc.x, loc.y, BelZ::RAMW_Z));
+            const CellInfo *ramw = ramw_bel != BelId() ? ctx->getBoundBelCell(ramw_bel) : nullptr;
 
             if (!(lut || alu || ramw)) {
                 if (ctx->debug) {
