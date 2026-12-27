@@ -477,11 +477,11 @@ bool MistralImpl::check_mlab_groups(uint32_t lab) const
 namespace {
 struct LabCtrlSetWorker
 {
-    ControlSig clk{}, sload{}, sclr{};
-    std::array<ControlSig, 2> aclr{};
+    ControlSig clk{}, sload{}, sclr{}, aclr{};
     std::array<ControlSig, 3> ena{};
 
     std::array<ControlSig, 4> datain{};
+    bool found_ff = false;
 
     bool run(const Context *ctx, const MistralImpl *uarch, uint32_t lab)
     {
@@ -500,10 +500,17 @@ struct LabCtrlSetWorker
                     return false;
                 if (!check_assign_sig(sclr, ctrlset.sclr))
                     return false;
-                if (!check_assign_sig(aclr, ctrlset.aclr))
+
+                // Don't allow mixing ACLR and no ACLR in a LAB
+                if (!found_ff)
+                    aclr = ctrlset.aclr;
+                else if(aclr != ctrlset.aclr)
                     return false;
+
                 if (!check_assign_sig(ena, ctrlset.ena))
                     return false;
+
+                found_ff = true;
             }
         }
         // Check for overuse of the shared, LAB-wide datain signals
@@ -515,16 +522,8 @@ struct LabCtrlSetWorker
             return false;
         if (!check_assign_sig(datain[3], sclr))
             return false;
-        for (const auto &aclr_sig : aclr) {
-            // Check both possibilities that ACLR can map to
-            // TODO: ACLR could be global, too
-            if (check_assign_sig(datain[aclr_datain[0]], aclr_sig))
-                continue;
-            if (check_assign_sig(datain[aclr_datain[1]], aclr_sig))
-                continue;
-            // Failed to find any free ACLR-capable DATAIN
+        if (!check_assign_sig(datain[aclr_datain[0]], aclr) && !check_assign_sig(datain[aclr_datain[1]], aclr))
             return false;
-        }
         for (const auto &ena_sig : ena) {
             // Check all 3 possibilities that ACLR can map to
             // TODO: ACLR could be global, too
