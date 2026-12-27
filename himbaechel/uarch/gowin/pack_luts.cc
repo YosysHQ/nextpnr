@@ -316,6 +316,11 @@ void GowinPacker::optimize_alu_lut(CellInfo *ci, int mode)
         }
         if (optimized) {
             ci->setParam(id_RAW_ALU_LUT, alu_lut);
+        } else {
+            // With two variable operands, ADD and SUB implement the two
+            // cofactors of ADDSUB without routing the selector to I3.
+            ci->setParam(id_ALU_MODE, addition ? 0 : 1);
+            ci->disconnectPort(id_I3);
         }
     } break;
     default:
@@ -396,7 +401,8 @@ void GowinPacker::pack_alus(void)
                         ci->setParam(id_ALU_MODE, 0);
                     }
                     // optimize only MODE=2 for now
-                    if (ci->attrs.count(id_RAW_ALU_LUT) == 0 && ci->params.at(id_ALU_MODE).as_int64() == 2) {
+                    if (!ci->attrs.count(id_RAW_ALU_LUT) && !ci->params.count(id_RAW_ALU_LUT) &&
+                        ci->params.at(id_ALU_MODE).as_int64() == 2) {
                         optimize_alu_lut(ci, 2);
                     }
                     // XXX I2 is pin C which must be set to 1 for all ALU modes except MUL
