@@ -544,8 +544,73 @@ std::unique_ptr<CellInfo> GowinPacker::ssram_make_lut(Context *ctx, CellInfo *ci
     return lut_ci;
 }
 
+// All widths occupy one RAM16SDP4 site. Pair equal widths in two rounds
+// so four single-bit memories can share the same site as well.
+static void combine_ssrams(Context *ctx)
+{
+    std::vector<IdString> control = {id_CLK, id_WRE};
+    for (int i = 0; i < 4; ++i) {
+        control.push_back(ctx->idf("WAD[%d]", i));
+        control.push_back(ctx->idf("RAD[%d]", i));
+    }
+    const pool<IdString> metadata = {ctx->id("src"), ctx->id("module_not_derived")};
+    for (int width : {1, 2}) {
+        dict<std::vector<IdString>, CellInfo *> pending;
+        std::vector<IdString> remove;
+        for (auto &cell : ctx->cells) {
+            CellInfo *ci = cell.second.get();
+            if (ci->type != (width == 1 ? id_RAM16SDP1 : id_RAM16SDP2) || ci->cluster != ClusterId() ||
+                ci->bel != BelId() || ci->region)
+                continue;
+            // Leave constrained cells and non-standard primitives alone.
+            bool eligible = ci->ports.size() == control.size() + 2 * width;
+            for (int i = 0; i < width; ++i) {
+                eligible &= ci->ports.count(width == 1 ? id_DI : ctx->idf("DI[%d]", i)) != 0;
+                eligible &= ci->ports.count(width == 1 ? id_DO : ctx->idf("DO[%d]", i)) != 0;
+            }
+            for (auto &attr : ci->attrs)
+                eligible &= metadata.count(attr.first) != 0;
+            for (auto &param : ci->params)
+                eligible &= param.first == ctx->id("INIT_0") || (width == 2 && param.first == ctx->id("INIT_1"));
+            std::vector<IdString> key;
+            for (IdString port : control) {
+                if (NetInfo *net = ci->getPort(port))
+                    key.push_back(net->name);
+            }
+            if (!eligible || key.size() != control.size())
+                continue;
+            CellInfo *&first = pending[key];
+            if (!first) {
+                first = ci;
+                continue;
+            }
+            if (width == 1) {
+                first->renamePort(id_DI, ctx->id("DI[0]"));
+                first->renamePort(id_DO, ctx->id("DO[0]"));
+            }
+            for (int i = 0; i < width; ++i) {
+                for (IdString port : {id_DI, id_DO}) {
+                    IdString src = width == 1 ? port : ctx->idf("%s[%d]", port.c_str(ctx), i);
+                    ci->movePortTo(src, first, ctx->idf("%s[%d]", port.c_str(ctx), width + i));
+                }
+                IdString init = ctx->idf("INIT_%d", i);
+                if (ci->params.count(init))
+                    first->setParam(ctx->idf("INIT_%d", width + i), ci->params.at(init));
+            }
+            first->type = width == 1 ? id_RAM16SDP2 : id_RAM16SDP4;
+            for (IdString port : control)
+                ci->disconnectPort(port);
+            remove.push_back(ci->name);
+            first = nullptr;
+        }
+        for (IdString name : remove)
+            ctx->cells.erase(name);
+    }
+}
+
 void GowinPacker::pack_ssram(void)
 {
+    combine_ssrams(ctx);
     std::vector<std::unique_ptr<CellInfo>> new_cells;
     std::vector<IdString> cells_to_remove;
 
