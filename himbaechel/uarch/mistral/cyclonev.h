@@ -77,6 +77,7 @@ struct CycloneV
     static constexpr bmux_type_t BEF_SEL = "BEF_SEL";
     static constexpr bmux_type_t BMODE = "BMODE";
     static constexpr bmux_type_t BOT_CLK_INV = "BOT_CLK_INV";
+    static constexpr bmux_type_t BOT_R_SEL = "BOT_R_SEL";
     static constexpr bmux_type_t BOT_W_SEL = "BOT_W_SEL";
     static constexpr bmux_type_t BPKREG0 = "BPKREG0";
     static constexpr bmux_type_t BPKREG1 = "BPKREG1";
