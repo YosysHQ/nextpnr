@@ -170,6 +170,10 @@ struct MistralBitgen
         cv->bmux_b_set(CycloneV::M10K, pos, CycloneV::BOT_CLK_INV, bi, dbits != 40);
         cv->bmux_n_set(CycloneV::M10K, pos, CycloneV::BOT_W_SEL, bi, dbits != 40);
 
+        NetInfo *rden = ci->getPort(ctx->id("B1EN"));
+        if (rden && rden->name != ctx->id("$PACKER_VCC_NET"))
+            cv->bmux_n_set(CycloneV::M10K, pos, CycloneV::BOT_R_SEL, bi, 1);
+
         cv->bmux_b_set(CycloneV::M10K, pos, CycloneV::TRUE_DUAL_PORT, bi, 0);
 
         cv->bmux_b_set(CycloneV::M10K, pos, CycloneV::DISABLE_UNUSED, bi, 0);
