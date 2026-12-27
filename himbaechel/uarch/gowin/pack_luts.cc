@@ -506,6 +506,64 @@ void GowinPacker::pack_latches(void)
         log_info("Processed %d latches.\n", converted);
 }
 
+// Absorb an inverter only if every sink can implement the inversion in
+// its truth table. In particular, keep nets feeding dedicated mux inputs.
+void GowinPacker::fold_lut_inverters(void)
+{
+    const pool<IdString> metadata = {ctx->id("src"), ctx->id("module_not_derived")};
+    std::vector<IdString> remove;
+    for (auto &cell : ctx->cells) {
+        CellInfo *inv = cell.second.get();
+        if (inv->type != id_LUT1 || inv->cluster != ClusterId() || inv->bel != BelId() || inv->region ||
+            !inv->params.count(id_INIT) || inv->params.at(id_INIT).to_string() != "01")
+            continue;
+        NetInfo *in = inv->getPort(id_I0), *out = inv->getPort(id_F);
+        if (!in || !out || in == out || out->users.empty() || out->clkconstr || out->region)
+            continue;
+        bool eligible = true;
+        for (auto &attr : inv->attrs)
+            eligible &= metadata.count(attr.first) != 0;
+        for (auto &attr : out->attrs)
+            eligible &= metadata.count(attr.first) != 0;
+        for (auto user : out->users) {
+            CellInfo *lut = user.cell;
+            if (!lut->type.in(id_LUT2, id_LUT3, id_LUT4) || !user.port.in(id_I0, id_I1, id_I2, id_I3) ||
+                !lut->params.count(id_INIT)) {
+                eligible = false;
+                break;
+            }
+            const Property &init = lut->params.at(id_INIT);
+            unsigned width = lut->type == id_LUT2 ? 4 : lut->type == id_LUT3 ? 8 : 16;
+            eligible &= init.is_fully_def() && init.size() == width;
+            for (auto &attr : lut->attrs)
+                eligible &= metadata.count(attr.first) != 0;
+        }
+        if (!eligible)
+            continue;
+        while (!out->users.empty()) {
+            PortRef user = *out->users.begin();
+            Property &init = user.cell->params.at(id_INIT);
+            unsigned bit = user.port == id_I0 ? 1 : user.port == id_I1 ? 2 : user.port == id_I2 ? 4 : 8;
+            for (unsigned i = 0; i < init.size(); ++i) {
+                if (i & bit)
+                    std::swap(init.str[i], init.str[i ^ bit]);
+            }
+            init.update_intval();
+            user.cell->disconnectPort(user.port);
+            user.cell->connectPort(user.port, in);
+        }
+        inv->disconnectPort(id_I0);
+        inv->disconnectPort(id_F);
+        for (IdString alias : out->aliases)
+            ctx->net_aliases.erase(alias);
+        IdString name = out->name;
+        ctx->nets.erase(name);
+        remove.push_back(inv->name);
+    }
+    for (IdString name : remove)
+        ctx->cells.erase(name);
+}
+
 // ===================================
 // glue LUT and FF
 // ===================================

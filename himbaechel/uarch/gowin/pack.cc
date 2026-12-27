@@ -619,6 +619,9 @@ void GowinPacker::run(void)
     pack_bandgap();
     ctx->check();
 
+    fold_lut_inverters();
+    ctx->check();
+
     pack_wideluts();
     ctx->check();
 

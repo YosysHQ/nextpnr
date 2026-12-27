@@ -32,6 +32,7 @@ struct GowinPacker
     void pack_io16(void);
 
     // LUTs
+    void fold_lut_inverters(void);
     void pack_wideluts(void);
     void pack_alus(void);
     void pack_ssram(void);
