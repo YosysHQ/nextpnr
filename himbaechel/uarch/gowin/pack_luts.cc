@@ -82,6 +82,49 @@ void GowinPacker::handle_constants(void)
             }
         }
     }
+
+    // If two inputs share a net, only entries where their address bits
+    // agree are reachable. Copy those entries over the unreachable half
+    // so the higher input no longer needs a route.
+    const IdString inputs[] = {id_I0, id_I1, id_I2, id_I3};
+    for (auto &cell : ctx->cells) {
+        CellInfo *lut = cell.second.get();
+        if (!is_lut(lut) || !lut->params.count(id_INIT))
+            continue;
+        Property &init = lut->params.at(id_INIT);
+        if (!init.is_fully_def() || (init.size() != 4 && init.size() != 8 && init.size() != 16))
+            continue;
+        bool folded = false;
+        for (int i = 1; i < 4; ++i) {
+            NetInfo *net = lut->getPort(inputs[i]);
+            if (!net || init.size() < (2u << i))
+                continue;
+            for (int j = 0; j < i; ++j) {
+                if (lut->getPort(inputs[j]) != net)
+                    continue;
+                for (unsigned k = 0; k < init.size(); ++k) {
+                    if (((k >> i) ^ (k >> j)) & 1)
+                        init.str[k] = init.str[k ^ (1u << i)];
+                }
+                folded = true;
+                lut->disconnectPort(inputs[i]);
+                break;
+            }
+        }
+        if (!folded)
+            continue;
+        init.update_intval();
+        // Tying two inputs can cancel their dependence entirely (e.g. XOR).
+        for (int i = 0; i < 4; ++i) {
+            if (!lut->getPort(inputs[i]) || init.size() < (2u << i))
+                continue;
+            bool used = false;
+            for (unsigned k = 0; k < init.size(); ++k)
+                used |= init.str[k] != init.str[k ^ (1u << i)];
+            if (!used)
+                lut->disconnectPort(inputs[i]);
+        }
+    }
 }
 
 // ===================================
