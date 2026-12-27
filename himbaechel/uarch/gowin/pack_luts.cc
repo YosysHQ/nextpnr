@@ -87,8 +87,65 @@ void GowinPacker::handle_constants(void)
 // ===================================
 // Wideluts
 // ===================================
+// A standalone LUT5 with a static select needs just the selected LUT.
+// Do not change the shape of a wider mux tree or remove shared leaves.
+static void fold_constant_lut5(Context *ctx)
+{
+    const pool<IdString> metadata = {ctx->id("src"), ctx->id("module_not_derived")};
+    auto unconstrained = [&](CellInfo *cell) {
+        for (auto &attr : cell->attrs)
+            if (!metadata.count(attr.first))
+                return false;
+        return cell->cluster == ClusterId() && cell->bel == BelId() && !cell->region;
+    };
+    auto private_leaf = [&](NetInfo *net) {
+        if (!net || net->users.entries() != 1 || net->clkconstr || net->region)
+            return false;
+        for (auto &attr : net->attrs)
+            if (!metadata.count(attr.first))
+                return false;
+        return net->driver.cell && is_lut(net->driver.cell) && net->driver.port == id_F &&
+               unconstrained(net->driver.cell);
+    };
+    std::vector<IdString> remove;
+    for (auto &cell : ctx->cells) {
+        CellInfo *mux = cell.second.get();
+        if (mux->type != id_MUX2_LUT5 || !unconstrained(mux))
+            continue;
+        NetInfo *sel = mux->getPort(id_S0), *out = mux->getPort(id_O);
+        if (!sel || !sel->constant_value.in(id_VCC, id_VSS) || !out)
+            continue;
+        bool nested = false;
+        for (auto user : out->users)
+            nested |= user.cell->type == id_MUX2_LUT6 && user.port.in(id_I0, id_I1);
+        NetInfo *lo = mux->getPort(id_I0), *hi = mux->getPort(id_I1);
+        if (nested || !private_leaf(lo) || !private_leaf(hi))
+            continue;
+        CellInfo *selected = lo->driver.cell, *unused = hi->driver.cell;
+        if (sel->constant_value == id_VCC)
+            std::swap(selected, unused);
+        selected->disconnectPort(id_F);
+        mux->movePortTo(id_O, selected, id_F);
+        for (auto &port : unused->ports)
+            unused->disconnectPort(port.first);
+        for (IdString port : {id_S0, id_I0, id_I1})
+            mux->disconnectPort(port);
+        for (NetInfo *net : {lo, hi}) {
+            for (IdString alias : net->aliases)
+                ctx->net_aliases.erase(alias);
+            IdString name = net->name;
+            ctx->nets.erase(name);
+        }
+        remove.push_back(mux->name);
+        remove.push_back(unused->name);
+    }
+    for (IdString name : remove)
+        ctx->cells.erase(name);
+}
+
 void GowinPacker::pack_wideluts(void)
 {
+    fold_constant_lut5(ctx);
     log_info("Pack wide LUTs...\n");
     // children's offsets
     struct _children
