@@ -1164,6 +1164,8 @@ class StaticPlacer
         grad_dist = std::sqrt(grad_dist / (2 * float(n)));
         if (ctx->verbose)
             log_info("coord_dist: %f grad_dist: %f\n", coord_dist, grad_dist);
+        if (n == 0 || grad_dist == 0)
+            return 0.1;
         return coord_dist / grad_dist;
         // return 0.1;
     }
@@ -1273,7 +1275,12 @@ class StaticPlacer
             if (next_steplen != 0 && std::isfinite(next_steplen) && std::abs(next_steplen) < 1e10) {
                 break;
             } else {
-                initial_steplength *= 10;
+                if (initial_steplength < 1.0f) {
+                    initial_steplength *= 10;
+                } else {
+                    next_steplen = initial_steplength;
+                    break;
+                }
             }
         }
         update_timing();
