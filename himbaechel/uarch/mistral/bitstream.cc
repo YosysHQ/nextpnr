@@ -245,7 +245,6 @@ struct MistralBitgen
                 cv->bmux_m_set(block_type, pos, CycloneV::BMODE, i, CycloneV::RAM);
                 cv->bmux_n_set(block_type, pos, CycloneV::T_FEEDBACK_SEL, i, 1);
             }
-            cv->bmux_r_set(block_type, pos, CycloneV::LUT_MASK, alm, 0xFFFFFFFFFFFFFFFFULL); // TODO: LUTRAM init
             cv->bmux_b_set(block_type, pos, CycloneV::BPKREG1, alm, true);
             cv->bmux_b_set(block_type, pos, CycloneV::TPKREG0, alm, true);
             cv->bmux_m_set(block_type, pos, CycloneV::MCRG_VOLTAGE, 0, CycloneV::VCCL);
@@ -259,9 +258,9 @@ struct MistralBitgen
             // Combinational mode - TODO: flop feedback and more modes...
             cv->bmux_m_set(block_type, pos, CycloneV::TMODE, alm, alm_data.l6_mode ? CycloneV::D_E : CycloneV::E_0);
             cv->bmux_m_set(block_type, pos, CycloneV::BMODE, alm, alm_data.l6_mode ? CycloneV::C_E : CycloneV::E_1);
-            // LUT function
-            cv->bmux_r_set(block_type, pos, CycloneV::LUT_MASK, alm, uarch->compute_lut_mask(lab, alm));
         }
+        // LUT function
+        cv->bmux_r_set(block_type, pos, CycloneV::LUT_MASK, alm, uarch->compute_lut_mask(lab, alm));
         // DFF/LUT output selection
         const std::array<CycloneV::bmux_type_t, 6> mux_settings{CycloneV::TDFF0, CycloneV::TDFF1, CycloneV::TDFF1L,
                                                                 CycloneV::BDFF0, CycloneV::BDFF1, CycloneV::BDFF1L};
