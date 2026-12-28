@@ -442,15 +442,122 @@ def create_input(tt, locs, source, nodes, wire_type="INPUT"):
             nodes[rnode].append(NodeWire(x, y, wire.index))
     return name
 
-def create_routing(cv, tt, locs, names, rnodes, nodes):
+def create_lab_routing(tt):
+    def create_wire(name: str) -> str:
+        if not tt.has_wire(name):
+            wire = tt.create_wire(name, name.split("[")[0])
+            wire.flags = WIRE_ROUTING_NODE
+        return name
+
+    def create_pip(src: str, dst: str):
+        tt.create_pip(src, dst, src.split("[")[0])
+
+    # The 46 Tile-data Dispatch signals and 20 Loopback Dispatch signals are split into four groups, A-D.
+    # Each of the 84 Generic OUTputs connects to one of (A, B) and one of (C, D) in a repeating pattern.
+    # Each Generic Output feeds a logic input (a LAB contains 10 ALMs of 8 inputs each, plus 4 control signals)
+    TD = {
+        'A': [0, 6, 8, 20, 22, 23, 33, 35, 36, 37, 38],
+        'B': [1, 2, 3, 4, 5, 7, 9, 24, 25, 26, 32, 34],
+        'C': [10, 11, 12, 13, 15, 17, 18, 21, 28, 29, 30, 39, 45],
+        'D': [14, 16, 19, 27, 31, 40, 41, 42, 43, 44],
+    }
+
+    # tile-data dispatch groups
+    td = [create_wire(f"TD[{n}]") for n in range(46)]
+    td_a = [td[n] for n in TD['A']]
+    td_b = [td[n] for n in TD['B']]
+    td_c = [td[n] for n in TD['C']]
+    td_d = [td[n] for n in TD['D']]
+
+    LD = {
+        'A': [2, 3, 4, 5, 10, 13, 14],
+        'B': [0, 1, 7, 9, 12, 18],
+        'C': [6, 8, 11, 16, 17],
+        'D': [15, 19],
+    }
+
+    # loopback dispatch groups
+    ld = [create_wire(f"LD[{n}]") for n in range(20)]
+    ld_a = [ld[n] for n in LD['A']]
+    ld_b = [ld[n] for n in LD['B']]
+    ld_c = [ld[n] for n in LD['C']]
+    ld_d = [ld[n] for n in LD['D']]
+
+    def connect_dispatch(dispatches: list[str], gout: str):
+        for dispatch in dispatches:
+            create_pip(dispatch, gout)
+
+    def connect_a(gout: str):
+        connect_dispatch(td_a, gout)
+        connect_dispatch(ld_a, gout)
+
+    def connect_b(gout: str):
+        connect_dispatch(td_b, gout)
+        connect_dispatch(ld_b, gout)
+
+    def connect_c(gout: str):
+        connect_dispatch(td_c, gout)
+        connect_dispatch(ld_c, gout)
+
+    def connect_d(gout: str):
+        connect_dispatch(td_d, gout)
+        connect_dispatch(ld_d, gout)
+
+    # generic output
+    gout = [create_wire(f"GOUT[{n}]") for n in range(84)]
+
+    for idx in range(84):
+        if idx % 2 == 0:
+            connect_b(gout[idx])
+        else:
+            connect_a(gout[idx])
+
+        if idx % 8 in [0, 3, 5, 6]:
+            connect_d(gout[idx])
+        else:
+            connect_c(gout[idx])
+
+    # The 40 Generic Inputs are the outputs of the ALMs (10 ALMs of 4 outputs each).
+    # Some of these Generic Inputs connect back to the Tile-data Dispatch muxes.
+    GIN_TO_TD = {
+        0: 0,
+        4: 2,
+        6: 2,
+        8: 3,
+        10: 3,
+        12: 4,
+        14: 4,
+        16: 5,
+        18: 6,
+    }
+
+    # generic input
+    gin = [create_wire(f"GIN[{n}]") for n in range(40)]
+
+    for gin_idx in range(40):
+        if gin_idx % 20 in GIN_TO_TD:
+            td_idx = (39 if gin_idx >= 20 else 32) + GIN_TO_TD[gin_idx % 20]
+            create_pip(gin[gin_idx], td[td_idx])
+
+def create_routing(cv, tt, blocks, locs, names, rnodes, nodes):
     muxes = list(zip(*[rnodes[x][y] for x, y in locs]))
     wires = dict(zip(muxes, names))
     for name in names:
         wire = tt.create_wire(name, name.split("[")[0])
         wire.flags = WIRE_ROUTING_NODE
 
+    lab = "LAB" in blocks or "MLAB" in blocks
+    if lab:
+        create_lab_routing(tt)
+
     for mux, name in zip(muxes, names):
+        if lab and name.startswith("GOUT["):
+            continue # all pips already added by create_lab_routing
         all_sources = [cv.rnode_sources(rnode) for rnode in mux]
+        if lab and name.startswith("TD["):
+            # Keep only generic inputs from other tiles, pips from local ones already added by create_lab_routing
+            for (x, y), sources in zip(locs, all_sources):
+                sources["GIN"] = [s for s in sources.get("GIN", []) if s not in rnodes[x][y]]
         # Pip delay depends on type of source, so it must be the same in all tiles
         for src_type in sorted(set().union(*all_sources)):
             sources = [s.get(src_type, []) for s in all_sources]
@@ -515,7 +622,7 @@ def main():
     for (blocks, names), locs in tiles.items():
         tt_name = f"{'+'.join(blocks) or 'NULL'}_{len(ch.tile_types)}"
         tt = ch.create_tile_type(tt_name)
-        wires = create_routing(cv, tt, locs, names, rnodes, nodes)
+        wires = create_routing(cv, tt, blocks, locs, names, rnodes, nodes)
         ports = Ports(cv, tt, locs, wires, nodes)
         for block in blocks:
             if block in MISTRAL_BELS:
