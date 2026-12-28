@@ -36,10 +36,12 @@ bool MistralImpl::is_clkbuf_cell(IdString cell_type) const
 struct MistralGlobalRouter
 {
     Context *ctx;
+    MistralImpl *uarch;
     // Types of general routing wires
     pool<IdString> local_wire_types;
+    dict<WireId, IdString> reserved_alm_wires;
 
-    MistralGlobalRouter(Context *ctx) : ctx(ctx)
+    MistralGlobalRouter(Context *ctx, MistralImpl *uarch) : ctx(ctx), uarch(uarch)
     {
         for (auto type : {"H14", "H6", "H3", "V12", "V2", "V4", "WM"})
             local_wire_types.insert(ctx->id(type));
@@ -96,6 +98,9 @@ struct MistralGlobalRouter
                 WireId prev = ctx->getPipSrcWire(pip);
                 // Ditto for the upstream wire
                 if (!ctx->checkWireAvail(prev) && ctx->getBoundWireNet(prev) != net)
+                    continue;
+                // For global->ALM or global->FF DATAIN, make sure we don't introduce any conflicts
+                if (reserved_alm_wires.count(prev) && reserved_alm_wires.at(prev) != net->name)
                     continue;
                 // Skip already visited wires
                 if (backtrace.count(prev))
@@ -166,6 +171,18 @@ struct MistralGlobalRouter
         log_info("Routing globals...\n");
         for (auto &net : ctx->nets) {
             NetInfo *ni = net.second.get();
+            for (auto &usr : ni->users) {
+                if (!uarch->is_comb_cell(usr.cell->type))
+                    continue;
+                if (!usr.port.in(id_A, id_B, id_C, id_D, id_D0, id_D1, id_E, id_F))
+                    continue;
+                for (auto sink_wire : ctx->getNetinfoSinkWires(ni, usr)) {
+                    reserved_alm_wires[sink_wire] = ni->name;
+                }
+            }
+        }
+        for (auto &net : ctx->nets) {
+            NetInfo *ni = net.second.get();
             CellInfo *drv = ni->driver.cell;
             if (drv == nullptr)
                 continue;
@@ -179,7 +196,7 @@ struct MistralGlobalRouter
 
 void MistralImpl::route_globals()
 {
-    MistralGlobalRouter router(ctx);
+    MistralGlobalRouter router(ctx, this);
     router();
 }
 
