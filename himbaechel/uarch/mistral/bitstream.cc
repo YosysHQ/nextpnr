@@ -133,7 +133,8 @@ struct MistralBitgen
     {
         (void)ci; // currently unused
         auto pos = CycloneV::xy2pos(x, y);
-        cv->bmux_r_set(CycloneV::CMUXHG, pos, CycloneV::INPUT_SEL, bi, (bi & 1) ? 0x21 : 0x1b); // hardcode to general routing
+        cv->bmux_r_set(CycloneV::CMUXHG, pos, CycloneV::INPUT_SEL, bi,
+                       (bi & 1) ? 0x21 : 0x1b); // hardcode to general routing
         cv->bmux_m_set(CycloneV::CMUXHG, pos, CycloneV::TESTSYN_ENOUT_SELECT, bi, CycloneV::PRE_SYNENB);
     }
 
@@ -204,6 +205,73 @@ struct MistralBitgen
             cv->bmux_r_set(CycloneV::M10K, pos, CycloneV::RAM, bi, permute_init(init.extract(bi * 40, 40).as_int64()));
     }
 
+    void write_dsp(CellInfo *ci, int x, int y, int bi)
+    {
+        auto pos = CycloneV::xy2pos(x, y);
+
+        cv->bmux_n_set(CycloneV::DSP, pos, CycloneV::ACC_INV, bi, 1);
+        cv->bmux_n_set(CycloneV::DSP, pos, CycloneV::ACLR0_INV, bi, 1);
+        cv->bmux_n_set(CycloneV::DSP, pos, CycloneV::ACLR0_SEL, bi, 2);
+        cv->bmux_n_set(CycloneV::DSP, pos, CycloneV::ACLR1_INV, bi, 1);
+        cv->bmux_n_set(CycloneV::DSP, pos, CycloneV::ACLR1_SEL, bi, 3);
+
+        cv->bmux_n_set(CycloneV::DSP, pos, CycloneV::CLK0_SEL, bi, 3);
+        cv->bmux_n_set(CycloneV::DSP, pos, CycloneV::CLK1_SEL, bi, 4);
+        cv->bmux_n_set(CycloneV::DSP, pos, CycloneV::CLK2_SEL, bi, 5);
+
+        cv->bmux_n_set(CycloneV::DSP, pos, CycloneV::DEC_INV, bi, 1);
+        cv->bmux_n_set(CycloneV::DSP, pos, CycloneV::PRELOAD_INV, bi, 1);
+        cv->bmux_n_set(CycloneV::DSP, pos, CycloneV::SUB_INV, bi, 1);
+
+        if (ci->type == id_MISTRAL_MUL9X9) {
+            cv->bmux_m_set(CycloneV::DSP, pos, CycloneV::MODE, bi, "M9X9");
+            if (bool_or_default(ci->params, id_A_SIGNED)) {
+                cv->bmux_n_set(CycloneV::DSP, pos, CycloneV::AX_SIGNED, bi, 1);
+                cv->bmux_n_set(CycloneV::DSP, pos, CycloneV::BX_SIGNED, bi, 1);
+            }
+            if (bool_or_default(ci->params, id_B_SIGNED)) {
+                cv->bmux_n_set(CycloneV::DSP, pos, CycloneV::AY_SIGNED, bi, 1);
+                cv->bmux_n_set(CycloneV::DSP, pos, CycloneV::BY_SIGNED, bi, 1);
+            }
+        } else if (ci->type == id_MISTRAL_MUL18X18) {
+            cv->bmux_m_set(CycloneV::DSP, pos, CycloneV::MODE, bi, "M18X19");
+            if (bool_or_default(ci->params, id_A_SIGNED)) {
+                cv->bmux_n_set(CycloneV::DSP, pos, CycloneV::BX_SIGNED, bi, 1);
+            }
+            if (bool_or_default(ci->params, id_B_SIGNED)) {
+                cv->bmux_n_set(CycloneV::DSP, pos, CycloneV::BY_SIGNED, bi, 1);
+            }
+        } else if (ci->type == id_MISTRAL_MUL27X27) {
+            cv->bmux_m_set(CycloneV::DSP, pos, CycloneV::MODE, bi, "M27X27");
+            if (bool_or_default(ci->params, id_A_SIGNED)) {
+                cv->bmux_n_set(CycloneV::DSP, pos, CycloneV::AX_SIGNED, bi, 1);
+                cv->bmux_n_set(CycloneV::DSP, pos, CycloneV::BX_SIGNED, bi, 1);
+            }
+            if (bool_or_default(ci->params, id_B_SIGNED)) {
+                cv->bmux_n_set(CycloneV::DSP, pos, CycloneV::AY_SIGNED, bi, 1);
+                cv->bmux_n_set(CycloneV::DSP, pos, CycloneV::BY_SIGNED, bi, 1);
+            }
+        }
+
+        // Determine used physical pins so we can invert the unused ones to tie them off
+        pool<IdString> used_phys_pins;
+        for (auto &port : ci->ports) {
+            if (port.second.type != PORT_IN || !port.second.net || !port.second.net->driver.cell)
+                continue;
+            for (auto bel_pin : ci->cell_bel_pins.at(port.first))
+                used_phys_pins.insert(bel_pin);
+        }
+        for (int b = 0; b < 12; b++) {
+            uint16_t mask = 0x1ffu;
+            for (int i = 0; i < 9; i++) {
+                if (used_phys_pins.count(ctx->idf("DATAIN[%d][%d]", b, i))) {
+                    mask &= ~(1U << unsigned(i)); 
+                }
+            }
+            cv->bmux_r_set(CycloneV::DSP, pos, CycloneV::DATA_INV, b, mask);
+        }
+    }
+
     void write_cells()
     {
         for (auto &cell : ctx->cells) {
@@ -216,6 +284,8 @@ struct MistralBitgen
                 write_clkbuf_cell(ci, loc.x, loc.y, bi);
             else if (ci->type == id_MISTRAL_M10K)
                 write_m10k_cell(ci, loc.x, loc.y, bi);
+            else if (uarch->is_dsp_cell(ci->type))
+                write_dsp(ci, loc.x, loc.y, bi);
         }
     }
 

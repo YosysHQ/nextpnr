@@ -261,6 +261,7 @@ struct MistralImpl : HimbaechelAPI
     IdString get_bank_name(BelId bel) const;
     bool is_io_cell(IdString cell_type) const;
     bool is_clkbuf_cell(IdString cell_type) const;                                                 // globals.cc
+    bool is_dsp_cell(IdString cell_type) const;
     bool is_comb_cell(IdString cell_type) const;                                                   // lab.cc
     dict<IdString, IdString> get_mlab_key(const CellInfo *cell, bool include_raddr = false) const; // lab.cc
 

@@ -48,11 +48,13 @@ struct CycloneV
     static constexpr block_type_t DQS16 = "DQS16";
     static constexpr block_type_t CMUXHG = "CMUXHG";
     static constexpr block_type_t M10K = "M10K";
+    static constexpr block_type_t DSP = "DSP";
 
     // Ports
     static constexpr port_type_t OEIN = "OEIN";
 
     // Block muxes, options and their values
+    static constexpr bmux_type_t ACC_INV = "ACC_INV";
     static constexpr bmux_type_t ACLR0 = "ACLR0";
     static constexpr bmux_type_t ACLR0_INV = "ACLR0_INV";
     static constexpr bmux_type_t ACLR0_SEL = "ACLR0_SEL";
@@ -61,6 +63,8 @@ struct CycloneV
     static constexpr bmux_type_t ADDER = "ADDER";
     static constexpr bmux_type_t ARITH_SEL = "ARITH_SEL";
     static constexpr bmux_type_t ASYNC = "ASYNC";
+    static constexpr bmux_type_t AX_SIGNED = "AX_SIGNED";
+    static constexpr bmux_type_t AY_SIGNED = "AY_SIGNED";
     static constexpr bmux_type_t A_DATA_FLOW_THRU = "A_DATA_FLOW_THRU";
     static constexpr bmux_type_t A_DATA_WIDTH = "A_DATA_WIDTH";
     static constexpr bmux_type_t A_FAST_WRITE = "A_FAST_WRITE";
@@ -84,6 +88,8 @@ struct CycloneV
     static constexpr bmux_type_t BSCLR_DIS = "BSCLR_DIS";
     static constexpr bmux_type_t BSLOAD_EN = "BSLOAD_EN";
     static constexpr bmux_type_t BTO_DIS = "BTO_DIS";
+    static constexpr bmux_type_t BX_SIGNED = "BX_SIGNED";
+    static constexpr bmux_type_t BY_SIGNED = "BY_SIGNED";
     static constexpr bmux_type_t B_DATA_FLOW_THRU = "B_DATA_FLOW_THRU";
     static constexpr bmux_type_t B_DATA_WIDTH = "B_DATA_WIDTH";
     static constexpr bmux_type_t B_FAST_WRITE = "B_FAST_WRITE";
@@ -94,13 +100,18 @@ struct CycloneV
     static constexpr bmux_type_t B_WR_TIMER_PULSE = "B_WR_TIMER_PULSE";
     static constexpr bmux_type_t CLK0 = "CLK0";
     static constexpr bmux_type_t CLK0_INV = "CLK0_INV";
+    static constexpr bmux_type_t CLK0_SEL = "CLK0_SEL";
     static constexpr bmux_type_t CLK1 = "CLK1";
     static constexpr bmux_type_t CLK1_INV = "CLK1_INV";
+    static constexpr bmux_type_t CLK1_SEL = "CLK1_SEL";
     static constexpr bmux_type_t CLK2 = "CLK2";
     static constexpr bmux_type_t CLK2_INV = "CLK2_INV";
+    static constexpr bmux_type_t CLK2_SEL = "CLK2_SEL";
     static constexpr bmux_type_t CLKA_SEL = "CLKA_SEL";
     static constexpr bmux_type_t COMPRESSION_DIS = "COMPRESSION_DIS";
     static constexpr bmux_type_t C_E = "C_E";
+    static constexpr bmux_type_t DATA_INV = "DATA_INV";
+    static constexpr bmux_type_t DEC_INV = "DEC_INV";
     static constexpr bmux_type_t DIN0 = "DIN0";
     static constexpr bmux_type_t DIN2 = "DIN2";
     static constexpr bmux_type_t DIN3 = "DIN3";
@@ -124,8 +135,10 @@ struct CycloneV
     static constexpr bmux_type_t IOCSR_STD = "IOCSR_STD";
     static constexpr bmux_type_t LUT_MASK = "LUT_MASK";
     static constexpr bmux_type_t MCRG_VOLTAGE = "MCRG_VOLTAGE";
+    static constexpr bmux_type_t MODE = "MODE";
     static constexpr bmux_type_t NLUT = "NLUT";
     static constexpr bmux_type_t PRE_SYNENB = "PRE_SYNENB";
+    static constexpr bmux_type_t PRELOAD_INV = "PRELOAD_INV";
     static constexpr bmux_type_t RAM = "RAM";
     static constexpr bmux_type_t RAM_DIS = "RAM_DIS";
     static constexpr bmux_type_t RB_T9_SEL_EREG_CFF_DELAY = "RB_T9_SEL_EREG_CFF_DELAY";
@@ -135,6 +148,7 @@ struct CycloneV
     static constexpr bmux_type_t SLOAD_EN = "SLOAD_EN";
     static constexpr bmux_type_t SLOAD_INV = "SLOAD_INV";
     static constexpr bmux_type_t SLOW = "SLOW";
+    static constexpr bmux_type_t SUB_INV = "SUB_INV";
     static constexpr bmux_type_t TCLK_SEL = "TCLK_SEL";
     static constexpr bmux_type_t TCLR_SEL = "TCLR_SEL";
     static constexpr bmux_type_t TDFF0 = "TDFF0";
@@ -194,7 +208,7 @@ struct CycloneV
     void bmux_r_set(block_type_t btype, pos_t pos, bmux_type_t mux, int midx, uint64_t s)
     {
         // All bits must be given; other than LUT and M10K contents these are small
-        int digits = (mux == std::string(LUT_MASK)) ? 16 : (mux == std::string(RAM)) ? 10 : 2;
+        int digits = (mux == std::string(LUT_MASK)) ? 16 : (mux == std::string(RAM)) ? 10 : (mux == std::string(DATA_INV)) ? 3 : 2;
         std::string value;
         for (int i = digits - 1; i >= 0; i--)
             value += "0123456789abcdef"[(s >> (4 * i)) & 0xf];

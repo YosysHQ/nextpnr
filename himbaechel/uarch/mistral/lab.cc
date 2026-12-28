@@ -504,7 +504,7 @@ struct LabCtrlSetWorker
                 // Don't allow mixing ACLR and no ACLR in a LAB
                 if (!found_ff)
                     aclr = ctrlset.aclr;
-                else if(aclr != ctrlset.aclr)
+                else if (aclr != ctrlset.aclr)
                     return false;
 
                 if (!check_assign_sig(ena, ctrlset.ena))

@@ -71,6 +71,11 @@ TimingPortClass MistralImpl::getPortTimingClass(const CellInfo *cell, IdString p
         } else if (port.in(id_B1DATA)) {
             return TMG_REGISTER_OUTPUT;
         }
+    } else if (cell->type.in(id_MISTRAL_MUL9X9, id_MISTRAL_MUL18X18, id_MISTRAL_MUL27X27)) {
+        if (port.str(ctx).at(0) == 'Y')
+            return TMG_COMB_OUTPUT;
+        else
+            return TMG_COMB_INPUT;
     }
     return TMG_IGNORE;
 }
@@ -241,6 +246,15 @@ bool MistralImpl::getCellDelay(const CellInfo *cell, IdString fromPort, IdString
                 return true;
             }
         }
+    } else if (cell->type == id_MISTRAL_MUL9X9) {
+        delay = DelayQuad(3180); // just using simple worst model for DSPs
+        return true;
+    } else if (cell->type == id_MISTRAL_MUL18X18) {
+        delay = DelayQuad(3938);
+        return true;
+    } else if (cell->type == id_MISTRAL_MUL27X27) {
+        delay = DelayQuad(3882);
+        return true;
     }
 
     return false;
