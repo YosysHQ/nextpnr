@@ -823,6 +823,8 @@ uint64_t get_lut_init(const CellInfo *cell, int i)
         IdString prop;
         if (cell->type == id_MISTRAL_ALUT_ARITH)
             prop = (i == 1) ? id_LUT1 : id_LUT0;
+        else if (cell->type == id_MISTRAL_MLAB)
+            prop = id_INIT;
         else
             prop = id_LUT;
         auto fnd = cell->params.find(prop);
@@ -886,6 +888,7 @@ uint64_t MistralImpl::compute_lut_mask(uint32_t lab, uint8_t alm)
         if (!lut)
             continue;
         int offset = ((i == 1) && !alm_data.l6_mode) ? 32 : 0;
+        bool is_lutram = (lut->type == id_MISTRAL_MLAB);
         bool arith = comb_info(lut).is_carry;
         for (int j = 0; j < (alm_data.l6_mode ? 64 : 32); j++) {
             // Evaluate LUT function at this point
@@ -893,7 +896,7 @@ uint64_t MistralImpl::compute_lut_mask(uint32_t lab, uint8_t alm)
 
             int index = 0;
             for (int k = 0; k < comb_info(lut).lut_input_count; k++) {
-                IdString log_pin = get_lut_pin(lut, k);
+                IdString log_pin = is_lutram ? ctx->idf("B1ADDR[%d]", k) : get_lut_pin(lut, k);
                 int init_idx = k;
                 if (arith) {
                     // D0 only affects lower half; D1 upper half
@@ -921,7 +924,7 @@ uint64_t MistralImpl::compute_lut_mask(uint32_t lab, uint8_t alm)
                 bool inverted = (state != PIN_INV);
                 // Depermute physical pin
                 IdString phys_pin = lut->cell_bel_pins.at(log_pin).at(0);
-                if (get_phys_pin_val(alm_data.l6_mode, arith, j, phys_pin) != inverted)
+                if (get_phys_pin_val(alm_data.l6_mode | is_lutram, arith, j, phys_pin) != inverted)
                     index |= (1 << init_idx);
             }
             if ((init >> index) & 0x1) {
