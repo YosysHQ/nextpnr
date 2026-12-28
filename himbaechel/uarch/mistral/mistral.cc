@@ -66,6 +66,11 @@ IdString MistralImpl::get_bank_name(BelId bel) const
     return IdString(extra_data->bank_names[pad->pad_bank]);
 }
 
+bool MistralImpl::is_dsp_cell(IdString cell_type) const
+{
+    return cell_type.in(id_MISTRAL_MUL9X9, id_MISTRAL_MUL18X18, id_MISTRAL_MUL27X27);
+}
+
 bool MistralImpl::isBelLocationValid(BelId bel, bool explain_invalid) const
 {
     int lab = tile_to_lab.at(bel.tile);
@@ -102,6 +107,8 @@ bool MistralImpl::isValidBelForCellType(IdString cell_type, BelId bel) const
         return is_io_cell(cell_type);
     else if (bel_type == id_MISTRAL_CLKENA)
         return is_clkbuf_cell(cell_type);
+    else if (bel_type == id_MISTRAL_DSP)
+        return is_dsp_cell(cell_type);
     else
         return bel_type == cell_type;
 }
@@ -114,6 +121,8 @@ BelBucketId MistralImpl::getBelBucketForCellType(IdString cell_type) const
         return id_MISTRAL_IO;
     else if (is_clkbuf_cell(cell_type))
         return id_MISTRAL_CLKENA;
+    else if (is_dsp_cell(cell_type))
+        return id_MISTRAL_DSP;
     else
         return cell_type;
 }
@@ -254,6 +263,18 @@ void MistralImpl::configurePlacerStatic(PlacerStaticCfg &cfg)
         ram.bel_area[id_MISTRAL_M10K] = StaticRect(1.0f, 1.0f);
         ram.cell_area[id_MISTRAL_M10K] = StaticRect(1.0f, 1.0f);
         ram.spacer_rect = StaticRect(1.0f, 1.0f);
+    }
+
+    {
+        cfg.cell_groups.emplace_back();
+        auto &dsp = cfg.cell_groups.back();
+        dsp.name = ctx->id("DSP");
+
+        dsp.bel_area[id_MISTRAL_DSP] = StaticRect(1.0f, 2.0f);
+        dsp.cell_area[id_MISTRAL_MUL9X9] = StaticRect(1.0f, 2.0f);
+        dsp.cell_area[id_MISTRAL_MUL18X18] = StaticRect(1.0f, 2.0f);
+        dsp.cell_area[id_MISTRAL_MUL27X27] = StaticRect(1.0f, 2.0f);
+        dsp.spacer_rect = StaticRect(1.0f, 2.0f);
     }
 }
 

@@ -345,6 +345,16 @@ def create_m10k(cv, tt, ports):
         tt.add_bel_pin(bel, f"DATAAOUT[{z}]", ports.get_port("M10K", -1, "DATAAOUT", z), PinType.OUTPUT)
         tt.add_bel_pin(bel, f"DATABOUT[{z}]", ports.get_port("M10K", -1, "DATABOUT", z), PinType.OUTPUT)
 
+def create_dsp(cv, tt, ports):
+    bel = tt.create_bel("MISTRAL_DSP", "MISTRAL_DSP", z=BelZ.DSP)
+    for bi in range(12):
+        for z in range(9):
+            tt.add_bel_pin(bel, f"DATAIN[{bi}][{z}]", ports.get_port("DSP", bi, "DATAIN", z), PinType.INPUT)
+    for z in range(74):
+        tt.add_bel_pin(bel, f"RESULT[{z}]", ports.get_port("DSP", -1, "RESULT", z), PinType.OUTPUT)
+    # TODO: clock and control inputs
+
+
 MISTRAL_BELS = {
     # "CBUF": [],
     # "CMUXCR": [],
@@ -357,7 +367,7 @@ MISTRAL_BELS = {
     # "DEDICATED_PROGRAMMING_PAD": [],
     # "DLL": [],
     # "DQS16": [],
-    # "DSP": [],
+    "DSP": create_dsp,
     # "FPLL": [],
     "GPIO": create_gpio,
     # "HIP": [],

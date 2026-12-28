@@ -502,6 +502,64 @@ struct MistralPacker
         }
     }
 
+    void setup_dsps()
+    {
+        for (auto &cell : ctx->cells) {
+            CellInfo *ci = cell.second.get();
+            if (!uarch->is_dsp_cell(ci->type))
+                continue;
+            int width;
+            switch (ci->type.index) {
+                case ID_MISTRAL_MUL9X9:
+                    width = 9;
+                    break;
+                case ID_MISTRAL_MUL18X18:
+                    width = 18;
+                    break;
+                case ID_MISTRAL_MUL27X27:
+                    width = 27;
+                    break;
+                default:
+                    NPNR_ASSERT_FALSE("unsupported dsp cell type");
+            }
+            bool a_signed = bool_or_default(ci->params, id_A_SIGNED, false);
+            bool b_signed = bool_or_default(ci->params, id_B_SIGNED, false);
+            // Multiplier inputs
+            for (int bit = 0; bit < width; bit++) {
+                if (width == 9) {
+                    ci->cell_bel_pins[ctx->idf("A[%d]", bit)] = {ctx->idf("DATAIN[%d][%d]", 0, bit % 9)};
+                    ci->cell_bel_pins[ctx->idf("B[%d]", bit)] = {ctx->idf("DATAIN[%d][%d]", 2, bit % 9)};
+                } else if (width == 18) {
+                    ci->cell_bel_pins[ctx->idf("A[%d]", bit)] = {ctx->idf("DATAIN[%d][%d]", 0 + bit / 9, bit % 9)};
+                    ci->cell_bel_pins[ctx->idf("B[%d]", bit)] = {ctx->idf("DATAIN[%d][%d]", 2 + (bit / 9), bit % 9)};
+                } else if (width == 27) {
+                    std::array<int, 3> a_bus = {0, 6, 7}, b_bus = {2, 8, 9};
+                    ci->cell_bel_pins[ctx->idf("A[%d]", bit)] = {ctx->idf("DATAIN[%d][%d]", a_bus[bit / 9], bit % 9)};
+                    ci->cell_bel_pins[ctx->idf("B[%d]", bit)] = {ctx->idf("DATAIN[%d][%d]", b_bus[bit / 9], bit % 9)};
+                }
+            }
+            // Extra sign extension bits
+            if (a_signed) {
+                if (width == 9) {
+                    for (int i = 0; i < 9; i++)
+                        ci->cell_bel_pins[ctx->idf("A[%d]", width-1)].push_back(ctx->idf("DATAIN[1][%d]", i));
+                }
+            }
+            if (b_signed) {
+                if (width == 9) {
+                    for (int i = 0; i < 9; i++)
+                        ci->cell_bel_pins[ctx->idf("B[%d]", width-1)].push_back(ctx->idf("DATAIN[3][%d]", i));
+                } if (width == 18) {
+                    ci->cell_bel_pins[ctx->idf("B[%d]", width-1)].push_back(ctx->id("DATAIN[5][8]"));
+                }
+            }
+            // Output
+            for (int bit = 0; bit < (width * width); bit++) {
+                ci->cell_bel_pins[ctx->idf("Y[%d]", bit)] = {ctx->idf("RESULT[%d]", bit)};
+            }
+        }
+    }
+
     bool can_add_dff_to_cluster(CellInfo *cluster_root, CellInfo *ff)
     {
         CellInfo *found_ff = nullptr;
@@ -569,6 +627,7 @@ struct MistralPacker
         constrain_lutram();
         constrain_lutffs();
         setup_m10ks();
+        setup_dsps();
     }
 };
 }; // namespace
