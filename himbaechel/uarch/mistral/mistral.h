@@ -246,6 +246,7 @@ struct MistralImpl : HimbaechelAPI
 
     void configurePlacerStatic(PlacerStaticCfg &cfg) override;
     void configurePlacerHeap(PlacerHeapCfg &cfg) override;
+    std::string getDefaultPlacer() const override { return "static"; }
     std::string getDefaultRouter() const override { return "router2"; }
 
     std::string getConstraintsFilter() const override { return "*.qsf"; }
