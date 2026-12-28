@@ -302,8 +302,6 @@ def create_gpio(cv, tt, ports):
 
 def create_clkbuf(cv, tt, ports):
     for z in range(4):
-        if z != 2:
-            continue # TODO: why do other Zs not work?
         # For now we only consider the input path from general routing, other inputs like dedicated clock pins are
         # still a TODO
         bel = tt.create_bel(f"CLKBUF[{z}]", "MISTRAL_CLKENA", z=BelZ.CLKBUF0 + z)
