@@ -832,15 +832,24 @@ class StaticPlacer
             if (mc.is_fixed)
                 continue;
             auto &g = groups.at(mc.group);
-            auto loc = mc.pos;
             auto size = mc.rect;
 
-            for (int dy = 0; dy <= int(size.h); dy++) {
-                for (int dx = 0; dx <= int(size.w); dx++) {
-                    float h = (dy == int(size.h)) ? (size.h - int(size.h)) : 1;
-                    float w = (dx == int(size.w)) ? (size.w - int(size.w)) : 1;
-                    if ((loc.x + dx) >= 0 && (loc.x + dx) < width && (loc.y + dy) >= 0 && (loc.y + dy) < height)
-                        g.conc_density.at(loc.x + dx, loc.y + dy) += w * h;
+            float x0 = mc.pos.x - size.w / 2.f, x1 = mc.pos.x + size.w / 2.f;
+            float y0 = mc.pos.y - size.h / 2.f, y1 = mc.pos.y + size.h / 2.f;
+
+            for (int y = int(y0); y <= int(y1); y++) {
+                for (int x = int(x0); x <= int(x1); x++) {
+                    float h = 1.f, w = 1.f;
+                    if (y == int(y0))
+                        h = (y == int(y1)) ? size.h : (1 - (y0 - y));
+                    else if (y == int(y1))
+                        h = (y1 - y);
+
+                    if (x == int(x0))
+                        w = (x == int(x1)) ? size.w : (1 - (x0 - x));
+                    else if (x == int(x1))
+                        w = (x1 - x);
+                    g.conc_density.at(std::max(0, std::min(x, width-1)), std::max(0, std::min(y, height-1))) += w * h;
                 }
             }
         }
