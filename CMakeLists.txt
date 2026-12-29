@@ -35,6 +35,8 @@ endif()
 option(BUILD_GUI "Build GUI" OFF)
 option(BUILD_PYTHON "Build Python integration" ON)
 option(BUILD_RUST "Build Rust integration" OFF)
+option(BUILD_CHIPDB "Build chipdb" ON)
+option(BUILD_PROGRAMS "Build programs" ON)
 option(BUILD_TESTS "Build tests" OFF)
 option(USE_OPENMP "Use OpenMP to accelerate analytic placer" OFF)
 option(STATIC_BUILD "Create static build" OFF)
@@ -47,6 +49,18 @@ set(PROGRAM_PREFIX "" CACHE STRING "Name prefix for executables")
 
 if (BUILD_GUI AND NOT BUILD_PYTHON)
     message(FATAL_ERROR "GUI requires Python to build")
+endif()
+
+if (NOT BUILD_PROGRAMS AND NOT BUILD_CHIPDB)
+    message(FATAL_ERROR "Building neither programs nor chipdb, nothing left.")
+endif()
+
+if (NOT EXTERNAL_CHIPDB)
+    if (NOT BUILD_PROGRAMS)
+        message(FATAL_ERROR "When building only chipdb, EXTERNAL_CHIPDB must be enabled.")
+    elseif (NOT BUILD_CHIPDB)
+        message(FATAL_ERROR "When using existing chipdb, EXTERNAL_CHIPDB must be enabled.")
+    endif()
 endif()
 
 if (NOT CMAKE_BUILD_TYPE)
@@ -71,7 +85,11 @@ endif()
 check_cxx_compiler_hash_embed(HAS_HASH_EMBED CXX_FLAGS_HASH_EMBED)
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${CXX_FLAGS_HASH_EMBED}")
 if (EXTERNAL_CHIPDB)
-    set(BBASM_MODE "binary")
+    if (BUILD_CHIPDB)
+        set(BBASM_MODE "binary")
+    else()
+        set(BBASM_MODE "existing")
+    endif()
 elseif (HAS_HASH_EMBED)
     set(BBASM_MODE "embed")
 elseif (WIN32 AND NOT HAS_HASH_EMBED)
@@ -291,6 +309,7 @@ if (BUILD_TESTS)
 endif()
 
 add_custom_target(nextpnr-all-bba)
+add_custom_target(nextpnr-all-chipdb)
 
 function(add_nextpnr_architecture target)
     cmake_parse_arguments(arg "" "MAIN_SOURCE" "CORE_SOURCES;TEST_SOURCES;CURRENT_SOURCE_DIR;CURRENT_BINARY_DIR" ${ARGN})
@@ -387,6 +406,12 @@ function(add_nextpnr_architecture target)
     add_library(nextpnr-${target}-chipdb INTERFACE EXCLUDE_FROM_ALL)
 
     target_link_libraries(nextpnr-${target}-core INTERFACE nextpnr-${target}-chipdb)
+
+    add_dependencies(nextpnr-all-chipdb nextpnr-${target}-chipdb)
+
+    if (NOT BUILD_PROGRAMS)
+        return()
+    endif()
 
     # CLI/GUI runner
 
