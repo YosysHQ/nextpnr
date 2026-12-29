@@ -849,7 +849,8 @@ class StaticPlacer
                         w = (x == int(x1)) ? size.w : (1 - (x0 - x));
                     else if (x == int(x1))
                         w = (x1 - x);
-                    g.conc_density.at(std::max(0, std::min(x, width-1)), std::max(0, std::min(y, height-1))) += w * h;
+                    g.conc_density.at(std::max(0, std::min(x, width - 1)), std::max(0, std::min(y, height - 1))) +=
+                            w * h;
                 }
             }
         }

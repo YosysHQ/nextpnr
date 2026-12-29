@@ -265,7 +265,7 @@ struct MistralBitgen
             uint16_t mask = 0x1ffu;
             for (int i = 0; i < 9; i++) {
                 if (used_phys_pins.count(ctx->idf("DATAIN[%d][%d]", b, i))) {
-                    mask &= ~(1U << unsigned(i)); 
+                    mask &= ~(1U << unsigned(i));
                 }
             }
             cv->bmux_r_set(CycloneV::DSP, pos, CycloneV::DATA_INV, b, mask);

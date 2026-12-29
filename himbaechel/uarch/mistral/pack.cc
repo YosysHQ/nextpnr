@@ -510,17 +510,17 @@ struct MistralPacker
                 continue;
             int width;
             switch (ci->type.index) {
-                case ID_MISTRAL_MUL9X9:
-                    width = 9;
-                    break;
-                case ID_MISTRAL_MUL18X18:
-                    width = 18;
-                    break;
-                case ID_MISTRAL_MUL27X27:
-                    width = 27;
-                    break;
-                default:
-                    NPNR_ASSERT_FALSE("unsupported dsp cell type");
+            case ID_MISTRAL_MUL9X9:
+                width = 9;
+                break;
+            case ID_MISTRAL_MUL18X18:
+                width = 18;
+                break;
+            case ID_MISTRAL_MUL27X27:
+                width = 27;
+                break;
+            default:
+                NPNR_ASSERT_FALSE("unsupported dsp cell type");
             }
             bool a_signed = bool_or_default(ci->params, id_A_SIGNED, false);
             bool b_signed = bool_or_default(ci->params, id_B_SIGNED, false);
@@ -542,15 +542,16 @@ struct MistralPacker
             if (a_signed) {
                 if (width == 9) {
                     for (int i = 0; i < 9; i++)
-                        ci->cell_bel_pins[ctx->idf("A[%d]", width-1)].push_back(ctx->idf("DATAIN[1][%d]", i));
+                        ci->cell_bel_pins[ctx->idf("A[%d]", width - 1)].push_back(ctx->idf("DATAIN[1][%d]", i));
                 }
             }
             if (b_signed) {
                 if (width == 9) {
                     for (int i = 0; i < 9; i++)
-                        ci->cell_bel_pins[ctx->idf("B[%d]", width-1)].push_back(ctx->idf("DATAIN[3][%d]", i));
-                } if (width == 18) {
-                    ci->cell_bel_pins[ctx->idf("B[%d]", width-1)].push_back(ctx->id("DATAIN[5][8]"));
+                        ci->cell_bel_pins[ctx->idf("B[%d]", width - 1)].push_back(ctx->idf("DATAIN[3][%d]", i));
+                }
+                if (width == 18) {
+                    ci->cell_bel_pins[ctx->idf("B[%d]", width - 1)].push_back(ctx->id("DATAIN[5][8]"));
                 }
             }
             // Output

@@ -208,7 +208,10 @@ struct CycloneV
     void bmux_r_set(block_type_t btype, pos_t pos, bmux_type_t mux, int midx, uint64_t s)
     {
         // All bits must be given; other than LUT and M10K contents these are small
-        int digits = (mux == std::string(LUT_MASK)) ? 16 : (mux == std::string(RAM)) ? 10 : (mux == std::string(DATA_INV)) ? 3 : 2;
+        int digits = (mux == std::string(LUT_MASK))   ? 16
+                     : (mux == std::string(RAM))      ? 10
+                     : (mux == std::string(DATA_INV)) ? 3
+                                                      : 2;
         std::string value;
         for (int i = digits - 1; i >= 0; i--)
             value += "0123456789abcdef"[(s >> (4 * i)) & 0xf];
