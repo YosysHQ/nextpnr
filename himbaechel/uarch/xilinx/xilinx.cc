@@ -346,6 +346,8 @@ void XilinxImpl::configurePlacerStatic(PlacerStaticCfg &cfg)
     cfg.glbBufTypes.insert(id_BUFGCTRL);
     cfg.glbBufTypes.insert(id_BUFG_BUFG);
 
+    cfg.logic_dark_nodes = true;
+
     {
         cfg.cell_groups.emplace_back();
         auto &comb = cfg.cell_groups.back();
