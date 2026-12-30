@@ -117,6 +117,7 @@ struct GateMateImpl : HimbaechelAPI
     std::vector<uint32_t> pip_mask;
     int fpga_mode;
     int timing_mode;
+    delay_t d2d_delay = 0;
     std::map<const NetInfo *, int> global_signals;
     dict<std::pair<IdString, int>, NetInfo *> global_mapping;
     dict<std::pair<IdString, int>, IdString> global_clk_mapping;

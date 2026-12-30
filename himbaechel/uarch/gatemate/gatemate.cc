@@ -169,6 +169,10 @@ void GateMateImpl::init(Context *ctx)
     for (int i = 0; i < sp->timings.ssize(); i++) {
         timing.emplace(IdString(sp->timings[i].name), &sp->timings[i]);
     }
+    DelayQuad d2d;
+    if (!get_delay_from_tmg_db(ctx->id("timing_del_D2D"), d2d))
+        log_error("Chip database has no die-to-die delay (timing_del_D2D).\n");
+    d2d_delay = d2d.maxDelay();
     for (int num = 0; num < 2; num++) {
         int index = (num == 0) ? 0 : 2;
         ram_signal_clk.emplace(ctx->idf("ENA[%d]", index), RamPinInfo{RamPinKind::CTRL, false, num});
