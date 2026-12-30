@@ -133,9 +133,11 @@ struct MistralBitgen
     {
         (void)ci; // currently unused
         auto pos = CycloneV::xy2pos(x, y);
-        cv->bmux_r_set(CycloneV::CMUXHG, pos, CycloneV::INPUT_SEL, bi,
-                       (bi & 1) ? 0x21 : 0x1b); // hardcode to general routing
-        cv->bmux_m_set(CycloneV::CMUXHG, pos, CycloneV::TESTSYN_ENOUT_SELECT, bi, CycloneV::PRE_SYNENB);
+        bool is_horizontal = (x == 0 || x == ctx->getGridDimX() - 1);
+        auto block_type = is_horizontal ? CycloneV::CMUXHG : CycloneV::CMUXVG;
+        int input_sel = is_horizontal ? ((bi & 1) ? 0x21 : 0x1b) : 0x18; // hardcode to general routing
+        cv->bmux_r_set(block_type, pos, CycloneV::INPUT_SEL, bi, input_sel);
+        cv->bmux_m_set(block_type, pos, CycloneV::TESTSYN_ENOUT_SELECT, bi, CycloneV::PRE_SYNENB);
     }
 
     void write_m10k_cell(CellInfo *ci, int x, int y, int bi)

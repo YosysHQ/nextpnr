@@ -47,6 +47,7 @@ struct CycloneV
     static constexpr block_type_t GPIO = "GPIO";
     static constexpr block_type_t DQS16 = "DQS16";
     static constexpr block_type_t CMUXHG = "CMUXHG";
+    static constexpr block_type_t CMUXVG = "CMUXVG";
     static constexpr block_type_t M10K = "M10K";
     static constexpr block_type_t DSP = "DSP";
 
