@@ -750,7 +750,10 @@ void DesignWidget::onSelectionChanged(int num, const QItemSelection &, const QIt
         std::lock_guard<std::mutex> lock_ui(ctx->ui_mutex);
         std::lock_guard<std::mutex> lock(ctx->mutex);
 
-        NetInfo *net = ctx->nets.at(c[0]).get();
+        auto net_it = c.size() > 0 ? ctx->nets.find(c[0]) : ctx->nets.end();
+        if (net_it == ctx->nets.end() || !net_it->second)
+            return;
+        NetInfo *net = net_it->second.get();
 
         QtProperty *topItem = addTopLevelProperty("Net");
 
@@ -799,7 +802,10 @@ void DesignWidget::onSelectionChanged(int num, const QItemSelection &, const QIt
         std::lock_guard<std::mutex> lock_ui(ctx->ui_mutex);
         std::lock_guard<std::mutex> lock(ctx->mutex);
 
-        CellInfo *cell = ctx->cells.at(c[0]).get();
+        auto cell_it = c.size() > 0 ? ctx->cells.find(c[0]) : ctx->cells.end();
+        if (cell_it == ctx->cells.end() || !cell_it->second)
+            return;
+        CellInfo *cell = cell_it->second.get();
 
         QtProperty *topItem = addTopLevelProperty("Cell");
 
@@ -863,7 +869,10 @@ std::vector<DecalXY> DesignWidget::getDecals(ElementType type, IdStringList valu
         }
     } break;
     case ElementType::NET: {
-        NetInfo *net = ctx->nets.at(value[0]).get();
+        auto it = value.size() > 0 ? ctx->nets.find(value[0]) : ctx->nets.end();
+        if (it == ctx->nets.end() || !it->second)
+            break;
+        NetInfo *net = it->second.get();
         for (auto &item : net->wires) {
             decals.push_back(ctx->getWireDecal(item.first));
             if (item.second.pip != PipId()) {
@@ -872,7 +881,10 @@ std::vector<DecalXY> DesignWidget::getDecals(ElementType type, IdStringList valu
         }
     } break;
     case ElementType::CELL: {
-        CellInfo *cell = ctx->cells.at(value[0]).get();
+        auto it = value.size() > 0 ? ctx->cells.find(value[0]) : ctx->cells.end();
+        if (it == ctx->cells.end() || !it->second)
+            break;
+        CellInfo *cell = it->second.get();
         if (cell->bel != BelId()) {
             decals.push_back(ctx->getBelDecal(cell->bel));
         }
