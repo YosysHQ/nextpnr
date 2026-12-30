@@ -45,7 +45,7 @@ delay_t GateMateImpl::estimateDelay(WireId src, WireId dst) const
     int sx, sy, dx, dy;
     int d2d = 0;
     if (tile_extra_data(src.tile)->die != tile_extra_data(dst.tile)->die)
-        d2d += 2000;
+        d2d += d2d_delay;
     tile_xy(ctx->chip_info, src.tile, sx, sy);
     tile_xy(ctx->chip_info, dst.tile, dx, dy);
 
@@ -61,7 +61,7 @@ delay_t GateMateImpl::predictDelay(Loc src_loc, IdString src_pin, Loc dst_loc, I
         return int(tile_extra_data(l.y * ctx->chip_info->width + l.x)->die);
     };
     if (loc_die(src_loc) != loc_die(dst_loc))
-        d2d += 2000;
+        d2d += d2d_delay;
 
     if (((dst_pin == id_CINY1 && src_pin == id_COUTY1) || (dst_pin == id_CINY2 && src_pin == id_COUTY2) ||
          (dst_pin == id_PINY1 && src_pin == id_POUTY1) || (dst_pin == id_PINY2 && src_pin == id_POUTY2)) &&
