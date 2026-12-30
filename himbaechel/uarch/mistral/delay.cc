@@ -63,12 +63,15 @@ TimingPortClass MistralImpl::getPortTimingClass(const CellInfo *cell, IdString p
     } else if (cell->type == id_MISTRAL_M10K) {
         if (port == id_CLK1) {
             return TMG_CLOCK_INPUT;
-        } else if (port.in(id_A1DATA, id_A1EN, id_B1EN) || port.str(ctx).find("A1ADDR") == 0) {
+        } else if (port.in(id_A1EN, id_B1EN) || port.str(ctx).find("A1ADDR") == 0 ||
+                   port.str(ctx).find("A1DATA") == 0) {
             clockInfoCount = 1;
             return TMG_REGISTER_INPUT;
         } else if (port.str(ctx).find("B1ADDR") == 0) {
+            clockInfoCount = 1;
             return TMG_REGISTER_INPUT;
-        } else if (port.in(id_B1DATA)) {
+        } else if (port.str(ctx).find("B1DATA") == 0) {
+            clockInfoCount = 1;
             return TMG_REGISTER_OUTPUT;
         }
     } else if (cell->type.in(id_MISTRAL_MUL9X9, id_MISTRAL_MUL18X18, id_MISTRAL_MUL27X27)) {
@@ -113,7 +116,7 @@ TimingClockingInfo MistralImpl::getPortClockingInfo(const CellInfo *cell, IdStri
             timing.setup = DelayPair{125, 125};
             timing.hold = DelayPair{42, 42};
             timing.clockToQ = DelayQuad{};
-        } else if (port == id_A1DATA) {
+        } else if (port.str(ctx).find("A1DATA") == 0) {
             timing.setup = DelayPair{97, 97};
             timing.hold = DelayPair{42, 42};
             timing.clockToQ = DelayQuad{};
@@ -125,7 +128,7 @@ TimingClockingInfo MistralImpl::getPortClockingInfo(const CellInfo *cell, IdStri
             timing.setup = DelayPair{161, 161};
             timing.hold = DelayPair{42, 42};
             timing.clockToQ = DelayQuad{};
-        } else if (port == id_B1DATA) {
+        } else if (port.str(ctx).find("B1DATA") == 0) {
             timing.setup = DelayPair{};
             timing.hold = DelayPair{};
             timing.clockToQ = DelayQuad{1004};
