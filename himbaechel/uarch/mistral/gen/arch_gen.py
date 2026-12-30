@@ -300,14 +300,20 @@ def create_gpio(cv, tt, ports):
             tt.add_bel_pin(bel, "OE", ports.get_port("GPIO", z, "OEIN", 0), PinType.INPUT)
             tt.add_bel_pin(bel, "O", ports.get_port("GPIO", z, "DATAIN", 0), PinType.OUTPUT)
 
-def create_clkbuf(cv, tt, ports):
+def create_clkbuf(cv, tt, ports, block):
     for z in range(4):
         # For now we only consider the input path from general routing, other inputs like dedicated clock pins are
         # still a TODO
         bel = tt.create_bel(f"CLKBUF[{z}]", "MISTRAL_CLKENA", z=BelZ.CLKBUF0 + z)
-        tt.add_bel_pin(bel, "A", ports.get_port("CMUXHG", -1, "CLKIN", z), PinType.INPUT)
-        tt.add_bel_pin(bel, "Q", ports.get_port("CMUXHG", z, "CLKOUT"), PinType.OUTPUT)
+        tt.add_bel_pin(bel, "A", ports.get_port(block, -1, "CLKIN", z), PinType.INPUT)
+        tt.add_bel_pin(bel, "Q", ports.get_port(block, z, "CLKOUT"), PinType.OUTPUT)
         # TODO: enable pin
+
+def create_clkbuf_hor(cv, tt, ports):
+    create_clkbuf(cv, tt, ports, "CMUXHG")
+
+def create_clkbuf_ver(cv, tt, ports):
+    create_clkbuf(cv, tt, ports, "CMUXVG")
 
 def create_control(cv, tt, ports):
     bel = tt.create_bel("cyclonev_oscillator", "cyclonev_oscillator", z=BelZ.OSCILLATOR)
@@ -358,10 +364,10 @@ def create_dsp(cv, tt, ports):
 MISTRAL_BELS = {
     # "CBUF": [],
     # "CMUXCR": [],
-    "CMUXHG": create_clkbuf,
+    "CMUXHG": create_clkbuf_hor,
     # "CMUXHR": [],
     # "CMUXP": [],
-    # "CMUXVG": [],
+    "CMUXVG": create_clkbuf_ver,
     # "CMUXVR": [],
     "CTRL": create_control,
     # "DEDICATED_PROGRAMMING_PAD": [],
