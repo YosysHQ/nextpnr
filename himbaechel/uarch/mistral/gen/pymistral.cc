@@ -87,6 +87,21 @@ std::map<std::string, std::vector<CycloneV::rnode_index>> rnode_sources(const Cy
     return res;
 }
 
+std::set<std::tuple<std::string, int, bool>> get_all_pnodes_for_block(const CycloneV &cv, const std::string &block)
+{
+    // (port, pi, output)
+    std::set<std::tuple<std::string, int, bool>> pnodes;
+    auto bt = cv.block_type_lookup(block);
+    auto all_p2r = cv.get_all_p2r();
+    for (auto &entry : all_p2r) {
+        if (entry.first.bt() != bt)
+            continue;
+        pnodes.emplace(CycloneV::port_type_names[entry.first.pt()], entry.first.pi(),
+            cv.ri2rc(entry.second).t() == CycloneV::GIN);
+    }
+    return pnodes;
+}
+
 std::optional<CycloneV::rnode_index> port_to_rnode(const CycloneV &cv, int x, int y, const std::string &block, int bi,
                                                    const std::string &port, int pi)
 {
@@ -165,5 +180,6 @@ PYBIND11_MODULE(pymistral, m)
             .def("rnode_name", rnode_name)
             .def("rnode_sources", rnode_sources)
             .def("port_to_rnode", port_to_rnode)
-            .def("gpio_to_dqs16", gpio_to_dqs16);
+            .def("gpio_to_dqs16", gpio_to_dqs16)
+            .def("get_all_pnodes_for_block", get_all_pnodes_for_block);
 }

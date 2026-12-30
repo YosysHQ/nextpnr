@@ -253,9 +253,9 @@ def create_alm(cv, tt, ports, z, lab):
 
     # TODO: MLAB-specific pins
 
-def create_lab(cv, tt, ports, is_mlab=False):
+def create_lab(cv, tt, ports, block_type):
+    is_mlab = block_type == "MLAB"
     lab = Lab(is_mlab)
-    block_type = "MLAB" if is_mlab else "LAB"
 
     # Create common control set configuration. This is actually a subset of what's possible, but errs on the side of
     # caution due to incomplete documentation
@@ -285,10 +285,7 @@ def create_lab(cv, tt, ports, is_mlab=False):
     for i in range(10):
         create_alm(cv, tt, ports, i, lab)
 
-def create_mlab(cv, tt, ports):
-    create_lab(cv, tt, ports, is_mlab=True)
-
-def create_gpio(cv, tt, ports):
+def create_gpio(cv, tt, ports, block):
     for z in range(4):
         # Notional pad wire
         tt.create_wire(f"PAD[{z}]", "PAD")
@@ -309,26 +306,20 @@ def create_clkbuf(cv, tt, ports, block):
         tt.add_bel_pin(bel, "Q", ports.get_port(block, z, "CLKOUT"), PinType.OUTPUT)
         # TODO: enable pin
 
-def create_clkbuf_hor(cv, tt, ports):
-    create_clkbuf(cv, tt, ports, "CMUXHG")
-
-def create_clkbuf_ver(cv, tt, ports):
-    create_clkbuf(cv, tt, ports, "CMUXVG")
-
-def create_control(cv, tt, ports):
+def create_control(cv, tt, ports, block):
     bel = tt.create_bel("cyclonev_oscillator", "cyclonev_oscillator", z=BelZ.OSCILLATOR)
     tt.add_bel_pin(bel, "oscena", ports.get_port("CTRL", -1, "OSC_ENA"), PinType.INPUT)
     tt.add_bel_pin(bel, "clkout", ports.get_port("CTRL", -1, "CLK_OUT"), PinType.OUTPUT)
     tt.add_bel_pin(bel, "clkout1", ports.get_port("CTRL", -1, "CLK_OUT1"), PinType.OUTPUT)
 
-def create_hps_mpu_general_purpose(cv, tt, ports):
+def create_hps_mpu_general_purpose(cv, tt, ports, block):
     bel = tt.create_bel("cyclonev_hps_interface_mpu_general_purpose", "cyclonev_hps_interface_mpu_general_purpose",
                         z=BelZ.HPS_MPU_GENERAL_PURPOSE)
     for i in range(32):
         tt.add_bel_pin(bel, f"gp_in[{i}]", ports.get_port("HPS_MPU_GENERAL_PURPOSE", -1, "GP_IN", i), PinType.INPUT)
         tt.add_bel_pin(bel, f"gp_out[{i}]", ports.get_port("HPS_MPU_GENERAL_PURPOSE", -1, "GP_OUT", i), PinType.OUTPUT)
 
-def create_m10k(cv, tt, ports):
+def create_m10k(cv, tt, ports, block):
     bel = tt.create_bel("MISTRAL_M10K", "MISTRAL_M10K", z=BelZ.M10K)
     tt.add_bel_pin(bel, "ADDRSTALLA", ports.get_port("M10K", -1, "ADDRSTALLA", 0), PinType.INPUT)
     tt.add_bel_pin(bel, "ADDRSTALLB", ports.get_port("M10K", -1, "ADDRSTALLB", 0), PinType.INPUT)
@@ -351,7 +342,7 @@ def create_m10k(cv, tt, ports):
         tt.add_bel_pin(bel, f"DATAAOUT[{z}]", ports.get_port("M10K", -1, "DATAAOUT", z), PinType.OUTPUT)
         tt.add_bel_pin(bel, f"DATABOUT[{z}]", ports.get_port("M10K", -1, "DATABOUT", z), PinType.OUTPUT)
 
-def create_dsp(cv, tt, ports):
+def create_dsp(cv, tt, ports, block):
     bel = tt.create_bel("MISTRAL_DSP", "MISTRAL_DSP", z=BelZ.DSP)
     for bi in range(12):
         for z in range(9):
@@ -360,14 +351,25 @@ def create_dsp(cv, tt, ports):
         tt.add_bel_pin(bel, f"RESULT[{z}]", ports.get_port("DSP", -1, "RESULT", z), PinType.OUTPUT)
     # TODO: clock and control inputs
 
+def create_hps_periph(cv, tt, ports, block_type):
+    all_pnodes = cv.get_all_pnodes_for_block(block_type)
+    bel = tt.create_bel(block_type.lower(), f"cyclonev_{block_type.lower()}", z=len(tt.bels))
+    for port, pi, is_output in sorted(all_pnodes):
+        try:
+            w = ports.get_port(block_type, -1, port, pi)
+        except ValueError:
+            continue # wire doesn't connect in this device/tile: skip
+        tt.add_bel_pin(bel, f"{port.lower()}[{pi}]" if pi != -1 else port.lower(),
+            w, PinType.OUTPUT if is_output else PinType.INPUT)
+
 
 MISTRAL_BELS = {
     # "CBUF": [],
     # "CMUXCR": [],
-    "CMUXHG": create_clkbuf_hor,
+    "CMUXHG": create_clkbuf,
     # "CMUXHR": [],
     # "CMUXP": [],
-    "CMUXVG": create_clkbuf_ver,
+    "CMUXVG": create_clkbuf,
     # "CMUXVR": [],
     "CTRL": create_control,
     # "DEDICATED_PROGRAMMING_PAD": [],
@@ -378,34 +380,34 @@ MISTRAL_BELS = {
     "GPIO": create_gpio,
     # "HIP": [],
     # "HMC": [],
-    # "HPS_BOOT": [],
+    "HPS_BOOT": create_hps_periph,
     # "HPS_CLOCKS": [],
-    # "HPS_CLOCKS_RESETS": [],
-    # "HPS_CROSS_TRIGGER": [],
-    # "HPS_DBG_APB": [],
-    # "HPS_DMA": [],
-    # "HPS_FPGA2HPS": [],
-    # "HPS_FPGA2SDRAM": [],
-    # "HPS_HPS2FPGA": [],
-    # "HPS_HPS2FPGA_LIGHT_WEIGHT": [],
-    # "HPS_INTERRUPTS": [],
-    # "HPS_JTAG": [],
-    # "HPS_LOAN_IO": [],
-    # "HPS_MPU_EVENT_STANDBY": [],
+    "HPS_CLOCKS_RESETS": create_hps_periph,
+    "HPS_CROSS_TRIGGER": create_hps_periph,
+    "HPS_DBG_APB": create_hps_periph,
+    "HPS_DMA": create_hps_periph,
+    "HPS_FPGA2HPS": create_hps_periph,
+    "HPS_FPGA2SDRAM": create_hps_periph,
+    "HPS_HPS2FPGA": create_hps_periph,
+    "HPS_HPS2FPGA_LIGHT_WEIGHT": create_hps_periph,
+    "HPS_INTERRUPTS": create_hps_periph,
+    "HPS_JTAG": create_hps_periph,
+    "HPS_LOAN_IO": create_hps_periph,
+    "HPS_MPU_EVENT_STANDBY": create_hps_periph,
     "HPS_MPU_GENERAL_PURPOSE": create_hps_mpu_general_purpose,
-    # "HPS_PERIPHERAL_CAN": [],
-    # "HPS_PERIPHERAL_EMAC": [],
-    # "HPS_PERIPHERAL_I2C": [],
-    # "HPS_PERIPHERAL_NAND": [],
-    # "HPS_PERIPHERAL_QSPI": [],
-    # "HPS_PERIPHERAL_SDMMC": [],
-    # "HPS_PERIPHERAL_SPI_MASTER": [],
-    # "HPS_PERIPHERAL_SPI_SLAVE": [],
-    # "HPS_PERIPHERAL_UART": [],
-    # "HPS_PERIPHERAL_USB": [],
-    # "HPS_STM_EVENT": [],
-    # "HPS_TEST": [],
-    # "HPS_TPIU_TRACE": [],
+    "HPS_PERIPHERAL_CAN": create_hps_periph,
+    "HPS_PERIPHERAL_EMAC": create_hps_periph,
+    "HPS_PERIPHERAL_I2C": create_hps_periph,
+    "HPS_PERIPHERAL_NAND": create_hps_periph,
+    "HPS_PERIPHERAL_QSPI": create_hps_periph,
+    "HPS_PERIPHERAL_SDMMC": create_hps_periph,
+    "HPS_PERIPHERAL_SPI_MASTER": create_hps_periph,
+    "HPS_PERIPHERAL_SPI_SLAVE": create_hps_periph,
+    "HPS_PERIPHERAL_UART": create_hps_periph,
+    "HPS_PERIPHERAL_USB": create_hps_periph,
+    "HPS_STM_EVENT": create_hps_periph,
+    "HPS_TEST": create_hps_periph,
+    "HPS_TPIU_TRACE": create_hps_periph,
     # "HSSI": [],
     # "HSSI_INPUT": [],
     # "HSSI_OUTPUT": [],
@@ -413,7 +415,7 @@ MISTRAL_BELS = {
     "LAB": create_lab,
     # "LVL": [],
     "M10K": create_m10k,
-    "MLAB": create_mlab,
+    "MLAB": create_lab,
     # "PMA3": [],
     # "SERPAR": [],
     # "TERM": [],
@@ -595,7 +597,7 @@ class Ports:
     def get_port(self, block, bi, port, pi=-1):
         source = self.find_rnodes(block, bi, port, pi)
         if all(rnode is None for rnode in source):
-            raise ValueError(f"port {block}.{bi}.{port}.{pi} is not connected in {self.tt.name}")
+            raise ValueError(f"port {block}.{bi}.{port}.{pi} is not connected in {self.tt.type_name}")
         if source not in self.wires:
             self.wires[source] = create_input(self.tt, self.locs, source, self.nodes, "PORT")
         return self.wires[source]
@@ -640,7 +642,7 @@ def main():
         ports = Ports(cv, tt, locs, wires, nodes)
         for block in blocks:
             if block in MISTRAL_BELS:
-                MISTRAL_BELS[block](cv, tt, ports)
+                MISTRAL_BELS[block](cv, tt, ports, block)
         for x, y in locs:
             ch.set_tile_type(x, y, tt_name)
 
