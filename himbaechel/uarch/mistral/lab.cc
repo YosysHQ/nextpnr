@@ -515,9 +515,10 @@ struct LabCtrlSetWorker
         }
         // Check for overuse of the shared, LAB-wide datain signals
         // TODO: CLK only needs DATAIN[0] if it's not global
-        // if (clk.net != nullptr && !clk.net->is_global)
-        if (!check_assign_sig(datain[0], clk))
-            return false;
+        if (clk.net != nullptr && (!clk.net->driver.cell || !uarch->is_clkbuf_cell(clk.net->driver.cell->type))) {
+            if (!check_assign_sig(datain[0], clk))
+                return false;
+        }
         if (!check_assign_sig(datain[1], sload))
             return false;
         if (!check_assign_sig(datain[3], sclr))
