@@ -638,7 +638,7 @@ static IdString get_lut_pin(CellInfo *cell, int i)
 
 static void assign_lut6_inputs(CellInfo *cell, int lut)
 {
-    std::array<IdString, 6> phys_pins{id_A, id_B, id_C, id_D, (lut == 1) ? id_E1 : id_E0, (lut == 1) ? id_F1 : id_F0};
+    std::array<IdString, 6> phys_pins{id_A, id_B, id_C, id_D, (lut == 1) ? id_E1 : id_E0, id_F};
     int phys_idx = 0;
     for (int i = 0; i < 6; i++) {
         IdString log = get_lut_pin(cell, i);
@@ -737,7 +737,7 @@ void MistralImpl::reassign_alm_inputs(uint32_t lab, uint8_t alm)
             // otherwise, these are general and dedicated to one half
             if (!comb_info(luts[i]).is_carry) {
                 avail_phys_ports.push_back((i == 1) ? id_E1 : id_E0);
-                avail_phys_ports.push_back((i == 1) ? id_F1 : id_F0);
+                avail_phys_ports.push_back(id_F);
             }
             // A and B might be used for shared signals, or already used by the other half
             if (b_avail)
@@ -762,7 +762,7 @@ void MistralImpl::reassign_alm_inputs(uint32_t lab, uint8_t alm)
                     // Arithmetic
                     bel_pins.push_back((i == 1) ? id_E1 : id_E0); // reserved
                 } else if (log == id_D1) {
-                    bel_pins.push_back((i == 1) ? id_F1 : id_F0); // reserved
+                    bel_pins.push_back(id_F); // reserved
                 } else {
                     // Allocate from the general pool of available physical pins
                     IdString phys = avail_phys_ports.at(phys_idx++);
@@ -850,8 +850,8 @@ bool get_phys_pin_val(bool l6_mode, bool arith_mode, int bit, IdString pin)
     case ID_E0:
     case ID_E1:
         return l6_mode ? ((bit >> 5) & 0x1) : ((bit >> 3) & 0x1);
+    case ID_F:
     case ID_F0:
-    case ID_F1:
         return arith_mode ? ((bit >> 3) & 0x1) : ((bit >> 4) & 0x1);
     default:
         NPNR_ASSERT_FALSE("unknown physical pin!");
