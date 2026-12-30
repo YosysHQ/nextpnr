@@ -499,7 +499,7 @@ void GowinPacker::pack_SDPB(CellInfo *ci, std::vector<std::unique_ptr<CellInfo>>
         ci->connectPort(id_WREB, vss_net);
         bsram_rename_ports(ci, bit_width, "DO[%d]", "DO%d", 18);
     }
-    bsram_rename_ports(ci, bit_width, "DI[%d]", "DI%d");
+    bsram_rename_ports(ci, ci->params.at(id_BIT_WIDTH_0).as_int64(), "DI[%d]", "DI%d");
     gwu.remove_brackets(ci);
     bsram_unused_ad_to_vcc(ci, "ADA%d", ci->params.at(id_BIT_WIDTH_0).as_int64());
 }
