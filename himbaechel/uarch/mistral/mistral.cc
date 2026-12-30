@@ -17,6 +17,7 @@
  *
  */
 
+#include "array2d.h"
 #include "log.h"
 #include "nextpnr.h"
 #include "placer_heap.h"
@@ -277,6 +278,54 @@ void MistralImpl::configurePlacerStatic(PlacerStaticCfg &cfg)
         dsp.cell_area[id_MISTRAL_MUL27X27] = StaticRect(1.0f, 2.0f);
         dsp.spacer_rect = StaticRect(1.0f, 2.0f);
     }
+
+    cfg.use_area_scaling = true;
+    cfg.scale_cell_areas = [&](Context *ctx, int iter, int width, int height, std::vector<CellAreaHandover> &cells) {
+        array2d<dict<int, int> *> control_sets;
+        control_sets.reset(width, height, nullptr);
+        for (auto &entry : cells) {
+            if (entry.group != 1)
+                continue; // not a DFF
+            int ix = std::min(width - 1, std::max(0, int(entry.x + 0.5)));
+            int iy = std::min(height - 1, std::max(0, int(entry.y + 0.5)));
+            if (!control_sets.at(ix, iy))
+                control_sets.at(ix, iy) = new dict<int, int>();
+            // add control set to count
+            int ctrlset = ff_info(entry.base_cell).ctrl_set_idx;
+            if (ctrlset == -1)
+                continue;
+            (*control_sets.at(ix, iy))[ctrlset] += 1;
+        }
+        for (auto &entry : cells) {
+            if (entry.group != 1)
+                continue; // not a DFF
+            int ix = int(entry.x + 0.5);
+            int iy = int(entry.y + 0.5);
+            int ours = ff_info(entry.base_cell).ctrl_set_idx;
+            if (ours == -1)
+                continue;
+            pool<int> unique_control_sets;
+            int share = 0;
+            // compute number of control sets in a 3x3 region
+            for (int dy = -1; dy <= 1; dy++) {
+                for (int dx = -1; dx <= 1; dx++) {
+                    int x = (ix + dx), y = (iy + dy);
+                    if (x < 0 || x >= width || y < 0 || y >= height)
+                        continue;
+                    if (!control_sets.at(x, y))
+                        continue;
+                    for (auto entry : *control_sets.at(x, y)) {
+                        unique_control_sets.insert(entry.first);
+                        if (entry.first == ours)
+                            share += entry.second;
+                    }
+                }
+            }
+            float penalty = 0.75f + 5.0f * (float(unique_control_sets.size()) / 9.f) / float(std::max(share, 1));
+            penalty = std::min(penalty, 3.0f);
+            entry.area_scale = penalty;
+        }
+    };
 }
 
 void MistralImpl::preRoute()

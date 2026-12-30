@@ -20,6 +20,8 @@
 #include <boost/algorithm/string.hpp>
 #include <queue>
 
+#include "array2d.h"
+
 #include "himbaechel_api.h"
 #include "log.h"
 #include "nextpnr.h"
@@ -370,7 +372,6 @@ void XilinxImpl::configurePlacerStatic(PlacerStaticCfg &cfg)
         cfg.cell_groups.emplace_back();
         auto &comb = cfg.cell_groups.back();
         comb.name = ctx->id("FF");
-        // Assume one FF occupies 1.5 bels due to control set packing and slice input restrictions
         comb.cell_area[id_SLICE_FFX] = StaticRect(1.0f, 0.0875f);
         comb.bel_area[id_SLICE_FFX] = StaticRect(1.0f, 0.0625f);
         comb.spacer_rect = StaticRect(1.0f, 0.125f);
@@ -419,6 +420,88 @@ void XilinxImpl::configurePlacerStatic(PlacerStaticCfg &cfg)
             default:
                 NPNR_ASSERT_FALSE("unhandled LUT input count");
             }
+        }
+    };
+
+
+    cfg.use_area_scaling = true;
+    cfg.scale_cell_areas = [&](Context *ctx, int scale_iter, int width, int height, std::vector<CellAreaHandover> &cells) {
+        array2d<dict<int, int> *> control_sets;
+        array2d<dict<IdString, int> *> comb_inputs;
+        control_sets.reset(width, height, nullptr);
+        comb_inputs.reset(width, height, nullptr);
+        for (auto &entry : cells) {
+            int ix = std::min(width - 1, std::max(0, int(entry.x + 0.5)));
+            int iy = std::min(height - 1, std::max(0, int(entry.y + 0.5)));
+            if (entry.group == 0) {
+                if (entry.base_cell->type != id_SLICE_LUTX)
+                    continue;
+                if (!comb_inputs.at(ix, iy))
+                    comb_inputs.at(ix, iy) = new dict<IdString, int>();
+                auto tags = get_tags(entry.base_cell);
+                for (int j = 0; j < tags->lut.input_count; j++) {
+                    if (!tags->lut.input_sigs[j])
+                        continue;
+                    (*comb_inputs.at(ix, iy))[tags->lut.input_sigs[j]->name]++;
+                }
+            } else if (entry.group == 1) {
+                if (!control_sets.at(ix, iy))
+                    control_sets.at(ix, iy) = new dict<int, int>();
+                // add control set to count
+                auto tags = get_tags(entry.base_cell);
+                int ctrlset = tags->ff.control_set;
+                if (ctrlset == -1)
+                    continue;
+                (*control_sets.at(ix, iy))[ctrlset] += 1;
+            }
+        }
+        for (auto &entry : cells) {
+            int ix = int(entry.x + 0.5);
+            int iy = int(entry.y + 0.5);
+            if (entry.group == 0) {
+                if (entry.base_cell->type != id_SLICE_LUTX)
+                    continue;
+                pool<IdString> unique_inputs;
+                for (int dy = -1; dy <= 1; dy++) {
+                    for (int dx = -1; dx <= 1; dx++) {
+                        int x = (ix + dx), y = (iy + dy);
+                        if (x < 0 || x >= width || y < 0 || y >= height)
+                            continue;
+                        if (!comb_inputs.at(x, y))
+                            continue;
+                        for (auto entry : *comb_inputs.at(x, y)) {
+                            unique_inputs.insert(entry.first);
+                        }
+                    }
+                }
+                float penalty = 0.9f + std::min((float(scale_iter) + 1.f) / 20.f, 1.f) * std::min((float(unique_inputs.size()) / (9.f*6.f*8.f)), 2.f);
+                entry.area_scale = penalty;
+            } if (entry.group == 1) {
+                int ours = get_tags(entry.base_cell)->ff.control_set;
+                if (ours == -1)
+                    continue;
+                pool<int> unique_control_sets;
+                int share = 0;
+                // compute number of control sets in a 3x3 region
+                for (int dy = -1; dy <= 1; dy++) {
+                    for (int dx = -1; dx <= 1; dx++) {
+                        int x = (ix + dx), y = (iy + dy);
+                        if (x < 0 || x >= width || y < 0 || y >= height)
+                            continue;
+                        if (!control_sets.at(x, y))
+                            continue;
+                        for (auto entry : *control_sets.at(x, y)) {
+                            unique_control_sets.insert(entry.first);
+                            if (entry.first == ours)
+                                share += entry.second;
+                        }
+                    }
+                }
+                float penalty = 0.75f + 10.0f * (float(unique_control_sets.size()) / 18.f) / float(std::max(share, 1));
+                penalty = std::min(penalty, 3.0f);
+                entry.area_scale = penalty;
+            }
+
         }
     };
 }

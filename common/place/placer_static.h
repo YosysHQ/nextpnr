@@ -50,6 +50,15 @@ struct StaticCellGroupCfg
     StaticRect spacer_rect{0.5, 0.5};
 };
 
+struct CellAreaHandover
+{
+    CellInfo *base_cell;
+    int group;
+    float x, y;
+    StaticRect rect;
+    float area_scale = 1.0;
+};
+
 struct PlacerStaticCfg
 {
     PlacerStaticCfg(Context *ctx);
@@ -78,6 +87,11 @@ struct PlacerStaticCfg
 
     // override the starting radius for legalisation (e.g. for rare cells like large RAMs)
     dict<IdString, int> radius_override;
+
+    // use arch-driven area scaling
+    bool use_area_scaling = false;
+    std::function<void(Context *, int scale_iter, int grid_width, int grid_height, std::vector<CellAreaHandover> &cells)>
+            scale_cell_areas = [](Context *, int, int, int, std::vector<CellAreaHandover> &) {};
 
     bool parallelRefine;
 };

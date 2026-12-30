@@ -79,6 +79,7 @@ struct PlacerGroup
 struct MoveCell
 {
     StaticRect rect;
+    StaticRect scaled_rect;
     // TODO: multiple contiguous vectors is probably faster than an array of structs, but also messier
     RealPair pos, ref_pos, last_pos, last_ref_pos, solver_pos;
     RealPair ref_wl_grad, wl_grad, last_wl_grad;
@@ -456,6 +457,7 @@ class StaticPlacer
         mcells.emplace_back();
         auto &m = mcells.back();
         m.rect = rect;
+        m.scaled_rect = rect;
         m.group = group;
         m.pos = pos;
         if (ci) {
@@ -810,7 +812,7 @@ class StaticPlacer
             // TODO: should we really do this every iteration?
 
             auto pos = ref ? mc.ref_pos : mc.pos;
-            iter_slithers(pos, mc.rect, [&](int x, int y, float area) { g.density.at(x, y) += area; });
+            iter_slithers(pos, mc.scaled_rect, [&](int x, int y, float area) { g.density.at(x, y) += area; });
         }
         if (group >= cfg.logic_groups || cfg.logic_dark_nodes) {
             // Insert dark area to repel cells from areas where there are no bels
@@ -832,7 +834,7 @@ class StaticPlacer
             if (mc.is_fixed)
                 continue;
             auto &g = groups.at(mc.group);
-            auto size = mc.rect;
+            auto size = mc.scaled_rect;
 
             float x0 = mc.pos.x - size.w / 2.f, x1 = mc.pos.x + size.w / 2.f;
             float y0 = mc.pos.y - size.h / 2.f, y1 = mc.pos.y + size.h / 2.f;
@@ -1081,7 +1083,7 @@ class StaticPlacer
             // density grad based on bins - do we need to interpolate?
             auto &grad = (ref ? cell.ref_dens_grad : cell.dens_grad);
             grad = RealPair(0, 0);
-            iter_slithers((ref ? cell.ref_pos : cell.pos), cell.rect, [&](int x, int y, float area) {
+            iter_slithers((ref ? cell.ref_pos : cell.pos), cell.scaled_rect, [&](int x, int y, float area) {
                 grad += RealPair(g.electro_fx.at(x, y) * area, g.electro_fy.at(x, y) * area);
             });
             // total gradient computed at the end
@@ -1139,8 +1141,8 @@ class StaticPlacer
 
             float dens_penalty_mult = (cell.group >= cfg.logic_groups) ? 10.f : 1.f;
 
-            float precond = std::max(1.0f, float(cell.pin_count) +
-                                                   dens_penalty_mult * dens_penalty[cell.group] * cell.rect.area());
+            float precond = std::max(1.0f, float(cell.pin_count) + dens_penalty_mult * dens_penalty[cell.group] *
+                                                                           cell.scaled_rect.area());
             if (ref) {
                 cell.ref_total_grad =
                         ((cell.ref_wl_grad * -1) - cell.ref_dens_grad * dens_penalty[cell.group] * dens_penalty_mult) /
@@ -1201,7 +1203,7 @@ class StaticPlacer
             group.curr_potential = 0;
         for (auto &cell : mcells) {
             auto &g = groups.at(cell.group);
-            iter_slithers(cell.ref_pos, cell.rect,
+            iter_slithers(cell.ref_pos, cell.scaled_rect,
                           [&](int x, int y, float area) { g.curr_potential += g.electro_phi.at(x, y) * area; });
         }
         if (init) {
@@ -1766,6 +1768,34 @@ class StaticPlacer
         }
     }
 
+    std::vector<CellAreaHandover> area_handover;
+    int scale_iter = 0;
+
+    void do_area_scaling()
+    {
+        if (area_handover.empty()) {
+            area_handover.resize(ccells.size());
+            for (int i = 0; i < int(ccells.size()); i++) {
+                auto &mc = mcells.at(i);
+                auto &cc = ccells.at(i);
+                auto &entry = area_handover.at(i);
+                entry.base_cell = cc.base_cell;
+                entry.x = mc.pos.x;
+                entry.y = mc.pos.y;
+                entry.group = mc.group;
+                entry.rect = mc.rect;
+            }
+        }
+        cfg.scale_cell_areas(ctx, scale_iter, width, height, area_handover);
+        for (int i = 0; i < int(ccells.size()); i++) {
+            auto &mc = mcells.at(i);
+            auto &entry = area_handover.at(i);
+            mc.scaled_rect.w = mc.rect.w * entry.area_scale;
+            mc.scaled_rect.h = mc.rect.h * entry.area_scale;
+        }
+        ++scale_iter;
+    }
+
   public:
     StaticPlacer(Context *ctx, PlacerStaticCfg cfg)
             : ctx(ctx), cfg(cfg), fast_bels(ctx, true, 8), tmg(ctx), pool(ctx->setting<int>("threads", 8))
@@ -1807,6 +1837,11 @@ class StaticPlacer
                 // wl_coeff.at(Axis::Y) = std::max(0.005, 0.995 * wl_coeff.at(Axis::Y));
 
                 // update_penalties();
+
+                float logic_overlap = 0;
+                for (int i = 0; i < cfg.logic_groups; i++)
+                    logic_overlap = std::max(logic_overlap, groups.at(i).overlap);
+
                 if (!legalised_ip) {
                     float ip_overlap = 0;
                     for (int i = cfg.logic_groups; i < int(groups.size()); i++)
@@ -1818,9 +1853,6 @@ class StaticPlacer
                             groups.at(i).enabled = false;
                     }
                 } else {
-                    float logic_overlap = 0;
-                    for (int i = 0; i < cfg.logic_groups; i++)
-                        logic_overlap = std::max(logic_overlap, groups.at(i).overlap);
                     if (logic_overlap < best_overlap) {
                         best_overlap = logic_overlap;
                         best_overlap_iter = iter;
@@ -1832,6 +1864,11 @@ class StaticPlacer
                         break;
                     }
                 }
+
+                if (cfg.use_area_scaling && logic_overlap < 0.4 && (iter % 10) == 0) {
+                    do_area_scaling();
+                }
+
                 ++iter;
             }
         }
