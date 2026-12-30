@@ -198,8 +198,11 @@ def create_alm(cv, tt, ports, z, lab):
         tt.add_bel_pin(bel, "D", ports.get_port(block_type, z, "D"), PinType.INPUT)
         tt.add_bel_pin(bel, "E0", ports.get_port(block_type, z, "E0"), PinType.INPUT)
         tt.add_bel_pin(bel, "E1", ports.get_port(block_type, z, "E1"), PinType.INPUT)
-        tt.add_bel_pin(bel, "F0", ports.get_port(block_type, z, "F0"), PinType.INPUT)
-        tt.add_bel_pin(bel, "F1", ports.get_port(block_type, z, "F1"), PinType.INPUT)
+        # LAB halves can only access one F pin
+        tt.add_bel_pin(bel, "F", ports.get_port(block_type, z, f"F{i}"), PinType.INPUT)
+        # But both MLAB halves can access F0
+        if lab.is_mlab:
+            tt.add_bel_pin(bel, "F0", ports.get_port(block_type, z, "F0"), PinType.INPUT)
         # Carry/share chain
         tt.add_bel_pin(bel, "CI", carry_in, PinType.INPUT)
         tt.add_bel_pin(bel, "SHAREIN", share_in, PinType.INPUT)

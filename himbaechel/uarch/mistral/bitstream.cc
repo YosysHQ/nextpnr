@@ -368,7 +368,7 @@ struct MistralBitgen
 
         for (int i = 0; i < 2; i++) {
             // EF selection mux
-            if (uarch->wires_connected(ctx->getBelPinWire(alm_data.lut_bels[i], i ? id_F0 : id_F1), alm_data.sel_ef[i]))
+            if (uarch->wires_connected(ctx->getBelPinWire(alm_data.lut_bels[1 - i], id_F), alm_data.sel_ef[i]))
                 cv->bmux_m_set(block_type, pos, ef_sel[i], alm, CycloneV::F);
         }
 
