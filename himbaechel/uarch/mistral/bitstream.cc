@@ -347,7 +347,7 @@ struct MistralBitgen
         // The carry in/out enable bits
         if (is_carry && alm == 0 && !combInfo(luts[0]).carry_start)
             cv->bmux_b_set(block_type, pos, CycloneV::TTO_DIS, 0, true);
-        if (is_carry && alm == 5)
+        if (is_carry && alm == 5 && (!luts[0] || !combInfo(luts[0]).carry_start))
             cv->bmux_b_set(block_type, pos, CycloneV::BTO_DIS, 0, true);
         // Flipflop configuration
         const std::array<CycloneV::bmux_type_t, 2> ef_sel{CycloneV::TEF_SEL, CycloneV::BEF_SEL};

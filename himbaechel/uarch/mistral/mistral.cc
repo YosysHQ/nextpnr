@@ -314,10 +314,18 @@ bool MistralImpl::getClusterPlacement(ClusterId cluster, BelId root_bel,
     placement.clear();
     NPNR_ASSERT(root_bel != BelId());
     Loc root_loc = ctx->getBelLocation(root_bel);
+    bool abs_z_override = false;
 
     if (root_cell->constr_abs_z) {
         // Coerce root to absolute z constraint
-        root_loc.z = root_cell->constr_z;
+        if (small_carry_chains.count(cluster) && root_loc.z >= 5 * 6) {
+            NPNR_ASSERT(root_cell->constr_z == 0);
+            // Also allow placing in upper half of the ALM
+            root_loc.z = 5 * 6;
+            abs_z_override = true;
+        } else {
+            root_loc.z = root_cell->constr_z;
+        }
         root_bel = ctx->getBelByLocation(root_loc);
         if (root_bel == BelId() || !ctx->isValidBelForCellType(root_cell->type, root_bel))
             return false;
@@ -328,7 +336,7 @@ bool MistralImpl::getClusterPlacement(ClusterId cluster, BelId root_bel,
         Loc child_loc;
         child_loc.x = root_loc.x + child->constr_x;
         child_loc.y = root_loc.y + child->constr_y;
-        if (child->constr_abs_z) {
+        if (child->constr_abs_z && !abs_z_override) {
             child_loc.z = child->constr_z;
         } else if (child->type == id_MISTRAL_FF && child->constr_z == 2) {
             child_loc.z = (root_loc.z % 2 == 1) ? (root_loc.z + 3) : (root_loc.z + 2);

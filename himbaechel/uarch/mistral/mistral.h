@@ -295,6 +295,9 @@ struct MistralImpl : HimbaechelAPI
     void assign_ff_info(CellInfo *cell);   // lab.cc
     void index_control_sets();
 
+    // Used to allow two carry chains in an ALM
+    pool<IdString> small_carry_chains;
+
     ControlSig get_ctrlsig(const CellInfo *cell, IdString port, bool explicit_const = false);
     FFControlSet get_ctrlset(const CellInfo *cell);
 
