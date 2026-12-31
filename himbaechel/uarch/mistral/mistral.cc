@@ -235,11 +235,12 @@ void MistralImpl::configurePlacerStatic(PlacerStaticCfg &cfg)
         comb.cell_area[id_MISTRAL_NOT] = StaticRect(1.0f, 0.025f);
         comb.cell_area[id_MISTRAL_CONST] = StaticRect(1.0f, 0.025f);
 
-        comb.cell_area[id_MISTRAL_ALUT2] = StaticRect(1.0f, 0.05f);
-        comb.cell_area[id_MISTRAL_ALUT3] = StaticRect(1.0f, 0.05f);
-        comb.cell_area[id_MISTRAL_ALUT4] = StaticRect(1.0f, 0.1f);
-        comb.cell_area[id_MISTRAL_ALUT5] = StaticRect(1.0f, 0.125f);
-        comb.cell_area[id_MISTRAL_ALUT6] = StaticRect(1.0f, 0.15f);
+        // We limit to 42 inputs per LAB (TD congestion), so set our areas based on that
+        comb.cell_area[id_MISTRAL_ALUT2] = StaticRect(1.0f, 2.f / 42.f);
+        comb.cell_area[id_MISTRAL_ALUT3] = StaticRect(1.0f, 3.f / 42.f);
+        comb.cell_area[id_MISTRAL_ALUT4] = StaticRect(1.0f, 4.f / 42.f);
+        comb.cell_area[id_MISTRAL_ALUT5] = StaticRect(1.0f, 5.f / 42.f);
+        comb.cell_area[id_MISTRAL_ALUT6] = StaticRect(1.0f, 6.f / 42.f);
 
         comb.spacer_rect = StaticRect(1.0f, 0.05f);
     }

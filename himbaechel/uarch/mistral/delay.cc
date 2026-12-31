@@ -384,10 +384,11 @@ bool Arch::getArcDelayOverride(const NetInfo *net_info, const PortRef &sink, Del
 delay_t MistralImpl::predictDelay(Loc src_loc, IdString src_pin, Loc dst_loc, IdString dst_pin) const
 {
     NPNR_UNUSED(src_pin);
-    NPNR_UNUSED(dst_pin);
+    if (dst_pin == id_CI)
+        return 0;
     int x_diff = std::abs(dst_loc.x - src_loc.x);
     int y_diff = std::abs(dst_loc.y - src_loc.y);
-    return 75 * x_diff + 200 * y_diff;
+    return 300 + 75 * x_diff + 150 * y_diff;
 }
 
 delay_t MistralImpl::estimateDelay(WireId src, WireId dst) const
@@ -397,7 +398,7 @@ delay_t MistralImpl::estimateDelay(WireId src, WireId dst) const
     tile_xy(ctx->chip_info, dst.tile, x1, y1);
     int x_diff = std::abs(x1 - x0);
     int y_diff = std::abs(y1 - y0);
-    return 75 * x_diff + 200 * y_diff;
+    return 100 + 75 * x_diff + 150 * y_diff;
 }
 
 } // namespace mistral
