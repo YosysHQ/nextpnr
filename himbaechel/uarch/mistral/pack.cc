@@ -338,6 +338,9 @@ struct MistralPacker
                              ctx->nameOf(c->getPort(id_CI)), ctx->nameOf(c->getPort(id_CO)));
                 }
             }
+
+            if (chain.size() <= 10)
+                uarch->small_carry_chains.insert(chain.at(0)->name);
         }
         // Check we reached all the cells in the above pass
         for (auto &cell : ctx->cells) {
@@ -600,7 +603,7 @@ struct MistralPacker
             if (comb->cluster != ClusterId()) {
                 if (!can_add_dff_to_cluster(ctx->getClusterRootCell(comb->cluster), ci))
                     continue;
-                NPNR_ASSERT(comb->constr_abs_z);
+                ci->constr_abs_z = comb->constr_abs_z;
                 ci->cluster = comb->cluster;
                 ci->constr_x = comb->constr_x;
                 ci->constr_y = comb->constr_y;
