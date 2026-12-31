@@ -185,6 +185,24 @@ struct MistralPacker
         trim_design();
     }
 
+    void pack_oscillator()
+    {
+        for (auto &cell : ctx->cells) {
+            CellInfo *ci = cell.second.get();
+            if (ci->type != id_cyclonev_oscillator)
+                continue;
+            NetInfo *enable = ci->getPort(id_oscena);
+            if (!enable)
+                continue;
+            ci->disconnectPort(id_oscena);
+            CellInfo *inverter = ctx->createCell(ctx->idf("%s$oscena_inv", ctx->nameOf(ci)), id_MISTRAL_NOT);
+            inverter->addInput(id_A);
+            inverter->addOutput(id_Q);
+            inverter->connectPort(id_A, enable);
+            inverter->connectPorts(id_Q, ci, id_oscena);
+        }
+    }
+
     void prepare_io()
     {
         // Find the actual IO buffer corresponding to a port; and copy attributes across to it
@@ -626,6 +644,7 @@ struct MistralPacker
     {
         init_constant_nets();
         pack_constants();
+        pack_oscillator();
         pack_io();
         constrain_carries();
         constrain_lutram();
