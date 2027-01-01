@@ -202,7 +202,9 @@ void MistralImpl::configurePlacerHeap(PlacerHeapCfg &cfg)
     cfg.ff_control_set_groups.resize(1);
     for (int z = 0; z < 10; z++) {
         cfg.ff_control_set_groups.at(0).push_back(z * 6 + 2);
+        cfg.ff_control_set_groups.at(0).push_back(z * 6 + 3);
         cfg.ff_control_set_groups.at(0).push_back(z * 6 + 4);
+        cfg.ff_control_set_groups.at(0).push_back(z * 6 + 5);
     }
     cfg.ctrl_set_max_radius = std::vector<int>{9, 7, 5, 3, 2};
 
@@ -339,8 +341,8 @@ bool MistralImpl::getClusterPlacement(ClusterId cluster, BelId root_bel,
         child_loc.y = root_loc.y + child->constr_y;
         if (child->constr_abs_z && !abs_z_override) {
             child_loc.z = child->constr_z;
-        } else if (child->type == id_MISTRAL_FF && child->constr_z == 2) {
-            child_loc.z = (root_loc.z % 2 == 1) ? (root_loc.z + 3) : (root_loc.z + 2);
+        } else if (child->type == id_MISTRAL_FF && child->constr_z == 3) {
+            child_loc.z = (root_loc.z % 2 == 1) ? (root_loc.z + 4) : (root_loc.z + 3);
         } else {
             child_loc.z = root_loc.z + child->constr_z;
         }

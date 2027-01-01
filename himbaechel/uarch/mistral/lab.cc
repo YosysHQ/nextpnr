@@ -324,6 +324,9 @@ bool MistralImpl::is_alm_legal(uint32_t lab, uint8_t alm) const
     if (luts[0] && luts[1] && comb_info(luts[0]).is_carry != comb_info(luts[1]).is_carry)
         return false;
 
+    std::array<bool, 2> found_ff{false, false};
+    std::array<FFControlSet, 2> ff_ctrl_set;
+
     // For each ALM half; check FF control set sharing and input routeability
     for (int i = 0; i < 2; i++) {
         // There are two ways to route from the fabric into FF data - either routing through a LUT or using the E/F
@@ -333,21 +336,17 @@ bool MistralImpl::is_alm_legal(uint32_t lab, uint8_t alm) const
         // improve this situation. (1 - i) because the F input to EF_SEL is mirrored.
         bool ef_available = (!luts[1 - i] || (comb_info(luts[1 - i]).used_lut_input_count <= 2));
         // Control set checking
-        bool found_ff = false;
-
-        FFControlSet ctrlset;
         for (int j = 0; j < 2; j++) {
+            int set_idx = (i ^ j);
             const CellInfo *ff = ffs[i * 2 + j];
             if (!ff)
                 continue;
-            if (j == 1)
-                return false; // TODO: why are these FFs broken?
-            if (found_ff) {
+            if (found_ff[set_idx]) {
                 // Two FFs in the same half with an incompatible control set
-                if (ctrlset != ff_info(ff).ctrlset)
+                if (ff_ctrl_set[set_idx] != ff_info(ff).ctrlset)
                     return false;
             } else {
-                ctrlset = ff_info(ff).ctrlset;
+                ff_ctrl_set[set_idx] = ff_info(ff).ctrlset;
             }
             // SDATA must use the E/F input
             // TODO: rare case of two FFs with the same SDATA in the same ALM half
@@ -365,8 +364,18 @@ bool MistralImpl::is_alm_legal(uint32_t lab, uint8_t alm) const
                 else
                     return false;
             }
-            found_ff = true;
+            found_ff[set_idx] = true;
         }
+
+        if (luts[i] && ffs[i * 2 + 0] && ffs[i * 2 + 1]) {
+            // Make sure LUT output is routeable
+            const NetInfo *out = comb_info(luts[i]).comb_out;
+            bool ff0_lut = (ff_info(ffs[i * 2 + 0]).datain && ff_info(ffs[i * 2 + 0]).datain != out);
+            bool ff1_lut = (ff_info(ffs[i * 2 + 1]).datain && ff_info(ffs[i * 2 + 1]).datain != out);
+            if (int(out->users.entries()) > (int(ff0_lut) + int(ff1_lut)))
+                return false;
+        }
+
     }
 
     return true;
@@ -594,6 +603,7 @@ void MistralImpl::assign_control_sets(uint32_t lab)
             const CellInfo *ff = ctx->getBoundBelCell(ff_bel);
             if (ff == nullptr)
                 continue;
+            int group = (i / 2) ^ (i % 2);
             ControlSig ena_sig = ff_info(ff).ctrlset.ena;
             WireId clk_wire = ctx->getBelPinWire(ff_bel, id_CLK);
             WireId ena_wire = ctx->getBelPinWire(ff_bel, id_ENA);
@@ -605,7 +615,7 @@ void MistralImpl::assign_control_sets(uint32_t lab)
                     // TODO: lock clock according to ENA choice, too, when we support two clocks per ALM
                     reserve_route(lab, clk_wire, 0);
                     reserve_route(lab, ena_wire, j);
-                    alm_data.clk_ena_idx[i / 2] = j;
+                    alm_data.clk_ena_idx[group] = j;
                     break;
                 }
             }
@@ -619,7 +629,7 @@ void MistralImpl::assign_control_sets(uint32_t lab)
                     }
                     reserve_route(lab, aclr_wire, j);
                     lab_data.aclr_used[j] = (aclr_sig.net != nullptr);
-                    alm_data.aclr_idx[i / 2] = j;
+                    alm_data.aclr_idx[group] = j;
                     break;
                 }
             }

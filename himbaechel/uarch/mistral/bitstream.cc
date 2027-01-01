@@ -373,6 +373,7 @@ struct MistralBitgen
         }
 
         for (int i = 0; i < 4; i++) {
+            int group = (i / 2) ^ (i % 2);
             CellInfo *ff = ffs[i];
             if (!ff)
                 continue;
@@ -381,8 +382,8 @@ struct MistralBitgen
                 cv->bmux_b_set(block_type, pos, pkreg[i], alm, true);
             // Control set
             // CLK+ENA
-            int ce_idx = alm_data.clk_ena_idx[i / 2];
-            cv->bmux_m_set(block_type, pos, clk_sel[i / 2], alm, clk_choice[ce_idx]);
+            int ce_idx = alm_data.clk_ena_idx[group];
+            cv->bmux_m_set(block_type, pos, clk_sel[group], alm, clk_choice[ce_idx]);
             if (ffInfo(ff).ctrlset.clk.inverted)
                 cv->bmux_b_set(block_type, pos, clk_inv[ce_idx], 0, true);
             if (ff->getPort(id_ENA) != nullptr) { // not using ffInfo.ctrlset, this has a fake net always to
@@ -393,8 +394,8 @@ struct MistralBitgen
                 cv->bmux_b_set(block_type, pos, en_en[ce_idx], 0, false);
             }
             // ACLR
-            int aclr_idx = alm_data.aclr_idx[i / 2];
-            cv->bmux_b_set(block_type, pos, clr_sel[i / 2], alm, aclr_idx == 1);
+            int aclr_idx = alm_data.aclr_idx[group];
+            cv->bmux_b_set(block_type, pos, clr_sel[group], alm, aclr_idx == 1);
             if (ffInfo(ff).ctrlset.aclr.inverted)
                 cv->bmux_b_set(block_type, pos, aclr_inv[aclr_idx], 0, true);
             // SCLR
@@ -402,11 +403,11 @@ struct MistralBitgen
                 cv->bmux_b_set(block_type, pos, CycloneV::SCLR_INV, 0, ffInfo(ff).ctrlset.sclr.inverted);
                 cv->bmux_b_set(block_type, pos, CycloneV::SCLR_DIS, 0, false);
             } else {
-                cv->bmux_b_set(block_type, pos, sclr_dis[i / 2], alm, true);
+                cv->bmux_b_set(block_type, pos, sclr_dis[group], alm, true);
             }
             // SLOAD
             if (ffInfo(ff).ctrlset.sload.net != nullptr) {
-                cv->bmux_b_set(block_type, pos, sload_en[i / 2], alm, true);
+                cv->bmux_b_set(block_type, pos, sload_en[group], alm, true);
                 if (ffInfo(ff).ctrlset.sload.net->name == ctx->id("$PACKER_GND_NET")) {
                     // force-disabled LOAD (see workaround in assign_ff_info)
                     cv->bmux_b_set(block_type, pos, CycloneV::SLOAD_EN, 0, false);

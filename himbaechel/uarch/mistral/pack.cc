@@ -607,14 +607,14 @@ struct MistralPacker
                 ci->cluster = comb->cluster;
                 ci->constr_x = comb->constr_x;
                 ci->constr_y = comb->constr_y;
-                ci->constr_z = ((comb->constr_z % 2) == 1) ? (comb->constr_z + 3) : (comb->constr_z + 2);
+                ci->constr_z = ((comb->constr_z % 2) == 1) ? (comb->constr_z + 4) : (comb->constr_z + 3);
                 ctx->getClusterRootCell(comb->cluster)->constr_children.push_back(ci);
             } else {
                 comb->cluster = comb->name;
                 ci->cluster = comb->name;
                 ci->constr_x = 0;
                 ci->constr_y = 0;
-                ci->constr_z = 2;
+                ci->constr_z = 3; // Use FF1 so we have LD access
                 ci->constr_abs_z = false;
                 comb->constr_children.push_back(ci);
             }
