@@ -868,7 +868,7 @@ class StaticPlacer
             float total_area = 0;
             for (auto tile : g.loc_area) {
                 // g.overlap += std::max<float>(0, g.conc_density.at(tile.x, tile.y) - tile.value);
-                int avail_area = 1;
+                float avail_area = 1;
                 if (idx < cfg.logic_groups && cfg.logic_dark_nodes)
                     avail_area = tile.value;
                 g.overlap += std::max<float>(0, g.conc_density.at(tile.x, tile.y) - avail_area);
