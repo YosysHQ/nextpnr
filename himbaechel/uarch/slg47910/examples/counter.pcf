@@ -1,0 +1,3 @@
+set_io clk W0
+set_io osc_enable OSC_CTRL_EN
+set_io q GPIO16
