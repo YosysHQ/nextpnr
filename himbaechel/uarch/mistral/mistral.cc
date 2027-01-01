@@ -251,7 +251,7 @@ void MistralImpl::configurePlacerStatic(PlacerStaticCfg &cfg)
         ff.name = ctx->id("FF");
 
         ff.bel_area[id_MISTRAL_FF] = StaticRect(1.0f, 0.05f);
-        ff.cell_area[id_MISTRAL_FF] = StaticRect(1.0f, 0.075f);
+        ff.cell_area[id_MISTRAL_FF] = StaticRect(1.0f, 0.05f);
 
         ff.spacer_rect = StaticRect(1.0f, 0.05f);
     }
