@@ -151,30 +151,47 @@ bool MistralImpl::getCellDelay(const CellInfo *cell, IdString fromPort, IdString
     if (cell->type.in(id_MISTRAL_NOT, id_MISTRAL_BUF, id_MISTRAL_ALUT2, id_MISTRAL_ALUT3, id_MISTRAL_ALUT4,
                       id_MISTRAL_ALUT5, id_MISTRAL_ALUT6)) {
         if (toPort == id_Q) {
-            if (cell->type == id_MISTRAL_ALUT6 && fromPort == id_A) {
-                delay = DelayQuad{/* RF */ 592, /* RR */ 605, /* FF */ 567, /* FR */ 573};
+            static const std::array<delay_t, 6> input_delays{97, 400, 512, 510, 583, 605};
+            if (alm_inputs_assigned) {
+                auto bel_pin = cell->cell_bel_pins.at(fromPort).at(0);
+                if (bel_pin == id_A) {
+                    delay = DelayQuad(input_delays[5]);
+                } else if (bel_pin == id_B) {
+                    delay = DelayQuad(input_delays[4]);
+                } else if (bel_pin == id_C) {
+                    delay = DelayQuad(input_delays[3]);
+                } else if (bel_pin == id_D) {
+                    delay = DelayQuad(input_delays[2]);
+                } else if (bel_pin.in(id_E0, id_E1)) {
+                    delay = DelayQuad(input_delays[1]);
+                } else {
+                    delay = DelayQuad(input_delays[0]);
+                }
+                return true;
+            } else if (cell->type == id_MISTRAL_ALUT6 && fromPort == id_A) {
+                delay = DelayQuad(input_delays[5]);
                 return true;
             } else if ((cell->type == id_MISTRAL_ALUT5 && fromPort == id_A) ||
                        (cell->type == id_MISTRAL_ALUT6 && fromPort == id_B)) {
-                delay = DelayQuad{/* RF */ 580, /* RR */ 583, /* FF */ 560, /* FR */ 574};
+                delay = DelayQuad(input_delays[4]);
                 return true;
             } else if ((cell->type == id_MISTRAL_ALUT4 && fromPort == id_A) ||
                        (cell->type == id_MISTRAL_ALUT5 && fromPort == id_B) ||
                        (cell->type == id_MISTRAL_ALUT6 && fromPort == id_C)) {
-                delay = DelayQuad{/* RR */ 429, /* RF */ 496, /* FR */ 440, /* FF */ 510};
+                delay = DelayQuad(input_delays[3]);
                 return true;
             } else if ((cell->type == id_MISTRAL_ALUT3 && fromPort == id_A) ||
                        (cell->type == id_MISTRAL_ALUT4 && fromPort == id_B) ||
                        (cell->type == id_MISTRAL_ALUT5 && fromPort == id_C) ||
                        (cell->type == id_MISTRAL_ALUT6 && fromPort == id_D)) {
-                delay = DelayQuad{/* RR */ 432, /* RF */ 499, /* FR */ 444, /* FF */ 512};
+                delay = DelayQuad(input_delays[2]);
                 return true;
             } else if ((cell->type == id_MISTRAL_ALUT2 && fromPort == id_A) ||
                        (cell->type == id_MISTRAL_ALUT3 && fromPort == id_B) ||
                        (cell->type == id_MISTRAL_ALUT4 && fromPort == id_C) ||
                        (cell->type == id_MISTRAL_ALUT5 && fromPort == id_D) ||
                        (cell->type == id_MISTRAL_ALUT6 && fromPort == id_E)) {
-                delay = DelayQuad{/* RR */ 263, /* RF */ 354, /* FF */ 362, /* FR */ 400};
+                delay = DelayQuad(input_delays[1]);
                 return true;
             } else if ((cell->type.in(id_MISTRAL_NOT, id_MISTRAL_BUF) && fromPort == id_A) ||
                        (cell->type == id_MISTRAL_ALUT2 && fromPort == id_B) ||
@@ -182,70 +199,70 @@ bool MistralImpl::getCellDelay(const CellInfo *cell, IdString fromPort, IdString
                        (cell->type == id_MISTRAL_ALUT4 && fromPort == id_D) ||
                        (cell->type == id_MISTRAL_ALUT5 && fromPort == id_E) ||
                        (cell->type == id_MISTRAL_ALUT6 && fromPort == id_F)) {
-                delay = DelayQuad{/* RR */ 90, /* RF */ 96, /* FF */ 83, /* FR */ 97};
+                delay = DelayQuad(input_delays[0]);
                 return true;
             }
         }
     } else if (cell->type == id_MISTRAL_ALUT_ARITH) {
         if (toPort == id_CO) {
             if (fromPort == id_A) {
-                delay = DelayQuad{/* RF */ 1005, /* RR */ 1082, /* FF */ 971, /* FR */ 1048};
+                delay = DelayQuad(1082);
                 return true;
             } else if (fromPort == id_B) {
-                delay = DelayQuad{/* RF */ 986, /* RR */ 1062, /* FF */ 976, /* FR */ 1052};
+                delay = DelayQuad(1062);
                 return true;
             } else if (fromPort == id_C) {
-                delay = DelayQuad{/* RF */ 736, /* RR */ 813, /* FF */ 775, /* FR */ 800};
+                delay = DelayQuad(813);
                 return true;
             } else if (fromPort == id_D0) {
-                delay = DelayQuad{/* RF */ 822, /* RR */ 866, /* FF */ 837, /* FR */ 849};
+                delay = DelayQuad(866);
                 return true;
             } else if (fromPort == id_D1) {
-                delay = DelayQuad{/* RF */ 1122, /* RR */ 1198, /* FF */ 1128, /* FR */ 1197};
+                delay = DelayQuad(1198);
                 return true;
             } else if (fromPort == id_CI) {
                 // Divided by 2 to account for delay being across ALM rather than across ALUT.
                 // Maybe this should be a routing delay.
-                delay = DelayQuad{/* RR */ 63 / 2, /* RR */ 71 / 2, /* FF */ 63 / 2, /* FR */ 71 / 2};
+                delay = DelayQuad(71 / 2);
                 return true;
             }
         } else if (toPort == id_SO) {
             if (fromPort == id_A) {
-                delay = DelayQuad{/* RF */ 1300, /* RR */ 1342, /* FF */ 1266, /* FR */ 1308};
+                delay = DelayQuad(1342);
                 return true;
             } else if (fromPort == id_B) {
-                delay = DelayQuad{/* RF */ 1280, /* RR */ 1323, /* FF */ 1270, /* FR */ 1313};
+                delay = DelayQuad(1323);
                 return true;
             } else if (fromPort == id_C) {
-                delay = DelayQuad{/* RF */ 866, /* RR */ 892, /* FF */ 908, /* FR */ 927};
+                delay = DelayQuad(927);
                 return true;
             } else if (fromPort == id_D0) {
-                delay = DelayQuad{/* RR */ 779, /* RF */ 887, /* FR */ 761, /* FF */ 883};
+                delay = DelayQuad(887);
                 return true;
             } else if (fromPort == id_D1) {
-                delay = DelayQuad{/* RR */ 700, /* RF */ 785, /* FR */ 696, /* FF */ 782};
+                delay = DelayQuad(785);
                 return true;
             } else if (fromPort == id_CI) {
-                delay = DelayQuad{/* RR */ 350, /* RF */ 352, /* FF */ 361, /* FR */ 368};
+                delay = DelayQuad(368);
                 return true;
             }
         }
     } else if (cell->type == id_MISTRAL_MLAB) {
         if (toPort == id_B1DATA) {
             if (fromPort.str(ctx) == "B1ADDR[0]") {
-                delay = DelayQuad{/* RF */ 473, /* RR */ 487, /* FR */ 452, /* FF */ 476};
+                delay = DelayQuad(487);
                 return true;
             } else if (fromPort.str(ctx) == "B1ADDR[1]") {
-                delay = DelayQuad{/* RF */ 472, /* RR */ 475, /* FR */ 444, /* FF */ 460};
+                delay = DelayQuad(475);
                 return true;
             } else if (fromPort.str(ctx) == "B1ADDR[2]") {
-                delay = DelayQuad{/* RF */ 343, /* RR */ 347, /* FR */ 358, /* FF */ 382};
+                delay = DelayQuad(382);
                 return true;
             } else if (fromPort.str(ctx) == "B1ADDR[3]") {
-                delay = DelayQuad{/* RF */ 263, /* RR */ 268, /* FF */ 256, /* FR */ 284};
+                delay = DelayQuad(284);
                 return true;
             } else if (fromPort.str(ctx) == "B1ADDR[4]") {
-                delay = DelayQuad{/* RF */ 89, /* RR */ 96, /* FF */ 73, /* FR */ 93};
+                delay = DelayQuad(96);
                 return true;
             }
         }
