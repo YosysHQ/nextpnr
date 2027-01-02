@@ -254,26 +254,34 @@ struct FasmBackend
 
         IdString src = IdString(chip_tile_info(ctx->chip_info, pip.tile).wires[pd.src_wire].name);
         IdString dst = IdString(chip_tile_info(ctx->chip_info, pip.tile).wires[pd.dst_wire].name);
+        std::string tile_name = uarch->tile_name(pip.tile);
 
         // handle certain site internal pips:
         // this is necessary, because in tristate outputs, the
         // ZINV_T1 bit needs to be set, because in the OLOGIC tiles the
         // tristate control signals are inverted if this bit is not set
-        // this only applies to router1, because router2 does not generate
-        // site internal pips here.
         if (pip_type == PIP_SITE_INTERNAL) {
-            if (src.str(ctx) == "T1" && dst.str(ctx) == "T1INV_OUT") {
-                auto srcwire_uphill_iter = ctx->getPipsUphill(ctx->getPipSrcWire(pip));
-                auto uphill = srcwire_uphill_iter.begin();
-                if (uphill != srcwire_uphill_iter.end()) {
-                    // source wire should be like: LIOI3_X0Y73/IOI_OLOGIC1_T1
-                    auto loc = ctx->getWireName(ctx->getPipSrcWire(*uphill)).str(ctx);
-                    boost::replace_all(loc, "/", ".");
-                    boost::erase_all(loc, "_T1");
-                    boost::replace_all(loc, "IOI_OLOGIC", "OLOGIC_Y");
-                    // the replacements transformed it into : LIOI3_X0Y73.OLOGIC_Y1
-                    out << loc << "." << "ZINV_T1" << std::endl;
-                }
+            const auto &src_name = src.str(ctx);
+            const auto &dst_name = dst.str(ctx);
+            if (boost::ends_with(src_name, ".T1") && boost::ends_with(dst_name, ".T1INV_OUT")) {
+                std::string site_name = src_name.substr(0, src_name.find("."));
+                // Only set if TMUX is T1 (not using OSERDES T)
+                IdString tile_id = ctx->getPipName(pip)[0];
+                PipId mux_pip = ctx->getPipByName(IdStringList::concat(
+                        tile_id, IdStringList::concat(ctx->idf("%s.TMUX_OUT", site_name.c_str()),
+                                                      ctx->idf("%s.T1USED_OUT", site_name.c_str()))));
+                NPNR_ASSERT(mux_pip != PipId());
+                bool tmux_byp = ctx->getBoundPipNet(mux_pip) == net;
+                if (!tmux_byp)
+                    return;
+
+                auto siteloc = uarch->rel_site_loc(uarch->get_pip_site(pip));
+
+                bool is_sing = boost::contains(tile_name, "_SING_");
+                bool is_top_sing = pip.tile < uarch->hclk_for_ioi(pip.tile);
+
+                int y = is_sing ? (is_top_sing ? 1 : 0) : (1 - siteloc.y);
+                out << tile_name << ".OLOGIC_Y" << y << ".ZINV_T1" << std::endl;
             }
             return;
         }
@@ -284,7 +292,6 @@ struct FasmBackend
 
         if (pp_config.count(ppk)) {
             auto &pp = pp_config.at(ppk);
-            std::string tile_name = uarch->tile_name(pip.tile);
             for (auto c : pp) {
                 if (boost::starts_with(tile_name, "RIOI3_SING") || boost::starts_with(tile_name, "LIOI3_SING") ||
                     boost::starts_with(tile_name, "RIOI_SING")) {
@@ -304,7 +311,6 @@ struct FasmBackend
             if (extra_data.pip_config == 1)
                 log_warning("Unprocessed route-thru %s.%s.%s\n!", tile_type.c_str(ctx), src.c_str(ctx), dst.c_str(ctx));
 
-            std::string tile_name = uarch->tile_name(pip.tile);
             std::string dst_name = dst.str(ctx);
             std::string src_name = src.str(ctx);
 

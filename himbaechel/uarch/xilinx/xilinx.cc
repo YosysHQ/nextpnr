@@ -98,6 +98,14 @@ SiteIndex XilinxImpl::get_bel_site(BelId bel) const
     return SiteIndex(bel.tile, site_key.site);
 }
 
+SiteIndex XilinxImpl::get_pip_site(PipId pip) const
+{
+    const auto &pip_data = chip_pip_info(ctx->chip_info, pip);
+    const auto &extra_data = *reinterpret_cast<const XlnxPipExtraDataPOD *>(pip_data.extra_data.get());
+    auto site_key = BelSiteKey::unpack(extra_data.site_key);
+    return SiteIndex(pip.tile, site_key.site);
+}
+
 IdString XilinxImpl::get_site_name(SiteIndex site) const
 {
     const auto &site_data = tile_extra_data(site.tile)->sites[site.site];

@@ -171,6 +171,7 @@ struct XilinxImpl : HimbaechelAPI
     bool is_bram_tile(BelId bel) const;
 
     SiteIndex get_bel_site(BelId bel) const;
+    SiteIndex get_pip_site(PipId pip) const;
     SiteIndex rel_site(SiteIndex site, int dx, int dy) const;
     Loc rel_site_loc(SiteIndex site) const;
     IdString get_site_name(SiteIndex site) const;
