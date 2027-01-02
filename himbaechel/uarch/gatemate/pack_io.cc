@@ -450,7 +450,7 @@ void GateMatePacker::pack_io_sel()
             ci.disconnectPort(id_Y);
             dff->movePortTo(id_Q, &ci, id_IN1);
             set_in_clk(dff, &ci);
-            bool invert = bool_or_default(dff->params, id_CLK_INV, 0);
+            bool invert = int_or_default(dff->params, id_C_CPE_CLK, 0) == 0b01;
             if (invert) {
                 ci.params[id_INV_IN1_CLOCK] = Property(Property::State::S1);
                 ci.params[id_INV_IN2_CLOCK] = Property(Property::State::S1);
@@ -487,11 +487,10 @@ void GateMatePacker::pack_io_sel()
         return true;
     };
 
-    // Invert CPE out for output enable (OUT3)
-    bool is_inverted[4] = {false, false, true, false};
-
     for (auto &cell : cells) {
         CellInfo &ci = *cell;
+        // Invert CPE out for output enable (OUT3), reset for each IO
+        bool is_inverted[4] = {false, false, true, false};
         bool ff_obf = bool_or_default(ci.params, id_FF_OBF, 0);
         bool ff_ibf = bool_or_default(ci.params, id_FF_IBF, 0);
         ci.unsetParam(id_FF_OBF);
@@ -525,7 +524,7 @@ void GateMatePacker::pack_io_sel()
                         ci.disconnectPort(id_A);
                         dff->movePortTo(id_D, &ci, id_OUT1);
                         use_custom_clock = set_out_clk(dff, &ci);
-                        bool invert = bool_or_default(dff->params, id_CLK_INV, 0);
+                        bool invert = int_or_default(dff->params, id_C_CPE_CLK, 0) == 0b01;
                         if (invert) {
                             ci.params[id_INV_OUT1_CLOCK] = Property(Property::State::S1);
                             ci.params[id_INV_OUT2_CLOCK] = Property(Property::State::S1);
@@ -614,6 +613,12 @@ void GateMatePacker::pack_io_sel()
 
 bool GateMatePacker::is_gpio_valid_dff(CellInfo *dff)
 {
+    int ff_init = int_or_default(dff->params, id_FF_INIT, 0);
+    if (ff_init & 0b10) {
+        log_warning("Unable to merge FF '%s' due to INIT.\n", dff->name.c_str(ctx));
+        return false;
+    }
+
     NetInfo *en_net = dff->getPort(id_EN);
     bool invert = bool_or_default(dff->params, id_EN_INV, 0);
     if (en_net) {

@@ -302,8 +302,8 @@ void DesignWidget::newContext(Context *ctx)
 
             getTreeByElementType(ElementType::BEL)
                     ->loadData(ctx,
-                               std::unique_ptr<TreeModel::ElementXYRoot<BelId>>(
-                                       new TreeModel::ElementXYRoot<BelId>(ctx, belMap, belGetter, ElementType::BEL)));
+                               std::unique_ptr<TreeModel::ElementXYRoot<BelId>>(new TreeModel::ElementXYRoot<BelId>(
+                                       ctx, std::move(belMap), belGetter, ElementType::BEL)));
         }
 
         {
@@ -317,11 +317,6 @@ void DesignWidget::newContext(Context *ctx)
             }
 #endif
 #ifdef ARCH_ECP5
-            for (const auto &wire : ctx->getWires()) {
-                wireMap[std::pair<int, int>(wire.location.x, wire.location.y)].push_back(wire);
-            }
-#endif
-#ifdef ARCH_MACHXO2
             for (const auto &wire : ctx->getWires()) {
                 wireMap[std::pair<int, int>(wire.location.x, wire.location.y)].push_back(wire);
             }
@@ -343,7 +338,7 @@ void DesignWidget::newContext(Context *ctx)
             getTreeByElementType(ElementType::WIRE)
                     ->loadData(ctx,
                                std::unique_ptr<TreeModel::ElementXYRoot<WireId>>(new TreeModel::ElementXYRoot<WireId>(
-                                       ctx, wireMap, wireGetter, ElementType::WIRE)));
+                                       ctx, std::move(wireMap), wireGetter, ElementType::WIRE)));
         }
 
         {
@@ -356,8 +351,8 @@ void DesignWidget::newContext(Context *ctx)
 
             getTreeByElementType(ElementType::PIP)
                     ->loadData(ctx,
-                               std::unique_ptr<TreeModel::ElementXYRoot<PipId>>(
-                                       new TreeModel::ElementXYRoot<PipId>(ctx, pipMap, pipGetter, ElementType::PIP)));
+                               std::unique_ptr<TreeModel::ElementXYRoot<PipId>>(new TreeModel::ElementXYRoot<PipId>(
+                                       ctx, std::move(pipMap), pipGetter, ElementType::PIP)));
         }
 
         getTreeByElementType(ElementType::CELL)
@@ -407,12 +402,13 @@ QtProperty *DesignWidget::addTopLevelProperty(const QString &id)
     propertyToId[topItem] = id;
     idToProperty[id] = topItem;
     topItem->setSelectable(false);
-    propertyEditor->addProperty(topItem);
+    propertyEditor->setExpanded(propertyEditor->addProperty(topItem), false);
     return topItem;
 }
 
 void DesignWidget::clearProperties()
 {
+    propertyEditor->treeWidget()->reset();
     QMap<QtProperty *, QString>::ConstIterator itProp = propertyToId.constBegin();
     while (itProp != propertyToId.constEnd()) {
         delete itProp.key();
@@ -840,6 +836,8 @@ void DesignWidget::onSelectionChanged(int num, const QItemSelection &, const QIt
                         item.second.is_string ? item.second.as_string().c_str() : item.second.to_string().c_str());
         }
     }
+    for (auto item : propertyEditor->topLevelItems())
+        propertyEditor->setExpanded(item, true);
 }
 
 std::vector<DecalXY> DesignWidget::getDecals(ElementType type, IdStringList value)

@@ -119,6 +119,7 @@ void do_error()
 
 Application::Application(int &argc, char **argv, bool noantialiasing) : QApplication(argc, argv)
 {
+    setCursorFlashTime(0);
     QSurfaceFormat fmt;
     if (!noantialiasing)
         fmt.setSamples(10);
@@ -131,13 +132,11 @@ Application::Application(int &argc, char **argv, bool noantialiasing) : QApplica
     QSurfaceFormat::setDefaultFormat(fmt);
 
     QOpenGLContext glContext;
+    glContext.create();
     fmt = glContext.format();
-    if (fmt.majorVersion() < 3) {
-        printf("Could not get OpenGL 3.0 context. Aborting.\n");
+    if (fmt.version() < qMakePair(3, 2)) {
+        printf("Could not get OpenGL 3.2 context (got %d.%d). Aborting.\n", fmt.majorVersion(), fmt.minorVersion());
         log_abort();
-    }
-    if (fmt.minorVersion() < 2) {
-        printf("Could not get OpenGL 3.2 context - trying anyway...\n ");
     }
 
 #ifdef _WIN32

@@ -1,5 +1,6 @@
+#include <algorithm>
+#include <fstream>
 #include <map>
-#include <regex>
 
 #include "himbaechel_api.h"
 #include "himbaechel_helpers.h"
@@ -11,10 +12,12 @@
 #include "himbaechel_constids.h"
 
 #include "array2d.h"
+#include "command.h"
 #include "cst.h"
 #include "globals.h"
 #include "gowin.h"
 #include "gowin_utils.h"
+#include "jsonwrite.h"
 #include "pack.h"
 
 #include "placer_heap.h"
@@ -35,6 +38,12 @@ struct GowinImpl : HimbaechelAPI
     void postPlace() override;
     void preRoute() override;
     void postRoute() override;
+
+    std::string getConstraintsFilter() const override { return "*.cst"; }
+    void loadConstraints(const std::string &filename) override;
+
+    std::string getBitstreamFilter() const override { return "*.json"; }
+    void writeBitstream(const std::string &filename) override;
 
     bool isBelLocationValid(BelId bel, bool explain_invalid) const override;
     void notifyBelChange(BelId bel, CellInfo *cell) override;
@@ -81,6 +90,7 @@ struct GowinImpl : HimbaechelAPI
         const NetInfo *dsp_5a_clk0 = nullptr, *dsp_5a_clk1 = nullptr, *dsp_5a_ce0 = nullptr, *dsp_5a_ce1 = nullptr,
                       *dsp_5a_reset0 = nullptr, *dsp_5a_reset1 = nullptr;
         bool dsp_soa_reg;
+        bool dsp_soreg;
     };
     std::vector<GowinCellInfo> fast_cell_info;
     void assign_cell_info();
@@ -151,35 +161,15 @@ void GowinImpl::init_database(Arch *arch)
 {
     init_uarch_constids(arch);
     const ArchArgs &args = arch->args;
-    std::string family;
+    // --vopt family=<family> is a compatibility way of setting --chipdb
     if (args.options.count("family")) {
-        family = args.options["family"].as<std::string>();
-    } else {
-        bool GW2 = args.device.rfind("GW2A", 0) == 0;
-        if (GW2) {
-            log_error("For the GW2A series you need to specify --vopt family=GW2A-18 or --vopt family=GW2A-18C\n");
-        } else {
-            std::regex devicere = std::regex("GW5A(T|ST)?-LV(25|60|138)[A-Z]*.*");
-            std::smatch match;
-            if (std::regex_match(args.device, match, devicere)) {
-                family = stringf("GW5A%s-%s%s", match[1].str().c_str(), match[2].str().c_str(),
-                                 match[2].str() == "25" ? "A" : "C");
-            } else {
-                std::regex devicere = std::regex("GW1N([SZ]?)[A-Z]*-(LV|UV|UX)([0-9])(C?).*");
-                std::smatch match;
-                if (!std::regex_match(args.device, match, devicere)) {
-                    log_error("Invalid device %s\n", args.device.c_str());
-                }
-                family = stringf("GW1N%s-%s", match[1].str().c_str(), match[3].str().c_str());
-                if (family.rfind("GW1N-9", 0) == 0) {
-                    log_error("For the GW1N-9 series you need to specify --vopt family=GW1N-9 or --vopt "
-                              "family=GW1N-9C\n");
-                }
-            }
-        }
+        if (!args.chipdb_override.empty())
+            log_error("Use either --chipdb or --vopt family, not both.\n");
+        arch->args.chipdb_override =
+                proc_share_dirname() + "himbaechel/gowin/chipdb-" + args.options["family"].as<std::string>() + ".bin";
     }
-
-    arch->load_chipdb(stringf("gowin/chipdb-%s.bin", family.c_str()));
+    arch->load_partnumber("Specify the family with --vopt family=<family>.");
+    std::string family = arch->chip_info->name.get();
 
     // These fields go in the header of the output JSON file and can help
     // gowin_pack support different architectures
@@ -201,33 +191,7 @@ void GowinImpl::init(Context *ctx)
 
     const ArchArgs &args = ctx->args;
 
-    // package and speed class
-    std::regex speedre = std::regex("(.*)(C[0-9]/I[0-9])$");
-    std::smatch match;
-
-    IdString spd;
-    IdString package_idx;
-    std::string pn = args.device;
-    if (std::regex_match(pn, match, speedre)) {
-        package_idx = ctx->id(match[1]);
-        spd = ctx->id(match[2]);
-        ctx->set_speed_grade(match[2]);
-    } else {
-        if (pn.length() > 2 && pn.compare(pn.length() - 3, 2, "ES")) {
-            package_idx = ctx->id(pn.substr(0, pn.length() - 2));
-            spd = ctx->id("ES");
-            ctx->set_speed_grade("ES");
-        }
-    }
-
-    // log_info("search for %s, packages:%ld\n", package_idx.c_str(ctx), ctx->chip_info->packages.ssize());
-    for (int i = 0; i < ctx->chip_info->packages.ssize(); ++i) {
-        // log_info("i:%d %s\n", i, IdString(ctx->chip_info->packages[i].name).c_str(ctx));
-        if (IdString(ctx->chip_info->packages[i].name) == package_idx) {
-            ctx->package_info = &ctx->chip_info->packages[i];
-            break;
-        }
-    }
+    // package and speed class are selected by the partnumber
     if (ctx->package_info == nullptr) {
         log_error("No package for partnumber %s\n", partno.c_str(ctx));
     }
@@ -278,16 +242,24 @@ bool GowinImpl::checkPipAvailForNet(PipId pip, const NetInfo *net) const
            (!(gwu.is_global_pip(pip) || gwu.is_segment_pip(pip)));
 }
 
+void GowinImpl::loadConstraints(const std::string &filename)
+{
+    auto in = open_ifstream_and_log_error(filename, "CST file");
+    if (!gowin_apply_constraints(ctx, in))
+        log_error("failed to parse CST file '%s'\n", filename.c_str());
+}
+
+void GowinImpl::writeBitstream(const std::string &filename)
+{
+    std::ofstream f = open_ofstream_and_log_error(filename, "JSON file");
+    if (!write_json_file(f, filename, ctx))
+        log_error("Saving JSON file '%s' failed.\n", filename.c_str());
+}
+
 void GowinImpl::pack()
 {
-    if (ctx->settings.count(ctx->id("cst.filename"))) {
-        std::string filename = ctx->settings[ctx->id("cst.filename")].as_string();
-        auto in = open_ifstream_and_log_error(filename, "CST file");
-
-        if (!gowin_apply_constraints(ctx, in)) {
-            log_error("failed to parse CST file '%s'\n", filename.c_str());
-        }
-    }
+    if (ctx->settings.count(ctx->id("cst.filename")))
+        loadConstraints(ctx->settings[ctx->id("cst.filename")].as_string());
     gowin_pack(ctx);
 }
 
@@ -946,7 +918,12 @@ void GowinImpl::postRoute()
                         }
                         user.cell->setAttr(id_IOLOGIC_FCLK, Property("UNKNOWN"));
                         visited_hclk_users.insert(user.cell->name);
-                        PipId up_pip = h_net->wires.at(ctx->getNetinfoSinkWire(h_net, user, 0)).pip;
+                        WireId sink_wire = ctx->getNetinfoSinkWire(h_net, user, 0);
+                        if (!h_net->wires.count(sink_wire)) {
+                            // not routed, the router has reported it already
+                            continue;
+                        }
+                        PipId up_pip = h_net->wires.at(sink_wire).pip;
                         IdString up_wire_name = ctx->getWireName(ctx->getPipSrcWire(up_pip))[1];
                         if (!gwu.has_5A_HCLK()) {
                             if (up_wire_name.in(id_HCLK_OUT0, id_HCLK_OUT1, id_HCLK_OUT2, id_HCLK_OUT3)) {
@@ -1030,7 +1007,7 @@ bool GowinImpl::isBelLocationValid(BelId bel, bool explain_invalid) const
     if (!ctx->getBoundBelCell(bel)) {
         return true;
     }
-    switch (bel_type.hash()) {
+    switch (bel_type.index) {
     case ID_LUT4: /* fall-through */
     case ID_DFF:
         return slice_valid(l.x, l.y, l.z / 2);
@@ -1185,6 +1162,7 @@ void GowinImpl::assign_cell_info()
             fc.dsp_asel = get_net(id_ASEL);
             fc.dsp_bsel = get_net(id_BSEL);
             fc.dsp_soa_reg = ci->params.count(id_SOA_REG) && ci->params.at(id_SOA_REG).as_int64() == 1;
+            fc.dsp_soreg = ci->params.count(id_SOREG) && ci->params.at(id_SOREG).as_int64() == 1;
             fc.dsp_5a_clk0 = get_net(id_CLK0);
             fc.dsp_5a_clk1 = get_net(id_CLK1);
             fc.dsp_5a_ce0 = get_net(id_CE0);
@@ -1205,8 +1183,10 @@ void GowinImpl::create_passthrough_luts(void)
             Loc loc = ctx->getBelLocation(ci->bel);
             BelId lut_bel = ctx->getBelByLocation(Loc(loc.x, loc.y, loc.z - 1));
             CellInfo *lut = ctx->getBoundBelCell(lut_bel);
-            CellInfo *alu = ctx->getBoundBelCell(ctx->getBelByLocation(Loc(loc.x, loc.y, loc.z / 2 + BelZ::ALU0_Z)));
-            const CellInfo *ramw = ctx->getBoundBelCell(ctx->getBelByLocation(Loc(loc.x, loc.y, BelZ::RAMW_Z)));
+            BelId alu_bel = ctx->getBelByLocation(Loc(loc.x, loc.y, loc.z / 2 + BelZ::ALU0_Z));
+            CellInfo *alu = alu_bel != BelId() ? ctx->getBoundBelCell(alu_bel) : nullptr;
+            BelId ramw_bel = ctx->getBelByLocation(Loc(loc.x, loc.y, BelZ::RAMW_Z));
+            const CellInfo *ramw = ramw_bel != BelId() ? ctx->getBoundBelCell(ramw_bel) : nullptr;
 
             if (!(lut || alu || ramw)) {
                 if (ctx->debug) {
@@ -1247,6 +1227,9 @@ void GowinImpl::create_passthrough_luts(void)
                 ci->connectPorts(id_D, lut, id_F);
 
                 ctx->bindBel(lut_bel, lut, PlaceStrength::STRENGTH_LOCKED);
+                // assignArchInfo() has run already, without the timing index the LUT is not timed
+                if (ctx->speed_grade)
+                    lut->timing_index = ctx->get_cell_timing_idx(id_LUT4);
                 new_cells.push_back(std::move(lut_cell));
             }
         }
@@ -1292,11 +1275,20 @@ bool GowinImpl::dsp_valid(Loc l, IdString bel_type, bool explain_invalid) const
 
     // check for shift out register - there is only one for macro
     if (dsp_data.dsp_soa_reg) {
-        if (l.z == BelZ::MULT18X18_0_1_Z || l.z == BelZ::MULT18X18_1_1_Z || l.z == BelZ::MULT9X9_0_0_Z ||
+        if (l.z == BelZ::MULT18X18_0_0_Z || l.z == BelZ::MULT18X18_1_0_Z || l.z == BelZ::MULT9X9_0_0_Z ||
             l.z == BelZ::MULT9X9_0_1_Z || l.z == BelZ::MULT9X9_1_0_Z || l.z == BelZ::MULT9X9_1_1_Z) {
             if (explain_invalid) {
-                log_nonfatal_error(
-                        "It is not possible to place the DSP so that the SOA register is on the macro boundary.\n");
+                log_nonfatal_error("It is not possible to place the DSP SOA register on pair 0 of the macro.\n");
+            }
+            return false;
+        }
+    }
+    // PADD SOREG has the same pair 0 restriction as MULT
+    if (dsp_data.dsp_soreg) {
+        if (l.z == BelZ::PADD18_0_0_Z || l.z == BelZ::PADD18_1_0_Z || l.z == BelZ::PADD9_0_0_Z ||
+            l.z == BelZ::PADD9_0_1_Z || l.z == BelZ::PADD9_1_0_Z || l.z == BelZ::PADD9_1_1_Z) {
+            if (explain_invalid) {
+                log_nonfatal_error("It is not possible to place the PADD SOREG register on pair 0 of the macro.\n");
             }
             return false;
         }
@@ -1421,8 +1413,11 @@ bool GowinImpl::slice_valid(int x, int y, int z) const
         if (lut || alu) {
             if (lut && lut->type != id_BLOCKER_LUT) {
                 src = fast_cell_info.at(lut->flat_index).lut_f;
-            } else {
+            } else if (alu) {
                 src = fast_cell_info.at(alu->flat_index).alu_sum;
+            } else {
+                // just a blocker LUT
+                src = nullptr;
             }
             if (ff_data.ff_d != src) {
                 return false;
@@ -1566,7 +1561,7 @@ void GowinImpl::notifyBelChange(BelId bel, CellInfo *cell)
 {
 
     IdString bel_type = ctx->getBelType(bel);
-    switch (bel_type.hash()) {
+    switch (bel_type.index) {
     case ID_LUT4: /* fall-through */
     case ID_DFF:
     case ID_ALU:

@@ -30,12 +30,6 @@
 
 USING_NEXTPNR_NAMESPACE
 
-#ifndef ARCH_MISTRAL
-// The LRU cache to reduce memory usage during the connectivity check relies on getPips() having some spacial locality,
-// which the current CycloneV arch impl doesn't have. This may be fixed in the future, though.
-#define USING_LRU_CACHE
-#endif
-
 namespace {
 
 void archcheck_names(const Context *ctx)
@@ -69,7 +63,6 @@ void archcheck_names(const Context *ctx)
         }
     }
 
-#ifndef ARCH_ECP5
     log_info("Checking pip names..\n");
     for (PipId pip : ctx->getPips()) {
         IdStringList name = ctx->getPipName(pip);
@@ -78,7 +71,7 @@ void archcheck_names(const Context *ctx)
             log_error("pip != pip2, name = %s\n", ctx->nameOfPip(pip));
         }
     }
-#endif
+
     log_break();
 }
 
@@ -256,11 +249,6 @@ void archcheck_conn(const Context *ctx)
 
     log_info("Checking all wires...\n");
 
-#ifndef USING_LRU_CACHE
-    dict<PipId, WireId> pips_downhill;
-    dict<PipId, WireId> pips_uphill;
-#endif
-
     for (WireId wire : ctx->getWires()) {
         for (BelPin belpin : ctx->getWireBelPins(wire)) {
             WireId wire2 = ctx->getBelPinWire(belpin.bel, belpin.pin);
@@ -270,19 +258,11 @@ void archcheck_conn(const Context *ctx)
         for (PipId pip : ctx->getPipsDownhill(wire)) {
             WireId wire2 = ctx->getPipSrcWire(pip);
             log_assert(wire == wire2);
-#ifndef USING_LRU_CACHE
-            auto result = pips_downhill.emplace(pip, wire);
-            log_assert(result.second);
-#endif
         }
 
         for (PipId pip : ctx->getPipsUphill(wire)) {
             WireId wire2 = ctx->getPipDstWire(pip);
             log_assert(wire == wire2);
-#ifndef USING_LRU_CACHE
-            auto result = pips_uphill.emplace(pip, wire);
-            log_assert(result.second);
-#endif
         }
     }
 
@@ -306,7 +286,6 @@ void archcheck_conn(const Context *ctx)
             log_assert(found_belpin);
         }
     }
-#ifdef USING_LRU_CACHE
     // This cache is used to meet two goals:
     //  - Avoid linear scan by invoking getPipsDownhill/getPipsUphill directly.
     //  - Avoid having pip -> wire maps for the entire part.
@@ -316,25 +295,16 @@ void archcheck_conn(const Context *ctx)
     // pip -> wire, assuming that pips are returned from getPips with some
     // chip locality.
     LruWireCacheMap pip_cache(ctx, /*cache_size=*/64 * 1024);
-#endif
     log_info("Checking all PIPs...\n");
     for (PipId pip : ctx->getPips()) {
         WireId src_wire = ctx->getPipSrcWire(pip);
         if (src_wire != WireId()) {
-#ifdef USING_LRU_CACHE
             log_assert(pip_cache.isPipDownhill(pip, src_wire));
-#else
-            log_assert(pips_downhill.at(pip) == src_wire);
-#endif
         }
 
         WireId dst_wire = ctx->getPipDstWire(pip);
         if (dst_wire != WireId()) {
-#ifdef USING_LRU_CACHE
             log_assert(pip_cache.isPipUphill(pip, dst_wire));
-#else
-            log_assert(pips_uphill.at(pip) == dst_wire);
-#endif
         }
     }
 }
@@ -347,37 +317,12 @@ void archcheck_buckets(const Context *ctx)
     // In particular that means cell types in a bucket should only be
     // placable in that bucket.
     for (BelBucketId bucket : ctx->getBelBuckets()) {
-
-        // Find out which cell types are in this bucket.
-        pool<IdString> cell_types_in_bucket;
-        for (IdString cell_type : ctx->getCellTypes()) {
-            if (ctx->getBelBucketForCellType(cell_type) == bucket) {
-                cell_types_in_bucket.insert(cell_type);
-            }
-        }
-
-        // Make sure that all cell types in this bucket have at least one
-        // BelId they can be placed at.
-        pool<IdString> cell_types_unused;
-
         pool<BelId> bels_in_bucket;
         for (BelId bel : ctx->getBelsInBucket(bucket)) {
             BelBucketId bucket2 = ctx->getBelBucketForBel(bel);
             log_assert(bucket == bucket2);
 
             bels_in_bucket.insert(bel);
-
-            // Check to see if a cell type not in this bucket can be
-            // placed at a BEL in this bucket.
-            for (IdString cell_type : ctx->getCellTypes()) {
-                if (ctx->getBelBucketForCellType(cell_type) == bucket) {
-                    if (ctx->isValidBelForCellType(cell_type, bel)) {
-                        cell_types_unused.erase(cell_type);
-                    }
-                } else {
-                    log_assert(!ctx->isValidBelForCellType(cell_type, bel));
-                }
-            }
         }
 
         // Verify that any BEL not in this bucket reports a different
@@ -387,8 +332,6 @@ void archcheck_buckets(const Context *ctx)
                 log_assert(bels_in_bucket.count(bel) == 0);
             }
         }
-
-        log_assert(cell_types_unused.empty());
     }
 }
 

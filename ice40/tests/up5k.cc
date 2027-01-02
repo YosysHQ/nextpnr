@@ -48,7 +48,7 @@ TEST_F(UP5KTest, bel_names)
         ASSERT_EQ(bel, ctx->getBelByName(name));
         bel_count++;
     }
-    ASSERT_EQ(bel_count, 5438);
+    ASSERT_EQ(bel_count, 5440);
 }
 
 TEST_F(UP5KTest, wire_names)
@@ -70,7 +70,7 @@ TEST_F(UP5KTest, pip_names)
         assert(pip == ctx->getPipByName(name));
         pip_count++;
     }
-    ASSERT_EQ(pip_count, 1324704);
+    ASSERT_EQ(pip_count, 1324764);
 }
 
 TEST_F(UP5KTest, uphill_to_downhill)

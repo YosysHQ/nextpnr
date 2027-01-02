@@ -36,8 +36,6 @@
 
 NEXTPNR_NAMESPACE_BEGIN
 
-static constexpr int database_version = 6;
-
 static const ChipInfoPOD *get_chip_info(const RelPtr<ChipInfoPOD> *ptr) { return ptr->get(); }
 
 Arch::Arch(ArchArgs args) : args(args)
@@ -153,6 +151,34 @@ void Arch::load_chipdb(const std::string &path)
     }
 }
 
+const PartnumberPOD &Arch::load_partnumber(const std::string &hint)
+{
+    const std::string &partnumber = args.device;
+    std::string path;
+    if (args.chipdb_override.empty()) {
+        std::map<std::string, std::string> found = find_partnumber(args.uarch, partnumber);
+        if (found.empty())
+            log_error("Unsupported part number '%s'.\n", partnumber.c_str());
+        if (found.size() > 1) {
+            std::string chips;
+            for (const auto &f : found)
+                chips += (chips.empty() ? "" : ", ") + f.second;
+            log_error("Part number '%s' is available in multiple chipdbs (%s).%s%s\n", partnumber.c_str(),
+                      chips.c_str(), hint.empty() ? "" : " ", hint.c_str());
+        }
+        path = found.begin()->first;
+    }
+    load_chipdb(path);
+    for (const auto &part : chip_info->partnumbers) {
+        if (partnumber == part.name.get()) {
+            set_package(part.package.get());
+            set_speed_grade(part.speed_grade.get());
+            return part;
+        }
+    }
+    log_error("Part number '%s' not found in chipdb for '%s'.\n", partnumber.c_str(), chip_info->name.get());
+}
+
 void Arch::set_speed_grade(const std::string &speed)
 {
     if (speed.empty())
@@ -201,8 +227,15 @@ void Arch::init_tiles()
 
 void Arch::late_init()
 {
-    BaseArch::init_cell_types();
     BaseArch::init_bel_buckets();
+    bel_to_cell.resize(chip_info->tile_insts.size());
+    for (int y = 0; y < chip_info->height; y++) {
+        for (int x = 0; x < chip_info->width; x++) {
+            int tile = y * chip_info->width + x;
+            const auto &ttype = chip_tile_info(chip_info, tile);
+            bel_to_cell.at(tile).resize(ttype.bels.size(), nullptr);
+        }
+    }
 }
 
 BelId Arch::getBelByName(IdStringList name) const
@@ -256,8 +289,11 @@ std::vector<IdString> Arch::getBelPins(BelId bel) const
 bool Arch::pack()
 {
     log_break();
-    uarch->pack();
-    getCtx()->assignArchInfo();
+    {
+        std::lock_guard<Context> lock{*getCtx()};
+        uarch->pack();
+        getCtx()->assignArchInfo();
+    }
     getCtx()->settings[id("pack")] = 1;
     log_info("Checksum: 0x%08x\n", getCtx()->checksum());
     return true;
@@ -266,8 +302,14 @@ bool Arch::pack()
 bool Arch::place()
 {
     bool retVal = false;
-    uarch->prePlace();
+    {
+        std::lock_guard<Context> lock{*getCtx()};
+        uarch->prePlace();
+    }
     std::string placer = str_or_default(settings, id("placer"), defaultPlacer);
+    if (placer == "default") {
+        placer = uarch->getDefaultPlacer();
+    }
     if (placer == "heap") {
         PlacerHeapCfg cfg(getCtx());
         uarch->configurePlacerHeap(cfg);
@@ -282,16 +324,22 @@ bool Arch::place()
     } else {
         log_error("Himbächel architecture does not support placer '%s'\n", placer.c_str());
     }
-    uarch->postPlace();
-    getCtx()->settings[getCtx()->id("place")] = 1;
-    archInfoToAttributes();
+    {
+        std::lock_guard<Context> lock{*getCtx()};
+        uarch->postPlace();
+        getCtx()->settings[getCtx()->id("place")] = 1;
+        archInfoToAttributes();
+    }
     return retVal;
 }
 
 bool Arch::route()
 {
     set_fast_pip_delays(true);
-    uarch->preRoute();
+    {
+        std::lock_guard<Context> lock{*getCtx()};
+        uarch->preRoute();
+    }
     std::string router = str_or_default(settings, id("router"), defaultRouter);
     if (router == "default") {
         router = uarch->getDefaultRouter();
@@ -300,14 +348,19 @@ bool Arch::route()
     if (router == "router1") {
         result = router1(getCtx(), Router1Cfg(getCtx()));
     } else if (router == "router2") {
-        router2(getCtx(), Router2Cfg(getCtx()));
+        Router2Cfg cfg(getCtx());
+        uarch->configureRouter2(cfg);
+        router2(getCtx(), cfg);
         result = true;
     } else {
         log_error("Himbächel architecture does not support router '%s'\n", router.c_str());
     }
-    uarch->postRoute();
-    getCtx()->settings[getCtx()->id("route")] = 1;
-    archInfoToAttributes();
+    {
+        std::lock_guard<Context> lock{*getCtx()};
+        uarch->postRoute();
+        getCtx()->settings[getCtx()->id("route")] = 1;
+        archInfoToAttributes();
+    }
     set_fast_pip_delays(false);
     return result;
 }
@@ -399,24 +452,19 @@ IdStringList Arch::getGroupName(GroupId group) const
 
 std::string Arch::getChipName() const { return chip_info->name.get(); }
 
-IdString Arch::archArgsToId(ArchArgs args) const
-{
-    // TODO
-    return IdString();
-}
+IdString Arch::archArgsToId(ArchArgs args) const { return id(args.device); }
 
 void IdString::initialize_arch(const BaseCtx *ctx) {}
 
-const std::string Arch::defaultPlacer = "heap";
-
-const std::vector<std::string> Arch::availablePlacers = {"sa", "heap", "static"};
+const std::string Arch::defaultPlacer = "default";
+const std::vector<std::string> Arch::availablePlacers = {"default", "sa", "heap", "static"};
 
 const std::string Arch::defaultRouter = "default";
 const std::vector<std::string> Arch::availableRouters = {"default", "router1", "router2"};
 
 void Arch::set_fast_pip_delays(bool fast_mode)
 {
-    if (fast_mode && !fast_pip_delays) {
+    if (!fast_mode && fast_pip_delays) {
         // Have to rebuild these structures
         drive_res.clear();
         load_cap.clear();
@@ -588,6 +636,18 @@ IdString Arch::get_tile_type(int tile) const
 {
     auto &tile_data = chip_tile_info(chip_info, tile);
     return IdString(tile_data.type_name);
+}
+
+bool Arch::getBelHidden(BelId bel) const
+{
+    auto flags = chip_bel_info(chip_info, bel).flags;
+    if (flags & BelDataPOD::FLAG_HIDDEN) {
+        return true;
+    } else if (flags & BelDataPOD::FLAG_PKGPIN) {
+        return get_bel_package_pin(bel) == nullptr;
+    } else {
+        return false;
+    }
 }
 
 std::vector<GraphicElement> Arch::getDecalGraphics(DecalId decal) const

@@ -111,6 +111,60 @@ static void rename_or_move(CellInfo *main, CellInfo *other, IdString port, IdStr
         main->movePortTo(port, other, other_port);
 }
 
+// Block RAM ECC code: Hamming SECDED (39,32). Hamming positions 1..38 are stored in bits 0..37.
+// Check bits at positions 1, 2, 4, 8, 16, 32. Data bits at the other positions in ascending order.
+// Bit 38 is the even parity of bits 0..37, bit 39 is unused.
+static uint64_t ram_ecc_encode(uint32_t data)
+{
+    uint64_t cw = 0;
+    int i = 0; // next data bit
+    for (int pos = 1; pos <= 38; pos++) {
+        bool power_of_two = (pos & (pos - 1)) == 0;
+        if (power_of_two) {
+            continue; // skip check bit positions 1, 2, 4, 8, 16, 32
+        }
+        if ((data >> i) & 1) {
+            cw |= 1ULL << (pos - 1);
+        }
+        i++;
+    }
+    for (int c = 1; c <= 32; c <<= 1) {
+        uint64_t parity = 0;
+        for (int pos = 1; pos <= 38; pos++)
+            if (pos & c)
+                parity ^= (cw >> (pos - 1)) & 1;
+        cw |= parity << (c - 1);
+    }
+    uint64_t parity = 0;
+    for (int bit = 0; bit < 38; bit++)
+        parity ^= (cw >> bit) & 1;
+    return cw | (parity << 38);
+}
+
+void GateMatePacker::encode_ram_ecc_init(CellInfo &ci, int rows)
+{
+    bool nonzero = false;
+    for (int r = 0; r < rows; r++) {
+        IdString id = ctx->idf("INIT_%02X", r);
+        if (!ci.params.count(id))
+            continue; // all zero, a valid codeword
+        std::vector<bool> bits = ci.params.at(id).extract(0, 320).as_bits();
+        std::string out; // MSB first
+        for (int w = 7; w >= 0; w--) {
+            uint64_t word = 0;
+            for (int b = 0; b < 40; b++)
+                word |= uint64_t(bits.at(w * 40 + b)) << b;
+            nonzero |= word != 0;
+            uint64_t cw = ram_ecc_encode(uint32_t((word & 0xFFFF) | ((word >> 20) & 0xFFFF) << 16));
+            for (int b = 39; b >= 0; b--)
+                out.push_back(((cw >> b) & 1) ? '1' : '0');
+        }
+        ci.params[id] = Property::from_string(out);
+    }
+    if (nonzero)
+        log_info("    Encoding INIT of RAM '%s' for ECC.\n", ci.name.c_str(ctx));
+}
+
 void GateMatePacker::pack_ram_cell(CellInfo &ci, CellInfo *cell, bool is_split)
 {
     // Port Widths
@@ -178,6 +232,11 @@ void GateMatePacker::pack_ram_cell(CellInfo &ci, CellInfo *cell, bool is_split)
 
     ci.params[id_RAM_cfg_a0_set_outputreg] = Property(a_do_reg, 1);
     ci.params[id_RAM_cfg_b0_set_outputreg] = Property(b_do_reg, 1);
+    if (!is_split) {
+        // 40K: bits [39:20] of each port are driven by the second half
+        ci.params[id_RAM_cfg_a1_set_outputreg] = Property(a_do_reg, 1);
+        ci.params[id_RAM_cfg_b1_set_outputreg] = Property(b_do_reg, 1);
+    }
 
     ci.params[id_RAM_cfg_inversion_a0] = Property(a_inv, 3);
     ci.params[id_RAM_cfg_inversion_b0] = Property(b_inv, 3);
@@ -248,9 +307,11 @@ void GateMatePacker::pack_ram()
             CellInfo *lower = nullptr;
             if (cas != "NONE" && ram_mode_str != "TDP")
                 log_error("Cascade feature only supported in TDP mode.\n");
-            int a_rd_width = int_or_default(ci.params, id_A_WIDTH, 0);
-            int b_wr_width = int_or_default(ci.params, id_B_WIDTH, 0);
-            if (cas != "NONE" && (a_rd_width > 1 || b_wr_width > 1))
+            int max_width = 0;
+            for (IdString w : {id_A_RD_WIDTH, id_A_WR_WIDTH, id_B_RD_WIDTH, id_B_WR_WIDTH}) {
+                max_width = std::max(max_width, int_or_default(ci.params, w, 0));
+            }
+            if (cas != "NONE" && max_width > 1)
                 log_error("Cascade feature only supported in 1 bit data width mode.\n");
             if (cas == "UPPER") {
                 if (!net_driven_by(ctx, ci.getPort(id_A_CI), is_bram_40k, id_A_CO))
@@ -323,7 +384,32 @@ void GateMatePacker::pack_ram()
         if (ci.params.count(id_ECC_EN)) {
             a_ecc_en = int_or_default(ci.params, id_ECC_EN, 0);
         }
+        if (!split) {
+            if (!ram_mode && a_ecc_en != b_ecc_en) {
+                log_warning("ECC of TDP RAM '%s' applies to both ports A and B.\n", ci.name.c_str(ctx));
+            }
+            a_ecc_en |= b_ecc_en;
+            b_ecc_en = 0;
+        }
+        if (a_ecc_en) {
+            int max_width = 0;
+            bool all_40 = true;
+            for (IdString w : {id_A_RD_WIDTH, id_A_WR_WIDTH, id_B_RD_WIDTH, id_B_WR_WIDTH, id_A_WIDTH, id_B_WIDTH}) {
+                int width = int_or_default(ci.params, w, 0);
+                max_width = std::max(max_width, width);
+                all_40 &= (width == 0 || width == 40);
+            }
+            bool valid = ram_mode ? max_width == (split ? 40 : 80) : !split && all_40 && max_width == 40;
+            if (!valid) {
+                log_error("ECC of RAM '%s' is only available for TDP 40K (40 bit), SDP 40K (80 bit) and SDP 20K (40 "
+                          "bit).\n",
+                          ci.name.c_str(ctx));
+            }
+        }
         ci.params[id_RAM_cfg_ecc_enable] = Property(b_ecc_en << 1 | a_ecc_en, 2);
+        if (a_ecc_en && uarch->ram_ecc_init_encode) {
+            encode_ram_ecc_init(ci, split ? 64 : 128);
+        }
 
         ci.params[id_RAM_cfg_forward_a_addr] = Property(0b00000000, 8);
         ci.params[id_RAM_cfg_forward_b_addr] = Property(0b00000000, 8);
@@ -392,6 +478,12 @@ void GateMatePacker::pack_ram()
                     ci.renamePort(ctx->idf("F_ALMOST_FULL_OFFSET[%d]", i), ctx->idf("WEA[%d]", 20 + i));
                 }
             }
+
+            ci.renamePort(id_F_RST_N, ctx->id("F_RSTN"));
+            for (int i = 0; i < 16; i++) {
+                ci.renamePort(ctx->idf("F_RD_PTR[%d]", i), ctx->idf("FRD_ADDR[%d]", i));
+                ci.renamePort(ctx->idf("F_WR_PTR[%d]", i), ctx->idf("FWR_ADDR[%d]", i));
+            }
         }
 
         for (int i = 0; i < 40; i++) {
@@ -411,9 +503,10 @@ void GateMatePacker::pack_ram()
             move_ram_io(&ci, ctx->idf("DOB[%d]", i), ctx->idf("DIB[%d]", i));
         }
         for (int i = 0; i < 4; i++) {
-            move_ram_o(&ci, ctx->idf("CLKA[%d]", i));
+            // CLKA[0] and ENA[0] share their RAMIO CPEs with FRD_ADDR[0] and FRD_ADDR[2]
+            move_ram_io(&ci, i == 0 ? ctx->id("FRD_ADDR[0]") : IdString(), ctx->idf("CLKA[%d]", i));
             move_ram_o(&ci, ctx->idf("CLKB[%d]", i));
-            move_ram_o(&ci, ctx->idf("ENA[%d]", i));
+            move_ram_io(&ci, i == 0 ? ctx->id("FRD_ADDR[2]") : IdString(), ctx->idf("ENA[%d]", i));
             move_ram_o(&ci, ctx->idf("ENB[%d]", i));
             move_ram_o(&ci, ctx->idf("GLWEA[%d]", i));
             move_ram_o(&ci, ctx->idf("GLWEB[%d]", i));
@@ -445,14 +538,12 @@ void GateMatePacker::pack_ram()
             ci.renamePort(id_F_RD_ERROR, ctx->id("FRD_ERR[0]"));
             move_ram_i(&ci, ctx->id("FRD_ERR[0]"));
 
-            ci.renamePort(id_F_RST_N, ctx->id("F_RSTN"));
-            move_ram_o(&ci, ctx->id("F_RSTN"));
+            // F_RSTN shares its RAMIO CPE with FRD_ADDR[5]
+            move_ram_io(&ci, ctx->id("FRD_ADDR[5]"), ctx->id("F_RSTN"));
 
             for (int i = 0; i < 16; i++) {
-                ci.renamePort(ctx->idf("F_RD_PTR[%d]", i), ctx->idf("FRD_ADDR[%d]", i));
-                move_ram_i(&ci, ctx->idf("FRD_ADDR[%d]", i));
-
-                ci.renamePort(ctx->idf("F_WR_PTR[%d]", i), ctx->idf("FWR_ADDR[%d]", i));
+                if (i != 0 && i != 2 && i != 5)
+                    move_ram_i(&ci, ctx->idf("FRD_ADDR[%d]", i));
                 move_ram_i(&ci, ctx->idf("FWR_ADDR[%d]", i));
             }
         }
@@ -483,11 +574,10 @@ void GateMatePacker::remap_ram_half(CellInfo *half, CellInfo *cell, int num)
         rename_or_move(half, cell, ctx->idf("ADDRB0[%d]", i), ctx->idf("ADDRB%d[%d]", num, i));
     }
 
-    index = num ? 1 : 0;
-    rename_or_move(half, cell, ctx->id("ECC1B_ERRA[0]"), ctx->idf("ECC1B_ERRA[%d]", index));
-    rename_or_move(half, cell, ctx->id("ECC1B_ERRB[0]"), ctx->idf("ECC1B_ERRB[%d]", index));
-    rename_or_move(half, cell, ctx->id("ECC2B_ERRA[0]"), ctx->idf("ECC2B_ERRA[%d]", index));
-    rename_or_move(half, cell, ctx->id("ECC2B_ERRB[0]"), ctx->idf("ECC2B_ERRB[%d]", index));
+    // A 20K RAM has its ECC flags on ECC*_ERRA[0]
+    // Half #0 reports them on the A status outputs, half #1 on the B status outputs
+    rename_or_move(half, cell, ctx->id("ECC1B_ERRA[0]"), ctx->id(num ? "ECC1B_ERRB[1]" : "ECC1B_ERRA[0]"));
+    rename_or_move(half, cell, ctx->id("ECC2B_ERRA[0]"), ctx->id(num ? "ECC2B_ERRB[1]" : "ECC2B_ERRA[0]"));
 
     for (int i = 1; i < 5; i++)
         if (!cell->getPort(ctx->idf("CLOCK%d", i)))
@@ -573,6 +663,15 @@ void GateMatePacker::repack_ram()
             remap_ram_half(ram.second.second, cell, 1);
             packed_cells.insert(ram.second.second->name);
         }
+
+        int ecc_enable = 0;
+        if (ram.second.first) {
+            ecc_enable |= int_or_default(ram.second.first->params, id_RAM_cfg_ecc_enable, 0) & 1;
+        }
+        if (ram.second.second) {
+            ecc_enable |= (int_or_default(ram.second.second->params, id_RAM_cfg_ecc_enable, 0) & 1) << 1;
+        }
+        cell->params[id_RAM_cfg_ecc_enable] = Property(ecc_enable, 2);
 
         for (int i = 63; i >= 0; i--) {
             std::vector<bool> orig_first;

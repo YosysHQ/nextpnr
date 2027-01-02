@@ -26,14 +26,14 @@ NEXTPNR_NAMESPACE_BEGIN
 
 void ViaductAPI::init(Context *ctx) { this->ctx = ctx; }
 
-std::vector<IdString> ViaductAPI::getCellTypes() const
+std::vector<IdString> ViaductAPI::getBelBuckets() const
 {
-    pool<IdString> cell_types;
-    for (auto bel : ctx->bels) {
-        cell_types.insert(bel.type);
+    pool<IdString> bel_types;
+    for (auto &bel : ctx->bels) {
+        bel_types.insert(bel.type);
     }
 
-    return std::vector<IdString>{cell_types.begin(), cell_types.end()};
+    return std::vector<IdString>{bel_types.begin(), bel_types.end()};
 }
 BelBucketId ViaductAPI::getBelBucketForBel(BelId bel) const { return ctx->getBelType(bel); }
 BelBucketId ViaductAPI::getBelBucketForCellType(IdString cell_type) const { return cell_type; }
@@ -50,15 +50,13 @@ delay_t ViaductAPI::estimateDelay(WireId src, WireId dst) const
     int dy = abs(s.y - d.y);
     return (dx + dy) * ctx->args.delayScale + ctx->args.delayOffset;
 }
-delay_t ViaductAPI::predictDelay(BelId src_bel, IdString src_pin, BelId dst_bel, IdString dst_pin) const
+delay_t ViaductAPI::predictDelay(Loc src_loc, IdString src_pin, Loc dst_loc, IdString dst_pin) const
 {
     NPNR_UNUSED(src_pin);
     NPNR_UNUSED(dst_pin);
-    auto driver_loc = ctx->getBelLocation(src_bel);
-    auto sink_loc = ctx->getBelLocation(dst_bel);
 
-    int dx = abs(sink_loc.x - driver_loc.x);
-    int dy = abs(sink_loc.y - driver_loc.y);
+    int dx = abs(dst_loc.x - src_loc.x);
+    int dy = abs(dst_loc.y - src_loc.y);
     return (dx + dy) * ctx->args.delayScale + ctx->args.delayOffset;
 }
 BoundingBox ViaductAPI::getRouteBoundingBox(WireId src, WireId dst) const

@@ -767,7 +767,6 @@ class Ecp5Packer
         // Chain packing
         std::vector<std::tuple<CellInfo *, CellInfo *, int>> ff_packing;
         for (auto &chain : all_chains) {
-            int cell_count = 0;
             std::vector<CellInfo *> packed_chain;
             for (auto &cell : chain.cells) {
                 std::unique_ptr<CellInfo> comb0 =
@@ -785,7 +784,6 @@ class Ecp5Packer
                 new_cells.push_back(std::move(comb0));
                 new_cells.push_back(std::move(comb1));
                 packed_cells.insert(cell->name);
-                cell_count++;
             }
             packed_chains.push_back(packed_chain);
         }
@@ -1025,19 +1023,30 @@ class Ecp5Packer
             }
         }
 
-        std::unique_ptr<CellInfo> gnd_cell = create_ecp5_cell(ctx, id_LUT4, "$PACKER_GND");
-        gnd_cell->params[id_INIT] = Property(0, 16);
+        std::unique_ptr<CellInfo> gnd_cell = create_ecp5_cell(ctx, id_GND, "$PACKER_GND");
         auto gnd_net = std::make_unique<NetInfo>(ctx->id("$PACKER_GND_NET"));
         gnd_net->driver.cell = gnd_cell.get();
-        gnd_net->driver.port = id_Z;
-        gnd_cell->ports.at(id_Z).net = gnd_net.get();
+        gnd_net->driver.port = id_F;
+        gnd_net->constant_value = id_GND;
+        gnd_cell->ports.at(id_F).net = gnd_net.get();
 
-        std::unique_ptr<CellInfo> vcc_cell = create_ecp5_cell(ctx, id_LUT4, "$PACKER_VCC");
-        vcc_cell->params[id_INIT] = Property(65535, 16);
+        std::unique_ptr<CellInfo> vcc_cell = create_ecp5_cell(ctx, id_VCC, "$PACKER_VCC");
         auto vcc_net = std::make_unique<NetInfo>(ctx->id("$PACKER_VCC_NET"));
         vcc_net->driver.cell = vcc_cell.get();
-        vcc_net->driver.port = id_Z;
-        vcc_cell->ports.at(id_Z).net = vcc_net.get();
+        vcc_net->driver.port = id_F;
+        vcc_net->constant_value = id_VCC;
+
+        vcc_cell->ports.at(id_F).net = vcc_net.get();
+
+        // preplace the constants so the placer doesn't waste time on them
+        for (auto bel : ctx->getBels()) {
+            IdString bt = ctx->getBelType(bel);
+            if (bt == id_VCC) {
+                vcc_cell->attrs[id_BEL] = ctx->getBelName(bel).str(ctx);
+            } else if (bt == id_GND) {
+                gnd_cell->attrs[id_BEL] = ctx->getBelName(bel).str(ctx);
+            }
+        }
 
         std::vector<IdString> dead_nets;
 
@@ -3081,19 +3090,6 @@ class Ecp5Packer
 
     pool<IdString> packed_cells;
     std::vector<std::unique_ptr<CellInfo>> new_cells;
-
-    struct SliceUsage
-    {
-        bool lut0_used = false, lut1_used = false;
-        bool ccu2_used = false, dpram_used = false, ramw_used = false;
-        bool ff0_used = false, ff1_used = false;
-        bool mux5_used = false, muxx_used = false;
-    };
-
-    dict<IdString, SliceUsage> sliceUsage;
-    dict<IdString, IdString> lutffPairs;
-    dict<IdString, IdString> fflutPairs;
-    dict<IdString, IdString> lutPairs;
 };
 // Main pack function
 bool Arch::pack()

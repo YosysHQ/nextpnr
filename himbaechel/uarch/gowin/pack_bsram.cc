@@ -32,6 +32,28 @@ void GowinPacker::bsram_rename_ports(CellInfo *ci, int bit_width, char const *fr
     }
 }
 
+// these unused address bits are officially "don't care" but silicon has shown to care.
+// vendor leaves them unrouted where the default mux is some data output.
+// hardware tests across two dies show routing to VCC to pass all tests.
+void GowinPacker::bsram_unused_ad_to_vcc(CellInfo *ci, char const *ad, int bit_width)
+{
+    std::vector<int> bits;
+    if (bit_width == 16 || bit_width == 18) {
+        bits = {2, 3};
+    } else if (bit_width == 32 || bit_width == 36) {
+        bits = {4};
+    }
+    NetInfo *vcc_net = ctx->nets.at(ctx->id("$PACKER_VCC")).get();
+    for (int i : bits) {
+        IdString port = ctx->idf(ad, i);
+        NetInfo *net = ci->getPort(port);
+        if (net != nullptr && net->name == ctx->id("$PACKER_GND")) {
+            ci->disconnectPort(port);
+            ci->connectPort(port, vcc_net);
+        }
+    }
+}
+
 // We solve the BLKSEL problems that are observed on some chips by
 // connecting the BLKSEL ports to constant networks so that this BSRAM will
 // be selected, the actual selection is made by manipulating the Clock
@@ -101,13 +123,12 @@ void GowinPacker::bsram_fix_blksel(CellInfo *ci, std::vector<std::unique_ptr<Cel
 // 36 bits.
 // We work around this by adding an external DFF and using BSRAM
 // as READ_MODE=1'b0 (bypass).
+// in bypass mode, narrow output does not hold its data while CE is low
+// unless OCE follows CE, so we connect them.
 void GowinPacker::bsram_fix_outreg(CellInfo *ci, int bit_width, IdString ce_pin, IdString oce_pin, IdString clk_pin,
                                    IdString reset_pin, IdString do_pin, IdString read_mode_param,
                                    std::vector<std::unique_ptr<CellInfo>> &new_cells)
 {
-    if (ci->params.at(read_mode_param).as_int64() == 0) {
-        return;
-    }
     NetInfo *ce_net = ci->getPort(ce_pin);
     NetInfo *oce_net = ci->getPort(oce_pin);
     if (ce_net == nullptr || oce_net == nullptr) {
@@ -116,18 +137,22 @@ void GowinPacker::bsram_fix_outreg(CellInfo *ci, int bit_width, IdString ce_pin,
     if (ce_net->name == ctx->id("$PACKER_GND") || oce_net->name == ctx->id("$PACKER_GND")) {
         return;
     }
+    ci->disconnectPort(oce_pin);
+    ci->connectPort(oce_pin, ce_net);
+    if (ci->params.at(read_mode_param).as_int64() == 0) {
+        return;
+    }
 
     if (ctx->verbose) {
         log_info("  apply the BSRAM OUTREG fix\n");
     }
     ci->setParam(read_mode_param, 0);
-    ci->disconnectPort(oce_pin);
-    ci->connectPort(oce_pin, ce_net);
 
     NetInfo *reset_net = ci->getPort(reset_pin);
     bool sync_reset = ci->params.at(id_RESET_MODE).as_string() == std::string("SYNC");
     IdString dff_type = sync_reset ? id_DFFRE : id_DFFCE;
     IdString reset_port = sync_reset ? id_RESET : id_CLEAR;
+    std::string dff_suffix = stringf("_%s_cache_dff$", do_pin.c_str(ctx));
 
     for (int i = 0; i < bit_width; ++i) {
         IdString do_name = ctx->idf("%s[%d]", do_pin.c_str(ctx), i);
@@ -139,7 +164,7 @@ void GowinPacker::bsram_fix_outreg(CellInfo *ci, int bit_width, IdString ce_pin,
             }
 
             // create DFF
-            auto cache_dff_cell = gwu.create_cell(gwu.create_aux_name(ci->name, i, "_cache_dff$"), dff_type);
+            auto cache_dff_cell = gwu.create_cell(gwu.create_aux_name(ci->name, i, dff_suffix.c_str()), dff_type);
             CellInfo *cache_dff = cache_dff_cell.get();
             cache_dff->addInput(id_CE);
             cache_dff->connectPort(id_CE, oce_net);
@@ -262,7 +287,7 @@ void GowinPacker::bsram_fix_sp(CellInfo *ci, std::vector<std::unique_ptr<CellInf
     new_cells.push_back(std::move(ce_pre_dff_cell));
 }
 
-void GowinPacker::pack_ROM(CellInfo *ci)
+void GowinPacker::pack_ROM(CellInfo *ci, std::vector<std::unique_ptr<CellInfo>> &new_cells)
 {
     int default_bw = 32;
     // XXX use block 111
@@ -293,6 +318,12 @@ void GowinPacker::pack_ROM(CellInfo *ci)
     if (!ci->params.count(id_BIT_WIDTH)) {
         ci->setParam(id_BIT_WIDTH, Property(default_bw, 32));
     }
+    if (!ci->params.count(id_READ_MODE)) {
+        ci->setParam(id_READ_MODE, Property(0, 1));
+    }
+    if (!ci->params.count(id_RESET_MODE)) {
+        ci->setParam(id_RESET_MODE, Property("SYNC"));
+    }
 
     int bit_width = ci->params.at(id_BIT_WIDTH).as_int64();
     if (bit_width == 32 || bit_width == 36) {
@@ -317,6 +348,9 @@ void GowinPacker::pack_ROM(CellInfo *ci)
         ci->connectPort(id_CEA, vss_net);
         for (int i = 0; i < 14; ++i) {
             ci->renamePort(ctx->idf("AD[%d]", i), ctx->idf("ADB%d", i));
+        }
+        if (bit_width < 16 && gwu.need_BSRAM_OUTREG_fix()) {
+            bsram_fix_outreg(ci, bit_width, id_CEB, id_OCEB, id_CLKB, id_RESETB, id_DO, id_READ_MODE, new_cells);
         }
         bsram_rename_ports(ci, bit_width, "DO[%d]", "DO%d", 18);
     }
@@ -414,6 +448,12 @@ void GowinPacker::pack_SDPB(CellInfo *ci, std::vector<std::unique_ptr<CellInfo>>
     if (!ci->params.count(id_BIT_WIDTH_1)) {
         ci->setParam(id_BIT_WIDTH_1, Property(default_bw, 32));
     }
+    if (!ci->params.count(id_READ_MODE)) {
+        ci->setParam(id_READ_MODE, Property(0, 1));
+    }
+    if (!ci->params.count(id_RESET_MODE)) {
+        ci->setParam(id_RESET_MODE, Property("SYNC"));
+    }
 
     int bit_width = ci->params.at(id_BIT_WIDTH_0).as_int64();
 
@@ -431,6 +471,13 @@ void GowinPacker::pack_SDPB(CellInfo *ci, std::vector<std::unique_ptr<CellInfo>>
     NetInfo *vcc_net = ctx->nets.at(ctx->id("$PACKER_VCC")).get();
     NetInfo *vss_net = ctx->nets.at(ctx->id("$PACKER_GND")).get();
 
+    bit_width = ci->params.at(id_BIT_WIDTH_1).as_int64();
+    if (bit_width < 16 && gwu.need_BSRAM_OUTREG_fix()) {
+        // on GW5A SDPB has a single reset pin
+        IdString reset_pin = ci->ports.count(id_RESETB) ? id_RESETB : id_RESET;
+        bsram_fix_outreg(ci, bit_width, id_CEB, id_OCE, id_CLKB, reset_pin, id_DO, id_READ_MODE, new_cells);
+    }
+
     ci->copyPortTo(id_OCE, ci, id_OCEB);
 
     // If misconnected RESET
@@ -444,7 +491,6 @@ void GowinPacker::pack_SDPB(CellInfo *ci, std::vector<std::unique_ptr<CellInfo>>
 
     // Port B
     ci->addInput(id_WREB);
-    bit_width = ci->params.at(id_BIT_WIDTH_1).as_int64();
 
     if (bit_width == 32 || bit_width == 36) {
         ci->connectPort(id_WREB, vcc_net);
@@ -455,6 +501,7 @@ void GowinPacker::pack_SDPB(CellInfo *ci, std::vector<std::unique_ptr<CellInfo>>
     }
     bsram_rename_ports(ci, bit_width, "DI[%d]", "DI%d");
     gwu.remove_brackets(ci);
+    bsram_unused_ad_to_vcc(ci, "ADA%d", ci->params.at(id_BIT_WIDTH_0).as_int64());
 }
 
 void GowinPacker::pack_DPB(CellInfo *ci, std::vector<std::unique_ptr<CellInfo>> &new_cells)
@@ -469,6 +516,15 @@ void GowinPacker::pack_DPB(CellInfo *ci, std::vector<std::unique_ptr<CellInfo>> 
 
     if (!ci->params.count(id_BIT_WIDTH_0)) {
         ci->setParam(id_BIT_WIDTH_0, Property(default_bw, 32));
+    }
+    if (!ci->params.count(id_READ_MODE0)) {
+        ci->setParam(id_READ_MODE0, Property(0, 1));
+    }
+    if (!ci->params.count(id_READ_MODE1)) {
+        ci->setParam(id_READ_MODE1, Property(0, 1));
+    }
+    if (!ci->params.count(id_RESET_MODE)) {
+        ci->setParam(id_RESET_MODE, Property("SYNC"));
     }
     int bit_width = ci->params.at(id_BIT_WIDTH_0).as_int64();
     bsram_rename_ports(ci, bit_width, "DIA[%d]", "DIA%d");
@@ -504,6 +560,8 @@ void GowinPacker::pack_DPB(CellInfo *ci, std::vector<std::unique_ptr<CellInfo>> 
     }
 
     gwu.remove_brackets(ci);
+    bsram_unused_ad_to_vcc(ci, "ADA%d", ci->params.at(id_BIT_WIDTH_0).as_int64());
+    bsram_unused_ad_to_vcc(ci, "ADB%d", ci->params.at(id_BIT_WIDTH_1).as_int64());
 }
 
 void GowinPacker::divide_sp(CellInfo *ci, std::vector<std::unique_ptr<CellInfo>> &new_cells)
@@ -572,6 +630,18 @@ void GowinPacker::pack_SP(CellInfo *ci, std::vector<std::unique_ptr<CellInfo>> &
     if (!ci->params.count(id_BIT_WIDTH)) {
         ci->setParam(id_BIT_WIDTH, Property(default_bw, 32));
     }
+    if (!ci->params.count(id_BLK_SEL)) {
+        ci->setParam(id_BLK_SEL, Property(0, 3));
+    }
+    if (!ci->params.count(id_READ_MODE)) {
+        ci->setParam(id_READ_MODE, Property(0, 1));
+    }
+    if (!ci->params.count(id_WRITE_MODE)) {
+        ci->setParam(id_WRITE_MODE, Property(0, 2));
+    }
+    if (!ci->params.count(id_RESET_MODE)) {
+        ci->setParam(id_RESET_MODE, Property("SYNC"));
+    }
 
     int bit_width = ci->params.at(id_BIT_WIDTH).as_int64();
 
@@ -590,7 +660,7 @@ void GowinPacker::pack_SP(CellInfo *ci, std::vector<std::unique_ptr<CellInfo>> &
         }
 
         // Some chips have faulty output registers
-        if (bit_width < 32 && gwu.need_BSRAM_OUTREG_fix()) {
+        if (bit_width < 16 && gwu.need_BSRAM_OUTREG_fix()) {
             bsram_fix_outreg(ci, bit_width, id_CE, id_OCE, id_CLK, id_RESET, id_DO, id_READ_MODE, new_cells);
         }
     }
@@ -641,6 +711,9 @@ void GowinPacker::pack_SP(CellInfo *ci, std::vector<std::unique_ptr<CellInfo>> &
         ci->connectPort(ctx->id("AD4"), gnd_net);
         ci->disconnectPort(ctx->id("ADB4"));
         ci->connectPort(ctx->id("ADB4"), vcc_net);
+    } else {
+        // not at 32/36 bits: AD4 and ADB4 select the half of the word
+        bsram_unused_ad_to_vcc(ci, "AD%d", bit_width);
     }
     bsram_rename_ports(ci, bit_width, "DI[%d]", "DI%d");
     bsram_rename_ports(ci, bit_width, "DO[%d]", "DO%d");
@@ -655,10 +728,10 @@ void GowinPacker::pack_bsram(void)
         if (ctx->verbose) {
             log_info(" pack %s\n", ci->type.c_str(ctx));
         }
-        switch (ci->type.hash()) {
+        switch (ci->type.index) {
         case ID_pROMX9: /* fallthrough */
         case ID_pROM:
-            pack_ROM(ci);
+            pack_ROM(ci, new_cells);
             ci->type = id_ROM;
             break;
         case ID_SDPX9B: /* fallthrough */

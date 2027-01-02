@@ -49,12 +49,12 @@ struct arc_key
                        : net_info->name < other.net_info->name;
     }
 
-    unsigned int hash() const
+    Hasher hash_into(Hasher h) const
     {
-        std::size_t seed = std::hash<NetInfo *>()(net_info);
-        seed ^= user_idx.hash() + 0x9e3779b9 + (seed << 6) + (seed >> 2);
-        seed ^= std::hash<int>()(phys_idx) + 0x9e3779b9 + (seed << 6) + (seed >> 2);
-        return seed;
+        h.eat(net_info);
+        h.hash32(user_idx.idx());
+        h.hash32(phys_idx);
+        return h;
     }
 };
 
@@ -739,8 +739,6 @@ struct Router1
 
         // bind resulting route (and maybe unroute other nets)
 
-        pool<WireId> unassign_wires = arc_to_wires[arc];
-
         WireId cursor = dst_wire;
         delay_t accumulated_path_delay = 0;
         delay_t last_path_delay_delta = 0;
@@ -1039,8 +1037,6 @@ struct Router1
 
         // bind resulting route (and maybe unroute other nets)
 
-        pool<WireId> unassign_wires = arc_to_wires[arc];
-
         WireId cursor = best_src;
 
         if (!net_info->wires.count(cursor)) {
@@ -1199,9 +1195,8 @@ bool router1(Context *ctx, const Router1Cfg &cfg)
                 last_arcs_with_ripup = router.arcs_with_ripup;
                 last_arcs_without_ripup = router.arcs_without_ripup;
                 ctx->yield();
-#ifndef NDEBUG
-                router.check();
-#endif
+                if (ctx->debug)
+                    router.check();
             }
 
             if (ctx->debug)
@@ -1288,6 +1283,10 @@ bool router1(Context *ctx, const Router1Cfg &cfg)
 #endif
 
         log_info("Checksum: 0x%08x\n", ctx->checksum());
+#ifdef ARCH_HIMBAECHEL
+        // The final report must include the drive_res * load_cap term of pip delays
+        ctx->set_fast_pip_delays(false);
+#endif
         timing_analysis(ctx, true /* slack_histogram */, true /* print_fmax */, true /* print_path */,
                         true /* warn_on_failure */, true /* update_results */);
 
@@ -1483,13 +1482,6 @@ bool Context::checkRoutedDesign() const
     }
 
     return true;
-}
-
-bool Context::getActualRouteDelay(WireId src_wire, WireId dst_wire, delay_t *delay, dict<WireId, PipId> *route,
-                                  bool useEstimate)
-{
-    // FIXME
-    return false;
 }
 
 NEXTPNR_NAMESPACE_END

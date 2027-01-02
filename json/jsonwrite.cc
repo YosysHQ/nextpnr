@@ -231,7 +231,7 @@ void write_context(std::ostream &f, Context *ctx)
 
 }; // End Namespace JsonWriter
 
-bool write_json_file(std::ostream &f, std::string &filename, Context *ctx)
+bool write_json_file(std::ostream &f, const std::string &filename, Context *ctx)
 {
     try {
         using namespace JsonWriter;

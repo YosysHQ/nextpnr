@@ -81,6 +81,12 @@ class Ecp5GlobalRouter
             return true;
         if ((user.cell->type.in(id_IOLOGIC, id_SIOLOGIC)) && (user.port == id_CLK))
             return true;
+        if (user.cell->type == id_DP16KD && user.port.in(id_CLKA, id_CLKB))
+            return true;
+        if (user.cell->type.in(id_MULT18X18D, id_ALU54B) && user.port.in(id_CLK0, id_CLK1, id_CLK2, id_CLK3))
+            return true;
+        if (user.cell->type == id_DQSBUFM && user.port == id_SCLK)
+            return true;
         return false;
     }
 
@@ -563,7 +569,7 @@ class Ecp5GlobalRouter
                 NPNR_ASSERT(clock != nullptr);
                 bool drives_fabric = false;
                 for (auto &usr : clock->users) {
-                    if (!is_clock_port(usr)) {
+                    if (!is_clock_port(usr) && !(usr.cell->type == id_EHXPLLL && usr.port == id_CLKI)) {
                         drives_fabric = true;
                         break;
                     }
@@ -571,10 +577,21 @@ class Ecp5GlobalRouter
                 int glbid;
                 if (drives_fabric) {
                     if (fab_globals.empty())
-                        continue;
+                        log_error("Unable to route global clock net '%s': all fabric-capable global resources are in "
+                                  "use.\n",
+                                  clock->name.c_str(ctx));
                     glbid = *(fab_globals.begin());
                 } else {
-                    glbid = *(all_globals.begin());
+                    // Preserve globals 0-7 for nets which need fabric/data connections. Clock-only nets can use
+                    // any global, so allocate them from 8-15 first and fall back to 0-7 only when necessary.
+                    auto clock_only_global = all_globals.lower_bound(8);
+                    if (clock_only_global != all_globals.end())
+                        glbid = *clock_only_global;
+                    else if (!all_globals.empty())
+                        glbid = *(all_globals.begin());
+                    else
+                        log_error("Unable to route global clock net '%s': all global resources are in use.\n",
+                                  clock->name.c_str(ctx));
                 }
                 all_globals.erase(glbid);
                 fab_globals.erase(glbid);

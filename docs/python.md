@@ -52,6 +52,7 @@ There is a dictionary `ctx.cells` that provides access to all of the cells in a 
  - `params`: a read-only dictionary of parameters on the cell
  - `attrs`: a read-only dictionary of attributes on the cell
  - `bel`: the Bel the cell is placed on
+ - `cluster`: the name of the placement cluster the cell is part of, or an empty string if it is not in a cluster
 
 Cells also have the following member functions:
  - `addInput(name)`: add a new input port with a given name

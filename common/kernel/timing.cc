@@ -492,9 +492,11 @@ void TimingAnalyser::identify_related_domains()
                 continue;
             }
 
-            // Compute delay from c1 to c2 and store it
+            // Store how much later c1 arrives than c2. Paths are looked up as
+            // (launch, capture), and the value is added to their delay: a late
+            // launch clock makes the path longer, a late capture clock shorter.
             auto driver = *common_drivers.begin();
-            auto delay = c2.second.at(driver) - c1.second.at(driver);
+            auto delay = c1.second.at(driver) - c2.second.at(driver);
             clock_delays[std::make_pair(c1.first, c2.first)] = delay;
         }
     }
@@ -1327,7 +1329,7 @@ CellInfo *TimingAnalyser::cell_info(const CellPortKey &key) { return ctx->cells.
 PortInfo &TimingAnalyser::port_info(const CellPortKey &key) { return ctx->cells.at(key.cell)->ports.at(key.port); }
 
 void timing_analysis(Context *ctx, bool print_slack_histogram, bool print_fmax, bool print_path, bool warn_on_failure,
-                     bool update_results)
+                     bool update_results, const std::string &prefix)
 {
     TimingAnalyser tmg(ctx);
     tmg.setup_only = false;
@@ -1335,7 +1337,7 @@ void timing_analysis(Context *ctx, bool print_slack_histogram, bool print_fmax, 
     tmg.setup(ctx->detailed_timing_report, print_slack_histogram, print_path || print_fmax);
 
     auto &result = tmg.get_timing_result();
-    ctx->log_timing_results(result, print_slack_histogram, print_fmax, print_path, warn_on_failure);
+    ctx->log_timing_results(result, print_slack_histogram, print_fmax, print_path, warn_on_failure, prefix);
 
     if (update_results)
         ctx->timing_result = result;

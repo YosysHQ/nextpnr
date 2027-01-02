@@ -111,6 +111,10 @@ inline bool is_pll(const CellInfo *cell) { return type_is_pll(cell->type); }
 inline bool type_is_adc(IdString cell_type) { return cell_type.in(id_ADC); }
 inline bool is_adc(const CellInfo *cell) { return type_is_adc(cell->type); }
 
+// Return true if a cell is a GW_JTAG
+inline bool type_is_gw_jtag(IdString cell_type) { return cell_type.in(id_GW_JTAG); }
+inline bool is_gw_jtag(const CellInfo *cell) { return type_is_gw_jtag(cell->type); }
+
 // Return true if a cell is a EMCU
 inline bool type_is_emcu(IdString cell_type) { return cell_type == id_EMCU; }
 inline bool is_emcu(const CellInfo *cell) { return type_is_emcu(cell->type); }
@@ -249,6 +253,8 @@ NPNR_PACKED_STRUCT(struct Extra_chip_data_POD {
     static constexpr int32_t HAS_5A_DSP = 16384;
     static constexpr int32_t NEED_BSRAM_DP_CE_FIX = 32768;
     static constexpr int32_t HAS_5A_HCLK = 65536;
+    static constexpr int32_t HAS_EMPTY_QUADRANT = 131072;
+    static constexpr int32_t HAS_5A_IDES = 262144;
 });
 
 } // namespace
@@ -299,6 +305,7 @@ enum
     PINCFG_Z = 400,
 
     ADC_Z = 401,
+    GW_JTAG_Z = 402,
 
     // The two least significant bits encode Z for 9-bit adders and
     // multipliers, if they are equal to 0, then we get Z of their common
@@ -363,7 +370,7 @@ enum
     MULTADDALU12X12_Z = 642,
     MULTALU27X18_Z = 643,
 };
-}
+} // namespace BelZ
 
 NEXTPNR_NAMESPACE_END
 #endif

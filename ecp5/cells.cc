@@ -165,6 +165,8 @@ std::unique_ptr<CellInfo> create_ecp5_cell(Context *ctx, IdString type, std::str
     } else if (type == id_TRELLIS_ECLKBUF) {
         new_cell->addInput(id_ECLKI);
         new_cell->addOutput(id_ECLKO);
+    } else if (type.in(id_VCC, id_GND)) {
+        new_cell->addOutput(id_F);
     } else {
         log_error("unable to create ECP5 cell of type %s", type.c_str(ctx));
     }
@@ -199,7 +201,7 @@ void lut_to_comb(Context *ctx, CellInfo *lut)
 void dram_to_ramw_split(Context *ctx, CellInfo *ram, CellInfo *ramw)
 {
     if (ramw->hierpath == IdString())
-        ramw->hierpath = ramw->hierpath;
+        ramw->hierpath = ram->hierpath;
     ram->movePortTo(ctx->id("WAD[0]"), ramw, id_D0);
     ram->movePortTo(ctx->id("WAD[1]"), ramw, id_B0);
     ram->movePortTo(ctx->id("WAD[2]"), ramw, id_C0);

@@ -719,6 +719,7 @@ def main():
 
     for package in packages:
         import_package(ch, package, bels, tilegrid)
+    ch.add_partnumber(args.device, package="FF-1760", speed_grade="DEFAULT")
 
     ch.write_bba(args.bba)
 

@@ -3,7 +3,7 @@ from .bba import BBAWriter
 from enum import Enum
 from typing import Optional
 import abc
-import struct, hashlib
+from array import array
 
 """
 This provides a semi-flattened routing graph that is built into a deduplicated one.
@@ -88,6 +88,7 @@ class BelPin(BBAStruct):
 
 BEL_FLAG_GLOBAL = 0x01
 BEL_FLAG_HIDDEN = 0x02
+BEL_FLAG_PKGPIN = 0x04
 
 @dataclass
 class BelData(BBAStruct):
@@ -253,7 +254,7 @@ class TileType(BBAStruct):
     wires: list[TileWireData] = field(default_factory=list)
     groups: list[GroupData] = field(default_factory=list)
 
-    _wire2idx: dict[IdString, int] = field(default_factory=dict)
+    _wire2idx: dict[str, int] = field(default_factory=dict)
     _group2idx: dict[IdString, int] = field(default_factory=dict)
 
     extra_data: object = None
@@ -269,7 +270,7 @@ class TileType(BBAStruct):
     def add_bel_pin(self, bel: BelData, pin: str, wire: str, dir: PinType):
         # Add a pin with associated wire to a bel. The wire should exist already.
         pin_id = self.strs.id(pin)
-        wire_idx = self._wire2idx[self.strs.id(wire)]
+        wire_idx = self._wire2idx[wire]
         bel.pins.append(BelPin(pin_id, wire_idx, dir))
         self.wires[wire_idx].bel_pins.append(BelPinRef(bel.index, pin_id))
 
@@ -283,13 +284,13 @@ class TileType(BBAStruct):
             wire_type=self.strs.id(type),
             gfx_wire_id=gfx_wire_id,
             const_value=self.strs.id(const_value))
-        self._wire2idx[wire.name] = wire.index
+        self._wire2idx[name] = wire.index
         self.wires.append(wire)
         return wire
     def create_pip(self, src: str, dst: str, timing_class: str=""):
         # Create a pip between two tile wires in the tile type. Both wires should exist already.
-        src_idx = self._wire2idx[self.strs.id(src)]
-        dst_idx = self._wire2idx[self.strs.id(dst)]
+        src_idx = self._wire2idx[src]
+        dst_idx = self._wire2idx[dst]
         pip = PipData(index=len(self.pips), src_wire=src_idx, dst_wire=dst_idx,
             timing_idx=self.tmg.pip_class_idx(timing_class))
         self.wires[src_idx].pips_downhill.append(pip.index)
@@ -318,10 +319,10 @@ class TileType(BBAStruct):
         self.groups[group_idx].group_groups.append(sub_group.index)
     def has_wire(self, wire: str):
         # Check if a wire has already been created
-        return self.strs.id(wire) in self._wire2idx
+        return wire in self._wire2idx
     def set_wire_type(self, wire: str, type: str):
         # wire type change
-        self.wires[self._wire2idx[self.strs.id(wire)]].wire_type = self.strs.id(type)
+        self.wires[self._wire2idx[wire]].wire_type = self.strs.id(type)
     def serialise_lists(self, context: str, bba: BBAWriter):
         # list children of members
         for i, bel in enumerate(self.bels):
@@ -375,10 +376,7 @@ class NodeShape(BBAStruct):
     timing_index: int = -1
 
     def key(self):
-        m = hashlib.md5()
-        m.update(struct.pack("h"*len(self.wires), *self.wires))
-        m.update(struct.pack("i", self.timing_index))
-        return m.digest()
+        return (tuple(self.wires), self.timing_index)
 
     def serialise_lists(self, context: str, bba: BBAWriter):
         bba.label(f"{context}_wires")
@@ -395,34 +393,22 @@ MODE_IS_ROOT = 0x7001
 MODE_ROW_CONST = 0x7002
 MODE_GLB_CONST = 0x7003
 
-@dataclass
-class RelNodeRef(BBAStruct):
-    dx_mode: int = MODE_TILE_WIRE
-    dy: int = 0
-    wire: int = 0
-    def serialise_lists(self, context: str, bba: BBAWriter):
-        pass
-    def serialise(self, context: str, bba: BBAWriter):
-        bba.u16(self.dx_mode)
-        bba.u16(self.dy)
-        bba.u16(self.wire)
+NODE_REF_CHUNK_SIZE = 16
+NODE_REF_EMPTY_CHUNK = array('h', (MODE_TILE_WIRE, 0, 0) * NODE_REF_CHUNK_SIZE)
 
 @dataclass
 class TileRoutingShape(BBAStruct):
-    wire_to_node: list[int] = field(default_factory=list)
+    wire_to_node: array = field(default_factory=lambda: array('h'))
+    chunks: list[int] = field(default_factory=list)
     def key(self):
-        m = hashlib.md5()
-        m.update(struct.pack("h"*len(self.wire_to_node), *self.wire_to_node))
-        return m.digest()
+        return tuple(self.chunks)
 
     def serialise_lists(self, context: str, bba: BBAWriter):
         bba.label(f"{context}_w2n")
-        for x in self.wire_to_node:
-            bba.u16(x)
-        if len(self.wire_to_node) % 2 != 0:
-            bba.u16(0) # alignment
+        for c in self.chunks:
+            bba.ref(f"node_ref_chunk{c}")
     def serialise(self, context: str, bba: BBAWriter):
-        bba.slice(f"{context}_w2n", len(self.wire_to_node)//3)
+        bba.slice(f"{context}_w2n", len(self.chunks))
         bba.u32(-1) # timing index
 
 @dataclass
@@ -481,6 +467,21 @@ class PadInfo(BBAStruct):
             bba.ref(f"{context}_extra_data")
         else:
             bba.u32(0)
+
+@dataclass
+class Partnumber(BBAStruct):
+    name: str
+    package: str = ""
+    speed_grade: str = ""
+    device: str = ""
+
+    def serialise_lists(self, context: str, bba: BBAWriter):
+        pass
+    def serialise(self, context: str, bba: BBAWriter):
+        bba.str(self.name)
+        bba.str(self.package)
+        bba.str(self.speed_grade)
+        bba.str(self.device)
 
 @dataclass
 class PackageInfo(BBAStruct):
@@ -551,8 +552,8 @@ class NodeTiming(BBAStruct):
     def serialise_lists(self, context: str, bba: BBAWriter):
         pass
     def serialise(self, context: str, bba: BBAWriter):
-        self.res.serialise(context, bba)
         self.cap.serialise(context, bba)
+        self.res.serialise(context, bba)
         self.delay.serialise(context, bba)
 
 @dataclass
@@ -785,7 +786,10 @@ class Chip:
         self.node_shape_idx = dict()
         self.tile_shapes = []
         self.tile_shapes_idx = dict()
+        self.node_ref_chunks = []
+        self.node_ref_chunks_idx = dict()
         self.packages = []
+        self.partnumbers = []
         self.extra_data = None
         self.timing = TimingPool(self.strs)
         self.gfx_wire_ids = dict()
@@ -820,8 +824,7 @@ class Chip:
             if isinstance(w.wire, int):
                 wire_index = w.wire
             else:
-                wire_id = w.wire if w.wire is IdString else self.strs.id(w.wire)
-                wire_index = self.tile_type_at(w.x, w.y)._wire2idx[wire_id]
+                wire_index = self.tile_type_at(w.x, w.y)._wire2idx[w.wire]
             shape.wires += [w.x-x0, w.y-y0, wire_index]
         # deduplicate node shapes
         key = shape.key()
@@ -835,9 +838,9 @@ class Chip:
         for i, w in enumerate(wires):
             inst = self.tiles[w.y][w.x]
             wire_idx = shape.wires[i*3+2]
-            # make sure there's actually enough space; first
+            # make sure there's actually enough space, growing by whole chunks so they need no padding
             while 3*wire_idx >= len(inst.shape.wire_to_node):
-                inst.shape.wire_to_node += [MODE_TILE_WIRE, 0, 0]
+                inst.shape.wire_to_node.extend(NODE_REF_EMPTY_CHUNK)
             if i == 0:
                 # root of the node. we don't need to back-reference anything because the node is based here
                 # so we re-use the structure to store the index of the node shape, instead
@@ -859,19 +862,38 @@ class Chip:
         print("Deduplicating tile shapes...")
         for row in self.tiles:
             for tile in row:
+                self.split_tile_shape(tile.shape)
                 key = tile.shape.key()
                 if key in self.tile_shapes_idx:
                     tile.shape_idx = self.tile_shapes_idx[key]
+                    tile.shape = self.tile_shapes[tile.shape_idx]
                 else:
                     tile.shape_idx = len(self.tile_shapes)
                     self.tile_shapes.append(tile.shape)
                     self.tile_shapes_idx[key] = tile.shape_idx
         print(f"{len(self.tile_shapes)} unique tile routing shapes")
+        print(f"{len(self.node_ref_chunks)} unique node reference chunks")
+
+    def split_tile_shape(self, shape: TileRoutingShape):
+        # split the wire to node mapping into fixed size chunks, shared between all tile shapes
+        size = 3 * NODE_REF_CHUNK_SIZE
+        for i in range(0, len(shape.wire_to_node), size):
+            chunk = tuple(shape.wire_to_node[i:i+size])
+            if chunk not in self.node_ref_chunks_idx:
+                self.node_ref_chunks_idx[chunk] = len(self.node_ref_chunks)
+                self.node_ref_chunks.append(chunk)
+            shape.chunks.append(self.node_ref_chunks_idx[chunk])
+        # no longer needed once split into chunks
+        shape.wire_to_node = None
 
     def create_package(self, name: str):
         pkg = PackageInfo(self.strs, self.strs.id(name))
         self.packages.append(pkg)
         return pkg
+
+    def add_partnumber(self, name: str, package: str = "", speed_grade: str = "", device: str = ""):
+        # a part number that can be passed as --device, selecting package and speed grade in this chipdb
+        self.partnumbers.append(Partnumber(name, package, speed_grade, device))
 
     def serialise(self, bba: BBAWriter):
         self.flatten_tile_shapes()
@@ -905,6 +927,10 @@ class Chip:
         bba.label(f"tile_shapes")
         for i, tsh in enumerate(self.tile_shapes):
             tsh.serialise(f"tshp{i}", bba)
+        for i, chunk in enumerate(self.node_ref_chunks):
+            bba.label(f"node_ref_chunk{i}")
+            for x in chunk:
+                bba.u16(x)
         bba.label(f"packages")
         for i, pkg in enumerate(self.packages):
             pkg.serialise(f"pkg{i}", bba)
@@ -917,10 +943,13 @@ class Chip:
             sg.serialise(f"sg{i}", bba)
         bba.label(f"constids")
         self.strs.serialise(f"constids", bba)
+        bba.label(f"partnumbers")
+        for i, pn in enumerate(self.partnumbers):
+            pn.serialise(f"pn{i}", bba)
 
         bba.label("chip_info")
         bba.u32(0x00ca7ca7) # magic
-        bba.u32(6) # version
+        bba.u32(9) # version
         bba.u32(self.width)
         bba.u32(self.height)
 
@@ -936,6 +965,8 @@ class Chip:
         bba.slice("packages", len(self.packages))
         # speed grades: not yet used
         bba.slice("speed_grades", len(self.timing.speed_grades))
+        # part numbers
+        bba.slice("partnumbers", len(self.partnumbers))
         # db-defined constids
         bba.ref("constids")
         # extra data

@@ -45,6 +45,7 @@ NPNR_PACKED_STRUCT(struct BelDataPOD {
     uint32_t flags;
     static constexpr uint32_t FLAG_GLOBAL = 0x01;
     static constexpr uint32_t FLAG_HIDDEN = 0x02;
+    static constexpr uint32_t FLAG_PKGPIN = 0x04;
 
     // These are really 64-bits of general data, with some names intended to be vaguely helpful...
     int32_t site;
@@ -128,8 +129,13 @@ NPNR_PACKED_STRUCT(struct RelNodeRefPOD {
     uint16_t wire;   // normally, node index in tile (x+dx, y+dy)
 });
 
+static constexpr int32_t NODE_REF_CHUNK_BITS = 4;
+static constexpr int32_t NODE_REF_CHUNK_SIZE = 1 << NODE_REF_CHUNK_BITS;
+
+NPNR_PACKED_STRUCT(struct NodeRefChunkPOD { RelNodeRefPOD refs[NODE_REF_CHUNK_SIZE]; });
+
 NPNR_PACKED_STRUCT(struct TileRoutingShapePOD {
-    RelSlice<RelNodeRefPOD> wire_to_node;
+    RelSlice<RelPtr<NodeRefChunkPOD>> wire_to_node_chunks;
     int32_t timing_index;
 });
 
@@ -218,10 +224,19 @@ NPNR_PACKED_STRUCT(struct SpeedGradePOD {
     RelPtr<uint8_t> extra_data;
 });
 
+NPNR_PACKED_STRUCT(struct PartnumberPOD {
+    RelPtr<char> name;
+    RelPtr<char> package;
+    RelPtr<char> speed_grade;
+    RelPtr<char> device;
+});
+
 NPNR_PACKED_STRUCT(struct ConstIDDataPOD {
     int32_t known_id_count;
     RelSlice<RelPtr<char>> bba_ids;
 });
+
+static constexpr int32_t database_version = 9;
 
 NPNR_PACKED_STRUCT(struct ChipInfoPOD {
     int32_t magic;
@@ -239,6 +254,7 @@ NPNR_PACKED_STRUCT(struct ChipInfoPOD {
 
     RelSlice<PackageInfoPOD> packages;
     RelSlice<SpeedGradePOD> speed_grades;
+    RelSlice<PartnumberPOD> partnumbers;
 
     RelPtr<ConstIDDataPOD> extra_constids;
 

@@ -44,7 +44,7 @@
 NEXTPNR_NAMESPACE_BEGIN
 
 FPGAViewWidget::FPGAViewWidget(QWidget *parent)
-        : QOpenGLWidget(parent), movieSaving(false), ctx_(nullptr), paintTimer_(this), lineShader_(this), zoom_(10.0f),
+        : QOpenGLWidget(parent), movieSaving(false), ctx_(nullptr), movieTimer_(this), lineShader_(this), zoom_(10.0f),
           rendererArgs_(new FPGAViewWidget::RendererArgs), rendererData_(new FPGAViewWidget::RendererData)
 {
     colors_.background = QColor("#000000");
@@ -68,8 +68,8 @@ FPGAViewWidget::FPGAViewWidget(QWidget *parent)
     rendererArgs_->gridChanged = false;
     rendererArgs_->zoomOutbound = true;
 
-    connect(&paintTimer_, SIGNAL(timeout()), this, SLOT(update()));
-    paintTimer_.start(1000 / 20); // paint GL 20 times per second
+    connect(this, SIGNAL(repaintNeeded()), this, SLOT(update()));
+    connect(&movieTimer_, SIGNAL(timeout()), this, SLOT(update()));
 
     renderRunner_ = std::unique_ptr<PeriodicRunner>(new PeriodicRunner(this, [this] { renderLines(); }));
     renderRunner_->start();
@@ -84,13 +84,39 @@ FPGAViewWidget::FPGAViewWidget(QWidget *parent)
 
 FPGAViewWidget::~FPGAViewWidget() {}
 
+void FPGAViewWidget::stopRenderer()
+{
+    renderRunner_->stop();
+    ctx_ = nullptr;
+}
+
 void FPGAViewWidget::newContext(Context *ctx)
 {
+    renderRunner_->stop();
     ctx_ = ctx;
+    {
+        QMutexLocker lock(&rendererDataLock_);
+        rendererData_->qt.reset();
+        auto clear = [](LineShaderData &data) {
+            data.clear();
+            data.last_render++;
+        };
+        clear(rendererData_->gfxGrid);
+        for (auto &data : rendererData_->gfxByStyle)
+            clear(data);
+        clear(rendererData_->gfxSelected);
+        clear(rendererData_->gfxHovered);
+        for (auto &data : rendererData_->gfxHighlighted)
+            clear(data);
+    }
+    update();
+    renderRunner_->start();
     {
         QMutexLocker lock(&rendererArgsLock_);
 
         rendererArgs_->gridChanged = true;
+        rendererArgs_->hoveredDecal = DecalXY();
+        rendererArgs_->hintText = "";
     }
     onSelectedArchItem(std::vector<DecalXY>(), false);
     for (int i = 0; i < 8; i++)
@@ -495,24 +521,32 @@ void FPGAViewWidget::renderLines(void)
         // Draw Bels.
         if (displayBel_) {
             for (auto const &decal : belDecals) {
+                if (QThread::currentThread()->isInterruptionRequested())
+                    return;
                 renderArchDecal(data->gfxByStyle, data->bbGlobal, decal.first);
             }
         }
         // Draw Wires.
         if (displayWire_) {
             for (auto const &decal : wireDecals) {
+                if (QThread::currentThread()->isInterruptionRequested())
+                    return;
                 renderArchDecal(data->gfxByStyle, data->bbGlobal, decal.first);
             }
         }
         // Draw Pips.
         if (displayPip_) {
             for (auto const &decal : pipDecals) {
+                if (QThread::currentThread()->isInterruptionRequested())
+                    return;
                 renderArchDecal(data->gfxByStyle, data->bbGlobal, decal.first);
             }
         }
         // Draw Groups.
         if (displayGroup_) {
             for (auto const &decal : groupDecals) {
+                if (QThread::currentThread()->isInterruptionRequested())
+                    return;
                 renderArchDecal(data->gfxByStyle, data->bbGlobal, decal.first);
             }
         }
@@ -623,6 +657,8 @@ void FPGAViewWidget::renderLines(void)
             rendererArgs_->zoomOutbound = false;
         }
     }
+    if (decalsChanged || gridChanged || highlightedOrSelectedChanged)
+        Q_EMIT repaintNeeded();
 }
 
 void FPGAViewWidget::movieStart(QString dir, long frameSkip, bool skipSame)
@@ -635,12 +671,14 @@ void FPGAViewWidget::movieStart(QString dir, long frameSkip, bool skipSame)
     movieCounter = 0;
     currentFrameSkip = frameSkip;
     movieSaving = true;
+    movieTimer_.start(1000 / 20); // 20 fps
 }
 
 void FPGAViewWidget::movieStop()
 {
     QMutexLocker locker(&rendererArgsLock_);
     movieSaving = false;
+    movieTimer_.stop();
 }
 
 void FPGAViewWidget::onSelectedArchItem(std::vector<DecalXY> decals, bool keep)
@@ -940,6 +978,7 @@ void FPGAViewWidget::zoomOutbound()
         zoomToBB(rendererData_->bbGlobal, 1.0f, false);
         zoomFar_ = zoom_;
     }
+    Q_EMIT repaintNeeded();
 }
 
 void FPGAViewWidget::leaveEvent(QEvent *event)

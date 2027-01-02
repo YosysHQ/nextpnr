@@ -50,6 +50,11 @@ bool XilinxImpl::xc7_logic_tile_valid(IdString tile_type, const LogicTileStatus 
     if (lts.cells[(3 << 4) | BEL_5LUT] != nullptr && get_tags(lts.cells[(3 << 4) | BEL_5LUT])->lut.is_memory)
         small_memory = true;
     NetInfo *wclk = nullptr;
+    bool wclk_inv = false;
+    // The SLICEM write enable (WEMUX_OUT) is a single per-slice signal shared
+    // by all LUTRAM WE and SRL CE pins, exactly like the shared write clock.
+    NetInfo *we = nullptr;
+    bool we_seen = false;
     // Check eight-tiles (mostly LUT-related validity)
     for (int i = 0; i < 8; i++) {
         if (lts.eights[i].dirty) {
@@ -70,9 +75,17 @@ bool XilinxImpl::xc7_logic_tile_valid(IdString tile_type, const LogicTileStatus 
                     return false;
                 }
                 if (lut6->lut.is_memory || lut6->lut.is_srl) {
-                    if (wclk == nullptr)
+                    if (wclk == nullptr) {
                         wclk = lut6->lut.wclk;
-                    else if (lut6->lut.wclk != wclk) {
+                        wclk_inv = lut6->lut.wclk_inv;
+                    } else if (lut6->lut.wclk != wclk || lut6->lut.wclk_inv != wclk_inv) {
+                        DBG();
+                        return false;
+                    }
+                    if (!we_seen) {
+                        we_seen = true;
+                        we = lut6->lut.we;
+                    } else if (lut6->lut.we != we) {
                         DBG();
                         return false;
                     }
@@ -111,10 +124,18 @@ bool XilinxImpl::xc7_logic_tile_valid(IdString tile_type, const LogicTileStatus 
                     DBG();
                     return false; // Memory and SRLs only valid in SLICEMs
                 }
-                if (lut5->lut.is_srl) {
-                    if (wclk == nullptr)
+                if (lut5->lut.is_memory || lut5->lut.is_srl) {
+                    if (wclk == nullptr) {
                         wclk = lut5->lut.wclk;
-                    else if (lut5->lut.wclk != wclk) {
+                        wclk_inv = lut5->lut.wclk_inv;
+                    } else if (lut5->lut.wclk != wclk || lut5->lut.wclk_inv != wclk_inv) {
+                        DBG();
+                        return false;
+                    }
+                    if (!we_seen) {
+                        we_seen = true;
+                        we = lut5->lut.we;
+                    } else if (lut5->lut.we != we) {
                         DBG();
                         return false;
                     }
@@ -282,6 +303,7 @@ bool XilinxImpl::xc7_logic_tile_valid(IdString tile_type, const LogicTileStatus 
                             continue;
                         if (lut->lut.wclk != nullptr) {
                             wclk = lut->lut.wclk;
+                            wclk_inv = lut->lut.wclk_inv;
                             break;
                         }
                     }
@@ -329,13 +351,14 @@ bool XilinxImpl::xc7_logic_tile_valid(IdString tile_type, const LogicTileStatus 
                         }
                     } else {
                         clk = ff->ff.clk;
-                        if (i == 0 && wclk != nullptr && clk != wclk) {
+                        clkinv = ff->ff.is_clkinv;
+
+                        if (i == 0 && wclk != nullptr && (clk != wclk || clkinv != wclk_inv)) {
                             DBG();
                             return false;
                         }
                         sr = ff->ff.sr;
                         ce = ff->ff.ce;
-                        clkinv = ff->ff.is_clkinv;
                         srinv = ff->ff.is_srinv;
                         islatch = ff->ff.is_latch;
                         ffsync = ff->ff.ffsync;
@@ -599,7 +622,7 @@ void XilinxImpl::fixup_routing()
                     auto &orig_attr = lut6->attrs[ctx->idf("X_ORIG_PORT_%s", p.c_str(ctx))].str;
                     bool first = true;
                     for (auto &nc : new_connections.at(p)) {
-                        orig_attr += orig_ports_l6[nc] + (first ? "" : " ");
+                        orig_attr += (first ? "" : " ") + orig_ports_l6[nc];
                         first = false;
                     }
                     if (orig_attr.empty())
@@ -614,7 +637,7 @@ void XilinxImpl::fixup_routing()
                     auto &orig_attr = lut5->attrs[ctx->idf("X_ORIG_PORT_%s", p.c_str(ctx))].str;
                     bool first = true;
                     for (auto &nc : new_connections.at(p)) {
-                        orig_attr += orig_ports_l5[nc] + (first ? "" : " ");
+                        orig_attr += (first ? "" : " ") + orig_ports_l5[nc];
                         first = false;
                     }
                     if (orig_attr.empty())

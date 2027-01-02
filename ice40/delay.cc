@@ -23,81 +23,6 @@
 
 NEXTPNR_NAMESPACE_BEGIN
 
-#define NUM_FUZZ_ROUTES 100000
-
-void ice40DelayFuzzerMain(Context *ctx)
-{
-    std::vector<WireId> srcWires, dstWires;
-
-    for (int i = 0; i < int(ctx->chip_info->wire_data.size()); i++) {
-        WireId wire;
-        wire.index = i;
-
-        switch (ctx->chip_info->wire_data[i].type) {
-        case WireInfoPOD::WIRE_TYPE_LUTFF_OUT:
-            srcWires.push_back(wire);
-            break;
-
-        case WireInfoPOD::WIRE_TYPE_LUTFF_IN_LUT:
-            dstWires.push_back(wire);
-            break;
-
-        default:
-            break;
-        }
-    }
-
-    ctx->shuffle(srcWires);
-    ctx->shuffle(dstWires);
-
-    int index = 0;
-    int cnt = 0;
-
-    while (cnt < NUM_FUZZ_ROUTES) {
-        if (index >= int(srcWires.size()) || index >= int(dstWires.size())) {
-            index = 0;
-            ctx->shuffle(srcWires);
-            ctx->shuffle(dstWires);
-        }
-
-        WireId src = srcWires[index];
-        WireId dst = dstWires[index++];
-        dict<WireId, PipId> route;
-
-#if NUM_FUZZ_ROUTES <= 1000
-        if (!ctx->getActualRouteDelay(src, dst, nullptr, &route, false))
-            continue;
-#else
-        if (!ctx->getActualRouteDelay(src, dst, nullptr, &route, true))
-            continue;
-#endif
-
-        WireId cursor = dst;
-        delay_t delay = 0;
-
-        while (1) {
-            delay += ctx->getWireDelay(cursor).maxDelay();
-
-            printf("%s %d %d %s %s %d %d\n", cursor == dst ? "dst" : "src",
-                   int(ctx->chip_info->wire_data[cursor.index].x), int(ctx->chip_info->wire_data[cursor.index].y),
-                   ctx->getWireType(cursor).c_str(ctx), ctx->nameOfWire(cursor), int(delay),
-                   int(ctx->estimateDelay(cursor, dst)));
-
-            if (cursor == src)
-                break;
-
-            PipId pip = route.at(cursor);
-            delay += ctx->getPipDelay(pip).maxDelay();
-            cursor = ctx->getPipSrcWire(pip);
-        }
-
-        cnt++;
-
-        if (cnt % 100 == 0)
-            fprintf(stderr, "Fuzzed %d arcs.\n", cnt);
-    }
-}
-
 namespace {
 
 struct model_params_t
@@ -188,20 +113,18 @@ delay_t Arch::estimateDelay(WireId src, WireId dst) const
     return v;
 }
 
-delay_t Arch::predictDelay(BelId src_bel, IdString src_pin, BelId dst_bel, IdString dst_pin) const
+delay_t Arch::predictDelay(Loc src_loc, IdString src_pin, Loc dst_loc, IdString dst_pin) const
 {
     NPNR_UNUSED(dst_pin);
-    auto driver_loc = getBelLocation(src_bel);
-    auto sink_loc = getBelLocation(dst_bel);
 
     if (src_pin == id_COUT) {
-        if (driver_loc.y == sink_loc.y)
+        if (src_loc.y == dst_loc.y)
             return 0;
         return 250;
     }
 
-    int dx = abs(sink_loc.x - driver_loc.x);
-    int dy = abs(sink_loc.y - driver_loc.y);
+    int dx = abs(dst_loc.x - src_loc.x);
+    int dy = abs(dst_loc.y - src_loc.y);
 
     const model_params_t &p = model_params_t::get(args);
 

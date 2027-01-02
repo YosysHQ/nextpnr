@@ -61,17 +61,25 @@ struct PlacerStaticCfg
     int hpwl_scale_x = 1;
     int hpwl_scale_y = 1;
     bool timing_driven = false;
-    // for calculating timing estimates based on distance
-    // estimate = c + mx*dx + my * dy
-    delay_t timing_c = 100, timing_mx = 100, timing_my = 100;
     // groups of cells that should be placed together.
     // groups < logic_groups are logic like LUTs and FFs, further groups for BRAM/DSP/misc
     std::vector<StaticCellGroupCfg> cell_groups;
     int logic_groups = 2;
 
+    // allow chains to ripup other chains during legalisation
+    bool chainRipup = false;
+
+    // also use dark nodes in logic groups (useful for arches with notches)
+    bool logic_dark_nodes = false;
+
     // this is an optional callback to override the area of a cell e.g. based on configuration
     std::function<std::optional<StaticRect>(Context *, const CellInfo *)> get_cell_area_override =
             [](Context *, const CellInfo *) { return std::optional<StaticRect>{}; };
+
+    // override the starting radius for legalisation (e.g. for rare cells like large RAMs)
+    dict<IdString, int> radius_override;
+
+    bool parallelRefine;
 };
 
 extern bool placer_static(Context *ctx, PlacerStaticCfg cfg);

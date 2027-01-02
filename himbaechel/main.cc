@@ -51,6 +51,7 @@ po::options_description HimbaechelCommandHandler::getArchOptions()
     specific.add_options()("device", po::value<std::string>(), "name of device to use");
     specific.add_options()("chipdb", po::value<std::string>(), "override path to chip database file");
     specific.add_options()("list-uarch", "list included uarches");
+    specific.add_options()("list-devices", "list all supported device names");
     specific.add_options()("vopt,o", po::value<std::vector<std::string>>(),
                            "options to pass to the himbächel uarch (use help as argument to get more info)");
 
@@ -74,9 +75,31 @@ std::unique_ptr<Context> HimbaechelCommandHandler::createContext(dict<std::strin
         log_info("Supported uarches: %s\n", uarches.c_str());
         exit(0);
     }
-    if (!vm.count("device"))
+    if (vm.count("list-devices")) {
+        for (auto arch = HimbaechelArch::list_head; arch; arch = arch->list_next) {
+            log_info("Supported devices for uarch '%s':\n", arch->name.c_str());
+            for (const auto &device : arch->getDevices())
+                log("    %s\n", device.c_str());
+        }
+        exit(0);
+    }
+    if (vm.count("device")) {
+        chipArgs.device = vm["device"].as<std::string>();
+    } else if (vm.count("gui")) {
+        for (auto arch = HimbaechelArch::list_head; arch && chipArgs.device.empty(); arch = arch->list_next) {
+            std::set<std::string> devices = arch->getDevices();
+            if (devices.empty())
+                continue;
+            chipArgs.device = *devices.begin();
+            std::map<std::string, std::string> found = find_partnumber(arch->name, chipArgs.device);
+            if (found.size() > 1)
+                chipArgs.chipdb_override = proc_share_dirname() + "himbaechel/" + found.begin()->first;
+        }
+        if (chipArgs.device.empty())
+            log_error("no devices found, device must be specified\n");
+    } else {
         log_error("device must be specified\n");
-    chipArgs.device = vm["device"].as<std::string>();
+    }
 
     if (vm.count("chipdb")) {
         chipArgs.chipdb_override = vm["chipdb"].as<std::string>();

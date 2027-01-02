@@ -64,11 +64,10 @@ void Worker::pack()
     }
 }
 
-void Worker::place(bool timing_driven)
+void Worker::place()
 {
     Q_EMIT taskStarted();
     try {
-        ctx->settings[ctx->id("timing_driven")] = std::to_string(timing_driven);
         Q_EMIT place_finished(ctx->place());
     } catch (WorkerInterruptionRequested) {
         Q_EMIT taskCanceled();

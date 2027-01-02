@@ -14,9 +14,14 @@
 
 #include <algorithm>
 #include <array>
-#include <cstdint>
+#include <atomic>
+#include <optional>
 #include <stdexcept>
+#include <stdint.h>
+#include <string.h>
 #include <string>
+#include <type_traits>
+#include <variant>
 #include <vector>
 
 #include "nextpnr_assertions.h"
@@ -24,19 +29,44 @@
 
 NEXTPNR_NAMESPACE_BEGIN
 
+/**
+ * HASHING
+ *
+ * Also refer to yosys' docs/source/yosys_internals/hashing.rst
+ *
+ * The Hasher knows how to hash 32 and 64-bit integers. That's it.
+ * In the future, it could be expanded to do vectors with SIMD.
+ *
+ * The Hasher doesn't know how to hash common standard containers
+ * and compositions. However, hashlib provides centralized wrappers.
+ *
+ * Hashlib doesn't know how to hash silly Yosys-specific types.
+ * Hashlib doesn't depend on Yosys and can be used standalone.
+ * Please don't use hashlib standalone for new projects.
+ * Never directly include kernel/hashlib.h in Yosys code.
+ * Instead include kernel/yosys_common.h
+ *
+ * The hash_ops type is now always left to its default value, derived
+ * from templated functions through SFINAE. Providing custom ops is
+ * still supported.
+ *
+ * HASH TABLES
+ *
+ * We implement associative data structures with separate chaining.
+ * Linked lists use integers into the indirection hashtable array
+ * instead of pointers.
+ */
+
+#if defined(__GNUC__) || defined(__clang__)
+#define HASHLIB_ATTRIBUTE_WARN_UNUSED __attribute__((warn_unused))
+#else
+#define HASHLIB_ATTRIBUTE_WARN_UNUSED
+#endif
+
 const int hashtable_size_trigger = 2;
 const int hashtable_size_factor = 3;
 
-// Cantor pairing function for two non-negative integers
-// https://en.wikipedia.org/wiki/Pairing_function
-inline unsigned int mkhash(unsigned int a, unsigned int b) { return (a * a + 3 * a + 2 * a * b + b + b * b) / 2; }
-
-// traditionally 5381 is used as starting value for the djb2 hash
-const unsigned int mkhash_init = 5381;
-
-// The ADD version of DJB2
-// (use this version for cache locality in b)
-inline unsigned int mkhash_add(unsigned int a, unsigned int b) { return ((a << 5) + a) + b; }
+template <typename T> struct hash_ops;
 
 inline unsigned int mkhash_xorshift(unsigned int a)
 {
@@ -49,154 +79,292 @@ inline unsigned int mkhash_xorshift(unsigned int a)
         a ^= a >> 7;
         a ^= a << 17;
     } else
-        NPNR_ASSERT_FALSE("mkhash_xorshift() only implemented for 32 bit and 64 bit ints");
+        throw std::runtime_error("mkhash_xorshift() only implemented for 32 bit and 64 bit ints");
     return a;
 }
+
+class HasherDJB32
+{
+  public:
+    using hash_t = uint32_t;
+
+    HasherDJB32()
+    {
+        // traditionally 5381 is used as starting value for the djb2 hash
+        state = 5381;
+    }
+
+  private:
+    uint32_t state;
+    // The XOR version of DJB2
+    [[nodiscard]]
+    static uint32_t djb2_xor(uint32_t a, uint32_t b)
+    {
+        uint32_t hash = ((a << 5) + a) ^ b;
+        return hash;
+    }
+
+  public:
+    void hash32(uint32_t i)
+    {
+        state = djb2_xor(i, state);
+        state = mkhash_xorshift(state);
+        return;
+    }
+    void hash64(uint64_t i)
+    {
+        state = djb2_xor((uint32_t)(i & 0xFFFFFFFFULL), state);
+        state = djb2_xor((uint32_t)(i >> 32ULL), state);
+        state = mkhash_xorshift(state);
+        return;
+    }
+    [[nodiscard]]
+    hash_t yield() const
+    {
+        return (hash_t)state;
+    }
+
+    template <typename T> void eat(T &&t)
+    {
+        *this = hash_ops<std::remove_cv_t<std::remove_reference_t<T>>>::hash_into(std::forward<T>(t), *this);
+    }
+
+    template <typename T> void eat(const T &t) { *this = hash_ops<T>::hash_into(t, *this); }
+
+    [[deprecated]]
+    void commutative_eat(hash_t t)
+    {
+        state ^= t;
+    }
+
+    void force(hash_t new_state) { state = new_state; }
+};
+
+using Hasher = HasherDJB32;
+
+// Boilerplate compressor for trivially implementing
+// top-level hash method with hash_into
+#define HASH_TOP_LOOP_FST [[nodiscard]] static inline Hasher hash
+#define HASH_TOP_LOOP_SND                                                                                              \
+    {                                                                                                                  \
+        Hasher h;                                                                                                      \
+        h = hash_into(a, h);                                                                                           \
+        return h;                                                                                                      \
+    }
 
 template <typename T> struct hash_ops
 {
     static inline bool cmp(const T &a, const T &b) { return a == b; }
-    static inline unsigned int hash(const T &a) { return a.hash(); }
-};
-
-struct hash_int_ops
-{
-    template <typename T> static inline bool cmp(T a, T b) { return a == b; }
-};
-
-template <> struct hash_ops<bool> : hash_int_ops
-{
-    static inline unsigned int hash(bool a) { return a ? 1 : 0; }
-};
-template <> struct hash_ops<int32_t> : hash_int_ops
-{
-    static inline unsigned int hash(int32_t a) { return a; }
-};
-template <> struct hash_ops<int64_t> : hash_int_ops
-{
-    static inline unsigned int hash(int64_t a) { return mkhash((unsigned int)(a), (unsigned int)(a >> 32)); }
-};
-
-template <> struct hash_ops<uint32_t> : hash_int_ops
-{
-    static inline unsigned int hash(uint32_t a) { return a; }
-};
-template <> struct hash_ops<uint64_t> : hash_int_ops
-{
-    static inline unsigned int hash(uint64_t a) { return mkhash((unsigned int)(a), (unsigned int)(a >> 32)); }
-};
-
-template <> struct hash_ops<std::string>
-{
-    static inline bool cmp(const std::string &a, const std::string &b) { return a == b; }
-    static inline unsigned int hash(const std::string &a)
+    [[nodiscard]] static inline Hasher hash_into(const T &a, Hasher h)
     {
-        unsigned int v = 0;
-        for (auto c : a)
-            v = mkhash(v, c);
-        return v;
+        if constexpr (std::is_integral_v<T>) {
+            static_assert(sizeof(T) <= sizeof(uint64_t));
+            if (sizeof(T) == sizeof(uint64_t))
+                h.hash64(a);
+            else
+                h.hash32(a);
+            return h;
+        } else if constexpr (std::is_enum_v<T>) {
+            using u_type = std::underlying_type_t<T>;
+            return hash_ops<u_type>::hash_into((u_type)a, h);
+        } else if constexpr (std::is_pointer_v<T>) {
+            return hash_ops<uintptr_t>::hash_into((uintptr_t)a, h);
+        } else if constexpr (std::is_same_v<T, std::string> || std::is_same_v<T, std::string_view>) {
+            int size = a.size();
+            int i = 0;
+            while (i + 8 < size) {
+                uint64_t v;
+                memcpy(&v, a.data() + i, 8);
+                h.hash64(v);
+                i += 8;
+            }
+            uint64_t v = 0;
+            memcpy(&v, a.data() + i, size - i);
+            h.hash64(v);
+            return h;
+        } else {
+            return a.hash_into(h);
+        }
     }
+    HASH_TOP_LOOP_FST(const T &a) HASH_TOP_LOOP_SND
 };
 
 template <typename P, typename Q> struct hash_ops<std::pair<P, Q>>
 {
-    static inline bool cmp(std::pair<P, Q> a, std::pair<P, Q> b) { return a == b; }
-    static inline unsigned int hash(std::pair<P, Q> a)
+    static inline bool cmp(const std::pair<P, Q> &a, const std::pair<P, Q> &b) { return a == b; }
+    [[nodiscard]] static inline Hasher hash_into(const std::pair<P, Q> &a, Hasher h)
     {
-        return mkhash(hash_ops<P>::hash(a.first), hash_ops<Q>::hash(a.second));
+        h = hash_ops<P>::hash_into(a.first, h);
+        h = hash_ops<Q>::hash_into(a.second, h);
+        return h;
+    }
+    HASH_TOP_LOOP_FST(const std::pair<P, Q> &a)
+    HASH_TOP_LOOP_SND [[nodiscard]] static inline Hasher hash(const P &p, const Q &q)
+    {
+        Hasher h;
+        h = hash_ops<P>::hash_into(p, h);
+        h = hash_ops<Q>::hash_into(q, h);
+        return h;
     }
 };
 
 template <typename... T> struct hash_ops<std::tuple<T...>>
 {
-    static inline bool cmp(std::tuple<T...> a, std::tuple<T...> b) { return a == b; }
+    static inline bool cmp(const std::tuple<T...> &a, const std::tuple<T...> &b) { return a == b; }
     template <size_t I = 0>
-    static inline typename std::enable_if<I == sizeof...(T), unsigned int>::type hash(std::tuple<T...>)
+    static inline typename std::enable_if<I == sizeof...(T), Hasher>::type hash_into(const std::tuple<T...> &, Hasher h)
     {
-        return mkhash_init;
+        return h;
     }
     template <size_t I = 0>
-    static inline typename std::enable_if<I != sizeof...(T), unsigned int>::type hash(std::tuple<T...> a)
+    static inline typename std::enable_if<I != sizeof...(T), Hasher>::type hash_into(const std::tuple<T...> &a,
+                                                                                     Hasher h)
     {
         typedef hash_ops<typename std::tuple_element<I, std::tuple<T...>>::type> element_ops_t;
-        return mkhash(hash<I + 1>(a), element_ops_t::hash(std::get<I>(a)));
+        h = hash_into<I + 1>(a, h);
+        h = element_ops_t::hash_into(std::get<I>(a), h);
+        return h;
     }
+    HASH_TOP_LOOP_FST(const std::tuple<T...> &a) HASH_TOP_LOOP_SND
 };
 
 template <typename T> struct hash_ops<std::vector<T>>
 {
-    static inline bool cmp(std::vector<T> a, std::vector<T> b) { return a == b; }
-    static inline unsigned int hash(std::vector<T> a)
+    static inline bool cmp(const std::vector<T> &a, const std::vector<T> &b) { return a == b; }
+    [[nodiscard]] static inline Hasher hash_into(const std::vector<T> &a, Hasher h)
     {
-        unsigned int h = mkhash_init;
+        h.eat((uint32_t)a.size());
         for (auto k : a)
-            h = mkhash(h, hash_ops<T>::hash(k));
+            h.eat(k);
         return h;
     }
+    HASH_TOP_LOOP_FST(const std::vector<T> &a) HASH_TOP_LOOP_SND
 };
 
 template <typename T, size_t N> struct hash_ops<std::array<T, N>>
 {
-    static inline bool cmp(std::array<T, N> a, std::array<T, N> b) { return a == b; }
-    static inline unsigned int hash(std::array<T, N> a)
+    static inline bool cmp(const std::array<T, N> &a, const std::array<T, N> &b) { return a == b; }
+    [[nodiscard]] static inline Hasher hash_into(const std::array<T, N> &a, Hasher h)
     {
-        unsigned int h = mkhash_init;
-        for (auto k : a)
-            h = mkhash(h, hash_ops<T>::hash(k));
+        for (const auto &k : a)
+            h = hash_ops<T>::hash_into(k, h);
         return h;
     }
+    HASH_TOP_LOOP_FST(const std::array<T, N> &a) HASH_TOP_LOOP_SND
 };
 
 struct hash_cstr_ops
 {
-    static inline bool cmp(const char *a, const char *b)
+    static inline bool cmp(const char *a, const char *b) { return strcmp(a, b) == 0; }
+    [[nodiscard]] static inline Hasher hash_into(const char *a, Hasher h)
     {
-        for (int i = 0; a[i] || b[i]; i++)
-            if (a[i] != b[i])
-                return false;
-        return true;
-    }
-    static inline unsigned int hash(const char *a)
-    {
-        unsigned int hash = mkhash_init;
         while (*a)
-            hash = mkhash(hash, *(a++));
-        return hash;
+            h.hash32(*(a++));
+        return h;
     }
+    HASH_TOP_LOOP_FST(const char *a) HASH_TOP_LOOP_SND
+};
+
+template <> struct hash_ops<char *> : hash_cstr_ops
+{
 };
 
 struct hash_ptr_ops
 {
     static inline bool cmp(const void *a, const void *b) { return a == b; }
-    static inline unsigned int hash(const void *a) { return (uintptr_t)a; }
+    [[nodiscard]] static inline Hasher hash_into(const void *a, Hasher h)
+    {
+        return hash_ops<uintptr_t>::hash_into((uintptr_t)a, h);
+    }
+    HASH_TOP_LOOP_FST(const void *a) HASH_TOP_LOOP_SND
 };
 
 struct hash_obj_ops
 {
     static inline bool cmp(const void *a, const void *b) { return a == b; }
-    template <typename T> static inline unsigned int hash(const T *a) { return a ? a->hash() : 0; }
+    template <typename T> [[nodiscard]] static inline Hasher hash_into(const T *a, Hasher h)
+    {
+        if (a)
+            h = a->hash_into(h);
+        else
+            h.eat(0);
+        return h;
+    }
+    template <typename T> HASH_TOP_LOOP_FST(const T *a) HASH_TOP_LOOP_SND
+};
+/**
+ * If you find yourself using this function, think hard
+ * about if it's the right thing to do. Mixing finalized
+ * hashes together with XORs or worse can destroy
+ * desirable qualities of the hash function
+ */
+template <typename T>
+[[nodiscard]]
+Hasher::hash_t run_hash(const T &obj)
+{
+    return hash_ops<T>::hash(obj).yield();
+}
+
+/** Refer to docs/source/yosys_internals/hashing.rst */
+template <typename T>
+[[nodiscard]] [[deprecated]]
+inline unsigned int mkhash(const T &v)
+{
+    return (unsigned int)run_hash<T>(v);
+}
+
+template <> struct hash_ops<std::monostate>
+{
+    static inline bool cmp(std::monostate a, std::monostate b) { return a == b; }
+    [[nodiscard]] static inline Hasher hash_into(std::monostate, Hasher h) { return h; }
 };
 
-template <typename T> inline unsigned int mkhash(const T &v) { return hash_ops<T>().hash(v); }
-
-inline int hashtable_size(int min_size)
+template <typename... T> struct hash_ops<std::variant<T...>>
 {
-    static std::vector<int> zero_and_some_primes = {
-            0,         23,        29,        37,        47,       59,       79,       101,      127,      163,
-            211,       269,       337,       431,       541,      677,      853,      1069,     1361,     1709,
-            2137,      2677,      3347,      4201,      5261,     6577,     8231,     10289,    12889,    16127,
-            20161,     25219,     31531,     39419,     49277,    61603,    77017,    96281,    120371,   150473,
-            188107,    235159,    293957,    367453,    459317,   574157,   717697,   897133,   1121423,  1401791,
-            1752239,   2190299,   2737937,   3422429,   4278037,  5347553,  6684443,  8355563,  10444457, 13055587,
-            16319519,  20399411,  25499291,  31874149,  39842687, 49803361, 62254207, 77817767, 97272239, 121590311,
-            151987889, 189984863, 237481091, 296851369, 371064217};
+    static inline bool cmp(const std::variant<T...> &a, const std::variant<T...> &b) { return a == b; }
+    [[nodiscard]] static inline Hasher hash_into(const std::variant<T...> &a, Hasher h)
+    {
+        std::visit([&h](const auto &v) { h.eat(v); }, a);
+        h.eat(a.index());
+        return h;
+    }
+};
+
+template <typename T> struct hash_ops<std::optional<T>>
+{
+    static inline bool cmp(const std::optional<T> &a, const std::optional<T> &b) { return a == b; }
+    [[nodiscard]] static inline Hasher hash_into(const std::optional<T> &a, Hasher h)
+    {
+        if (a.has_value())
+            h.eat(*a);
+        else
+            h.eat(0);
+        return h;
+    }
+};
+
+inline unsigned int hashtable_size(unsigned int min_size)
+{
+    // Primes as generated by https://oeis.org/A175953
+    static std::vector<unsigned int> zero_and_some_primes = {
+            0,          23,         29,         37,        47,        59,        79,        101,        127,
+            163,        211,        269,        337,       431,       541,       677,       853,        1069,
+            1361,       1709,       2137,       2677,      3347,      4201,      5261,      6577,       8231,
+            10289,      12889,      16127,      20161,     25219,     31531,     39419,     49277,      61603,
+            77017,      96281,      120371,     150473,    188107,    235159,    293957,    367453,     459317,
+            574157,     717697,     897133,     1121423,   1401791,   1752239,   2190299,   2737937,    3422429,
+            4278037,    5347553,    6684443,    8355563,   10444457,  13055587,  16319519,  20399411,   25499291,
+            31874149,   39842687,   49803361,   62254207,  77817767,  97272239,  121590311, 151987889,  189984863,
+            237481091,  296851369,  371064217,  463830313, 579787991, 724735009, 905918777, 1132398479, 1415498113,
+            1769372713, 2211715897, 2764644887, 3455806139};
 
     for (auto p : zero_and_some_primes)
         if (p >= min_size)
             return p;
 
-    if (sizeof(int) == 4)
-        throw std::length_error("hash table exceeded maximum size. use a ILP64 abi for larger tables.");
+    if (sizeof(unsigned int) == 4)
+        throw std::length_error("hash table exceeded maximum size.\nDesign is likely too large for yosys to handle, if "
+                                "possible try not to flatten the design.");
 
     for (auto p : zero_and_some_primes)
         if (100129 * p > min_size)
@@ -210,7 +378,33 @@ template <typename K, int offset = 0, typename OPS = hash_ops<K>> class idict;
 template <typename K, typename OPS = hash_ops<K>> class pool;
 template <typename K, typename OPS = hash_ops<K>> class mfp;
 
-template <typename K, typename T, typename OPS> class dict
+// Computes the hash value of an unordered set of elements.
+// See https://www.preprints.org/manuscript/201710.0192/v1/download.
+// This is the Sum(4) algorithm from that paper, which has good collision resistance,
+// much better than Sum(1) or Xor(1) (and somewhat better than Xor(4)).
+class commutative_hash
+{
+  public:
+    commutative_hash() { buckets.fill(0); }
+    template <typename T> void eat(const T &obj) { eat(hash_ops<T>::hash(obj)); }
+    void eat(const Hasher &h)
+    {
+        Hasher::hash_t v = h.yield();
+        size_t index = v & (buckets.size() - 1);
+        buckets[index] += v;
+    }
+    [[nodiscard]] Hasher hash_into(Hasher h) const
+    {
+        for (auto b : buckets)
+            h.eat(b);
+        return h;
+    }
+
+  private:
+    std::array<Hasher::hash_t, 4> buckets;
+};
+
+template <typename K, typename T, typename OPS> class HASHLIB_ATTRIBUTE_WARN_UNUSED dict
 {
     struct entry_t
     {
@@ -226,18 +420,23 @@ template <typename K, typename T, typename OPS> class dict
     std::vector<int> hashtable;
     std::vector<entry_t> entries;
     OPS ops;
+    static_assert(std::is_nothrow_default_constructible_v<OPS>, "move ops are noexcept and default-construct OPS");
 
 #ifdef NDEBUG
     static inline void do_assert(bool) {}
 #else
-    static inline void do_assert(bool cond) { NPNR_ASSERT(cond); }
+    static inline void do_assert(bool cond)
+    {
+        if (!cond)
+            throw std::runtime_error("dict<> assert failed.");
+    }
 #endif
 
-    int do_hash(const K &key) const
+    Hasher::hash_t do_hash(const K &key) const
     {
-        unsigned int hash = 0;
+        Hasher::hash_t hash = 0;
         if (!hashtable.empty())
-            hash = ops.hash(key) % (unsigned int)(hashtable.size());
+            hash = ops.hash(key).yield() % (unsigned int)(hashtable.size());
         return hash;
     }
 
@@ -248,13 +447,13 @@ template <typename K, typename T, typename OPS> class dict
 
         for (int i = 0; i < int(entries.size()); i++) {
             do_assert(-1 <= entries[i].next && entries[i].next < int(entries.size()));
-            int hash = do_hash(entries[i].udata.first);
+            Hasher::hash_t hash = do_hash(entries[i].udata.first);
             entries[i].next = hashtable[hash];
             hashtable[hash] = i;
         }
     }
 
-    int do_erase(int index, int hash)
+    int do_erase(int index, Hasher::hash_t hash)
     {
         do_assert(index < int(entries.size()));
         if (hashtable.empty() || index < 0)
@@ -276,7 +475,7 @@ template <typename K, typename T, typename OPS> class dict
         int back_idx = entries.size() - 1;
 
         if (index != back_idx) {
-            int back_hash = do_hash(entries[back_idx].udata.first);
+            Hasher::hash_t back_hash = do_hash(entries[back_idx].udata.first);
 
             k = hashtable[back_hash];
             do_assert(0 <= k && k < int(entries.size()));
@@ -302,16 +501,21 @@ template <typename K, typename T, typename OPS> class dict
         return 1;
     }
 
-    int do_lookup(const K &key, int &hash) const
+    int do_lookup(const K &key, Hasher::hash_t &hash)
     {
         if (hashtable.empty())
             return -1;
 
         if (entries.size() * hashtable_size_trigger > hashtable.size()) {
-            ((dict *)this)->do_rehash();
+            do_rehash();
             hash = do_hash(key);
         }
 
+        return do_lookup_internal(key, hash);
+    }
+
+    int do_lookup_internal(const K &key, Hasher::hash_t hash) const
+    {
         int index = hashtable[hash];
 
         while (index >= 0 && !ops.cmp(entries[index].udata.first, key)) {
@@ -322,12 +526,19 @@ template <typename K, typename T, typename OPS> class dict
         return index;
     }
 
-    int do_insert(const K &key, int &hash)
+    int do_lookup_no_rehash(const K &key, Hasher::hash_t hash) const
+    {
+        if (hashtable.empty())
+            return -1;
+
+        return do_lookup_internal(key, hash);
+    }
+
+    int do_insert(const K &key, const Hasher::hash_t &hash)
     {
         if (hashtable.empty()) {
             entries.emplace_back(std::pair<K, T>(key, T()), -1);
             do_rehash();
-            hash = do_hash(key);
         } else {
             entries.emplace_back(std::pair<K, T>(key, T()), hashtable[hash]);
             hashtable[hash] = entries.size() - 1;
@@ -335,12 +546,11 @@ template <typename K, typename T, typename OPS> class dict
         return entries.size() - 1;
     }
 
-    int do_insert(const std::pair<K, T> &value, int &hash)
+    int do_insert(const std::pair<K, T> &value, const Hasher::hash_t &hash)
     {
         if (hashtable.empty()) {
             entries.emplace_back(value, -1);
             do_rehash();
-            hash = do_hash(value.first);
         } else {
             entries.emplace_back(value, hashtable[hash]);
             hashtable[hash] = entries.size() - 1;
@@ -348,13 +558,11 @@ template <typename K, typename T, typename OPS> class dict
         return entries.size() - 1;
     }
 
-    int do_insert(std::pair<K, T> &&rvalue, int &hash)
+    int do_insert(std::pair<K, T> &&rvalue, const Hasher::hash_t &hash)
     {
         if (hashtable.empty()) {
-            auto key = rvalue.first;
             entries.emplace_back(std::forward<std::pair<K, T>>(rvalue), -1);
             do_rehash();
-            hash = do_hash(key);
         } else {
             entries.emplace_back(std::forward<std::pair<K, T>>(rvalue), hashtable[hash]);
             hashtable[hash] = entries.size() - 1;
@@ -377,16 +585,33 @@ template <typename K, typename T, typename OPS> class dict
         const_iterator(const dict *ptr, int index) : ptr(ptr), index(index) {}
 
       public:
-        using iterator_category = std::forward_iterator_tag;
-        using value_type = std::pair<K, T>;
-        using difference_type = std::ptrdiff_t;
-        using pointer = const std::pair<K, T> *;
-        using reference = const std::pair<K, T> &;
+        typedef std::bidirectional_iterator_tag iterator_category;
+        typedef std::pair<K, T> value_type;
+        typedef ptrdiff_t difference_type;
+        typedef const std::pair<K, T> *pointer;
+        typedef const std::pair<K, T> &reference;
         const_iterator() {}
         const_iterator operator++()
         {
             index--;
             return *this;
+        }
+        const_iterator operator++(int)
+        {
+            const_iterator tmp = *this;
+            index--;
+            return tmp;
+        }
+        const_iterator operator--()
+        {
+            index++;
+            return *this;
+        }
+        const_iterator operator--(int)
+        {
+            const_iterator tmp = *this;
+            index++;
+            return tmp;
         }
         const_iterator operator+=(int amt)
         {
@@ -410,11 +635,11 @@ template <typename K, typename T, typename OPS> class dict
         iterator(dict *ptr, int index) : ptr(ptr), index(index) {}
 
       public:
-        using iterator_category = std::forward_iterator_tag;
-        using value_type = std::pair<K, T>;
-        using difference_type = std::ptrdiff_t;
-        using pointer = std::pair<K, T> *;
-        using reference = std::pair<K, T> &;
+        typedef std::forward_iterator_tag iterator_category;
+        typedef std::pair<K, T> value_type;
+        typedef ptrdiff_t difference_type;
+        typedef std::pair<K, T> *pointer;
+        typedef std::pair<K, T> &reference;
         iterator() {}
         iterator operator++()
         {
@@ -435,8 +660,11 @@ template <typename K, typename T, typename OPS> class dict
         const std::pair<K, T> *operator->() const { return &ptr->entries[index].udata; }
         operator const_iterator() const { return const_iterator(ptr, index); }
     };
+    using reverse_iterator = std::reverse_iterator<const_iterator>;
+    reverse_iterator rbegin() const { return std::make_reverse_iterator(end()); }
+    reverse_iterator rend() const { return std::make_reverse_iterator(begin()); }
 
-    dict() {}
+    constexpr dict() {}
 
     dict(const dict &other)
     {
@@ -444,7 +672,7 @@ template <typename K, typename T, typename OPS> class dict
         do_rehash();
     }
 
-    dict(dict &&other) { swap(other); }
+    dict(dict &&other) noexcept { swap(other); }
 
     dict &operator=(const dict &other)
     {
@@ -453,7 +681,7 @@ template <typename K, typename T, typename OPS> class dict
         return *this;
     }
 
-    dict &operator=(dict &&other)
+    dict &operator=(dict &&other) noexcept
     {
         clear();
         swap(other);
@@ -476,7 +704,7 @@ template <typename K, typename T, typename OPS> class dict
 
     std::pair<iterator, bool> insert(const K &key)
     {
-        int hash = do_hash(key);
+        Hasher::hash_t hash = do_hash(key);
         int i = do_lookup(key, hash);
         if (i >= 0)
             return std::pair<iterator, bool>(iterator(this, i), false);
@@ -486,7 +714,7 @@ template <typename K, typename T, typename OPS> class dict
 
     std::pair<iterator, bool> insert(const std::pair<K, T> &value)
     {
-        int hash = do_hash(value.first);
+        Hasher::hash_t hash = do_hash(value.first);
         int i = do_lookup(value.first, hash);
         if (i >= 0)
             return std::pair<iterator, bool>(iterator(this, i), false);
@@ -496,7 +724,7 @@ template <typename K, typename T, typename OPS> class dict
 
     std::pair<iterator, bool> insert(std::pair<K, T> &&rvalue)
     {
-        int hash = do_hash(rvalue.first);
+        Hasher::hash_t hash = do_hash(rvalue.first);
         int i = do_lookup(rvalue.first, hash);
         if (i >= 0)
             return std::pair<iterator, bool>(iterator(this, i), false);
@@ -506,7 +734,7 @@ template <typename K, typename T, typename OPS> class dict
 
     std::pair<iterator, bool> emplace(K const &key, T const &value)
     {
-        int hash = do_hash(key);
+        Hasher::hash_t hash = do_hash(key);
         int i = do_lookup(key, hash);
         if (i >= 0)
             return std::pair<iterator, bool>(iterator(this, i), false);
@@ -516,7 +744,7 @@ template <typename K, typename T, typename OPS> class dict
 
     std::pair<iterator, bool> emplace(K const &key, T &&rvalue)
     {
-        int hash = do_hash(key);
+        Hasher::hash_t hash = do_hash(key);
         int i = do_lookup(key, hash);
         if (i >= 0)
             return std::pair<iterator, bool>(iterator(this, i), false);
@@ -526,7 +754,7 @@ template <typename K, typename T, typename OPS> class dict
 
     std::pair<iterator, bool> emplace(K &&rkey, T const &value)
     {
-        int hash = do_hash(rkey);
+        Hasher::hash_t hash = do_hash(rkey);
         int i = do_lookup(rkey, hash);
         if (i >= 0)
             return std::pair<iterator, bool>(iterator(this, i), false);
@@ -536,7 +764,7 @@ template <typename K, typename T, typename OPS> class dict
 
     std::pair<iterator, bool> emplace(K &&rkey, T &&rvalue)
     {
-        int hash = do_hash(rkey);
+        Hasher::hash_t hash = do_hash(rkey);
         int i = do_lookup(rkey, hash);
         if (i >= 0)
             return std::pair<iterator, bool>(iterator(this, i), false);
@@ -546,35 +774,35 @@ template <typename K, typename T, typename OPS> class dict
 
     int erase(const K &key)
     {
-        int hash = do_hash(key);
+        Hasher::hash_t hash = do_hash(key);
         int index = do_lookup(key, hash);
         return do_erase(index, hash);
     }
 
     iterator erase(iterator it)
     {
-        int hash = do_hash(it->first);
+        Hasher::hash_t hash = do_hash(it->first);
         do_erase(it.index, hash);
         return ++it;
     }
 
     int count(const K &key) const
     {
-        int hash = do_hash(key);
-        int i = do_lookup(key, hash);
+        Hasher::hash_t hash = do_hash(key);
+        int i = do_lookup_no_rehash(key, hash);
         return i < 0 ? 0 : 1;
     }
 
     int count(const K &key, const_iterator it) const
     {
-        int hash = do_hash(key);
-        int i = do_lookup(key, hash);
+        Hasher::hash_t hash = do_hash(key);
+        int i = do_lookup_no_rehash(key, hash);
         return i < 0 || i > it.index ? 0 : 1;
     }
 
     iterator find(const K &key)
     {
-        int hash = do_hash(key);
+        Hasher::hash_t hash = do_hash(key);
         int i = do_lookup(key, hash);
         if (i < 0)
             return end();
@@ -583,8 +811,8 @@ template <typename K, typename T, typename OPS> class dict
 
     const_iterator find(const K &key) const
     {
-        int hash = do_hash(key);
-        int i = do_lookup(key, hash);
+        Hasher::hash_t hash = do_hash(key);
+        int i = do_lookup_no_rehash(key, hash);
         if (i < 0)
             return end();
         return const_iterator(this, i);
@@ -592,7 +820,7 @@ template <typename K, typename T, typename OPS> class dict
 
     T &at(const K &key)
     {
-        int hash = do_hash(key);
+        Hasher::hash_t hash = do_hash(key);
         int i = do_lookup(key, hash);
         if (i < 0)
             throw std::out_of_range("dict::at()");
@@ -601,8 +829,8 @@ template <typename K, typename T, typename OPS> class dict
 
     const T &at(const K &key) const
     {
-        int hash = do_hash(key);
-        int i = do_lookup(key, hash);
+        Hasher::hash_t hash = do_hash(key);
+        int i = do_lookup_no_rehash(key, hash);
         if (i < 0)
             throw std::out_of_range("dict::at()");
         return entries[i].udata.second;
@@ -610,8 +838,8 @@ template <typename K, typename T, typename OPS> class dict
 
     const T &at(const K &key, const T &defval) const
     {
-        int hash = do_hash(key);
-        int i = do_lookup(key, hash);
+        Hasher::hash_t hash = do_hash(key);
+        int i = do_lookup_no_rehash(key, hash);
         if (i < 0)
             return defval;
         return entries[i].udata.second;
@@ -619,7 +847,7 @@ template <typename K, typename T, typename OPS> class dict
 
     T &operator[](const K &key)
     {
-        int hash = do_hash(key);
+        Hasher::hash_t hash = do_hash(key);
         int i = do_lookup(key, hash);
         if (i < 0)
             i = do_insert(std::pair<K, T>(key, T()), hash);
@@ -653,14 +881,16 @@ template <typename K, typename T, typename OPS> class dict
 
     bool operator!=(const dict &other) const { return !operator==(other); }
 
-    unsigned int hash() const
+    [[nodiscard]] Hasher hash_into(Hasher h) const
     {
-        unsigned int h = mkhash_init;
-        for (auto &entry : entries) {
-            h ^= hash_ops<K>::hash(entry.udata.first);
-            h ^= hash_ops<T>::hash(entry.udata.second);
+        commutative_hash comm;
+        for (auto &it : entries) {
+            Hasher entry_hash;
+            entry_hash.eat(it.udata.first);
+            entry_hash.eat(it.udata.second);
+            comm.eat(entry_hash);
         }
-        return h;
+        return comm.hash_into(h);
     }
 
     void reserve(size_t n) { entries.reserve(n); }
@@ -678,10 +908,10 @@ template <typename K, typename T, typename OPS> class dict
 
     const_iterator begin() const { return const_iterator(this, int(entries.size()) - 1); }
     const_iterator element(int n) const { return const_iterator(this, int(entries.size()) - 1 - n); }
-    const_iterator end() const { return const_iterator(nullptr, -1); }
+    const_iterator end() const { return const_iterator(this, -1); }
 };
 
-template <typename K, typename OPS> class pool
+template <typename K, typename OPS> class HASHLIB_ATTRIBUTE_WARN_UNUSED pool
 {
     template <typename, int, typename> friend class idict;
 
@@ -699,18 +929,23 @@ template <typename K, typename OPS> class pool
     std::vector<int> hashtable;
     std::vector<entry_t> entries;
     OPS ops;
+    static_assert(std::is_nothrow_default_constructible_v<OPS>, "move ops are noexcept and default-construct OPS");
 
 #ifdef NDEBUG
     static inline void do_assert(bool) {}
 #else
-    static inline void do_assert(bool cond) { NPNR_ASSERT(cond); }
+    static inline void do_assert(bool cond)
+    {
+        if (!cond)
+            throw std::runtime_error("pool<> assert failed.");
+    }
 #endif
 
-    int do_hash(const K &key) const
+    Hasher::hash_t do_hash(const K &key) const
     {
-        unsigned int hash = 0;
+        Hasher::hash_t hash = 0;
         if (!hashtable.empty())
-            hash = ops.hash(key) % (unsigned int)(hashtable.size());
+            hash = ops.hash(key).yield() % (unsigned int)(hashtable.size());
         return hash;
     }
 
@@ -721,13 +956,13 @@ template <typename K, typename OPS> class pool
 
         for (int i = 0; i < int(entries.size()); i++) {
             do_assert(-1 <= entries[i].next && entries[i].next < int(entries.size()));
-            int hash = do_hash(entries[i].udata);
+            Hasher::hash_t hash = do_hash(entries[i].udata);
             entries[i].next = hashtable[hash];
             hashtable[hash] = i;
         }
     }
 
-    int do_erase(int index, int hash)
+    int do_erase(int index, Hasher::hash_t hash)
     {
         do_assert(index < int(entries.size()));
         if (hashtable.empty() || index < 0)
@@ -747,7 +982,7 @@ template <typename K, typename OPS> class pool
         int back_idx = entries.size() - 1;
 
         if (index != back_idx) {
-            int back_hash = do_hash(entries[back_idx].udata);
+            Hasher::hash_t back_hash = do_hash(entries[back_idx].udata);
 
             k = hashtable[back_hash];
             if (k == back_idx) {
@@ -771,16 +1006,21 @@ template <typename K, typename OPS> class pool
         return 1;
     }
 
-    int do_lookup(const K &key, int &hash) const
+    int do_lookup(const K &key, Hasher::hash_t &hash)
     {
         if (hashtable.empty())
             return -1;
 
         if (entries.size() * hashtable_size_trigger > hashtable.size()) {
-            ((pool *)this)->do_rehash();
+            do_rehash();
             hash = do_hash(key);
         }
 
+        return do_lookup_internal(key, hash);
+    }
+
+    int do_lookup_internal(const K &key, Hasher::hash_t hash) const
+    {
         int index = hashtable[hash];
 
         while (index >= 0 && !ops.cmp(entries[index].udata, key)) {
@@ -791,7 +1031,15 @@ template <typename K, typename OPS> class pool
         return index;
     }
 
-    int do_insert(const K &value, int &hash)
+    int do_lookup_no_rehash(const K &key, Hasher::hash_t hash) const
+    {
+        if (hashtable.empty())
+            return -1;
+
+        return do_lookup_internal(key, hash);
+    }
+
+    int do_insert(const K &value, Hasher::hash_t &hash)
     {
         if (hashtable.empty()) {
             entries.emplace_back(value, -1);
@@ -804,12 +1052,12 @@ template <typename K, typename OPS> class pool
         return entries.size() - 1;
     }
 
-    int do_insert(K &&rvalue, int &hash)
+    int do_insert(K &&rvalue, Hasher::hash_t &hash)
     {
         if (hashtable.empty()) {
             entries.emplace_back(std::forward<K>(rvalue), -1);
             do_rehash();
-            hash = do_hash(rvalue);
+            hash = do_hash(entries.back().udata);
         } else {
             entries.emplace_back(std::forward<K>(rvalue), hashtable[hash]);
             hashtable[hash] = entries.size() - 1;
@@ -828,11 +1076,11 @@ template <typename K, typename OPS> class pool
         const_iterator(const pool *ptr, int index) : ptr(ptr), index(index) {}
 
       public:
-        using iterator_category = std::forward_iterator_tag;
-        using value_type = K;
-        using difference_type = std::ptrdiff_t;
-        using pointer = const K *;
-        using reference = const K &;
+        typedef std::forward_iterator_tag iterator_category;
+        typedef K value_type;
+        typedef ptrdiff_t difference_type;
+        typedef K *pointer;
+        typedef K &reference;
         const_iterator() {}
         const_iterator operator++()
         {
@@ -855,11 +1103,11 @@ template <typename K, typename OPS> class pool
         iterator(pool *ptr, int index) : ptr(ptr), index(index) {}
 
       public:
-        using iterator_category = std::forward_iterator_tag;
-        using value_type = K;
-        using difference_type = std::ptrdiff_t;
-        using pointer = K *;
-        using reference = K &;
+        typedef std::forward_iterator_tag iterator_category;
+        typedef K value_type;
+        typedef ptrdiff_t difference_type;
+        typedef K *pointer;
+        typedef K &reference;
         iterator() {}
         iterator operator++()
         {
@@ -875,7 +1123,7 @@ template <typename K, typename OPS> class pool
         operator const_iterator() const { return const_iterator(ptr, index); }
     };
 
-    pool() {}
+    constexpr pool() {}
 
     pool(const pool &other)
     {
@@ -883,7 +1131,7 @@ template <typename K, typename OPS> class pool
         do_rehash();
     }
 
-    pool(pool &&other) { swap(other); }
+    pool(pool &&other) noexcept { swap(other); }
 
     pool &operator=(const pool &other)
     {
@@ -892,7 +1140,7 @@ template <typename K, typename OPS> class pool
         return *this;
     }
 
-    pool &operator=(pool &&other)
+    pool &operator=(pool &&other) noexcept
     {
         clear();
         swap(other);
@@ -915,7 +1163,7 @@ template <typename K, typename OPS> class pool
 
     std::pair<iterator, bool> insert(const K &value)
     {
-        int hash = do_hash(value);
+        Hasher::hash_t hash = do_hash(value);
         int i = do_lookup(value, hash);
         if (i >= 0)
             return std::pair<iterator, bool>(iterator(this, i), false);
@@ -925,7 +1173,7 @@ template <typename K, typename OPS> class pool
 
     std::pair<iterator, bool> insert(K &&rvalue)
     {
-        int hash = do_hash(rvalue);
+        Hasher::hash_t hash = do_hash(rvalue);
         int i = do_lookup(rvalue, hash);
         if (i >= 0)
             return std::pair<iterator, bool>(iterator(this, i), false);
@@ -940,35 +1188,35 @@ template <typename K, typename OPS> class pool
 
     int erase(const K &key)
     {
-        int hash = do_hash(key);
+        Hasher::hash_t hash = do_hash(key);
         int index = do_lookup(key, hash);
         return do_erase(index, hash);
     }
 
     iterator erase(iterator it)
     {
-        int hash = do_hash(*it);
+        Hasher::hash_t hash = do_hash(*it);
         do_erase(it.index, hash);
         return ++it;
     }
 
     int count(const K &key) const
     {
-        int hash = do_hash(key);
-        int i = do_lookup(key, hash);
+        Hasher::hash_t hash = do_hash(key);
+        int i = do_lookup_no_rehash(key, hash);
         return i < 0 ? 0 : 1;
     }
 
     int count(const K &key, const_iterator it) const
     {
-        int hash = do_hash(key);
-        int i = do_lookup(key, hash);
+        Hasher::hash_t hash = do_hash(key);
+        int i = do_lookup_no_rehash(key, hash);
         return i < 0 || i > it.index ? 0 : 1;
     }
 
     iterator find(const K &key)
     {
-        int hash = do_hash(key);
+        Hasher::hash_t hash = do_hash(key);
         int i = do_lookup(key, hash);
         if (i < 0)
             return end();
@@ -977,8 +1225,8 @@ template <typename K, typename OPS> class pool
 
     const_iterator find(const K &key) const
     {
-        int hash = do_hash(key);
-        int i = do_lookup(key, hash);
+        Hasher::hash_t hash = do_hash(key);
+        int i = do_lookup_no_rehash(key, hash);
         if (i < 0)
             return end();
         return const_iterator(this, i);
@@ -986,7 +1234,7 @@ template <typename K, typename OPS> class pool
 
     bool operator[](const K &key)
     {
-        int hash = do_hash(key);
+        Hasher::hash_t hash = do_hash(key);
         int i = do_lookup(key, hash);
         return i >= 0;
     }
@@ -1024,12 +1272,13 @@ template <typename K, typename OPS> class pool
 
     bool operator!=(const pool &other) const { return !operator==(other); }
 
-    unsigned int hash() const
+    [[nodiscard]] Hasher hash_into(Hasher h) const
     {
-        unsigned int hashval = mkhash_init;
-        for (auto &it : entries)
-            hashval ^= ops.hash(it.udata);
-        return hashval;
+        commutative_hash comm;
+        for (auto &it : entries) {
+            comm.eat(ops.hash(it.udata));
+        }
+        return comm.hash_into(h);
     }
 
     void reserve(size_t n) { entries.reserve(n); }
@@ -1050,7 +1299,7 @@ template <typename K, typename OPS> class pool
     const_iterator end() const { return const_iterator(nullptr, -1); }
 };
 
-template <typename K, int offset, typename OPS> class idict
+template <typename K, int offset, typename OPS> class HASHLIB_ATTRIBUTE_WARN_UNUSED idict
 {
     pool<K, OPS> database;
 
@@ -1065,11 +1314,11 @@ template <typename K, int offset, typename OPS> class idict
         const_iterator(const idict &container, int index) : container(container), index(index) {}
 
       public:
-        using iterator_category = std::forward_iterator_tag;
-        using value_type = K;
-        using difference_type = std::ptrdiff_t;
-        using pointer = const K *;
-        using reference = const K &;
+        typedef std::forward_iterator_tag iterator_category;
+        typedef K value_type;
+        typedef ptrdiff_t difference_type;
+        typedef K *pointer;
+        typedef K &reference;
         const_iterator() {}
         const_iterator operator++()
         {
@@ -1082,9 +1331,11 @@ template <typename K, int offset, typename OPS> class idict
         const K *operator->() const { return &container[index]; }
     };
 
+    constexpr idict() {}
+
     int operator()(const K &key)
     {
-        int hash = database.do_hash(key);
+        Hasher::hash_t hash = database.do_hash(key);
         int i = database.do_lookup(key, hash);
         if (i < 0)
             i = database.do_insert(key, hash);
@@ -1093,8 +1344,8 @@ template <typename K, int offset, typename OPS> class idict
 
     int at(const K &key) const
     {
-        int hash = database.do_hash(key);
-        int i = database.do_lookup(key, hash);
+        Hasher::hash_t hash = database.do_hash(key);
+        int i = database.do_lookup_no_rehash(key, hash);
         if (i < 0)
             throw std::out_of_range("idict::at()");
         return i + offset;
@@ -1102,8 +1353,8 @@ template <typename K, int offset, typename OPS> class idict
 
     int at(const K &key, int defval) const
     {
-        int hash = database.do_hash(key);
-        int i = database.do_lookup(key, hash);
+        Hasher::hash_t hash = database.do_hash(key);
+        int i = database.do_lookup_no_rehash(key, hash);
         if (i < 0)
             return defval;
         return i + offset;
@@ -1111,9 +1362,15 @@ template <typename K, int offset, typename OPS> class idict
 
     int count(const K &key) const
     {
-        int hash = database.do_hash(key);
-        int i = database.do_lookup(key, hash);
+        Hasher::hash_t hash = database.do_hash(key);
+        int i = database.do_lookup_no_rehash(key, hash);
         return i < 0 ? 0 : 1;
+    }
+
+    int lookup(const K &key) const
+    {
+        Hasher::hash_t hash = database.do_hash(key);
+        return database.do_lookup_no_rehash(key, hash);
     }
 
     void expect(const K &key, int i)
@@ -1137,46 +1394,100 @@ template <typename K, int offset, typename OPS> class idict
     const_iterator end() const { return const_iterator(*this, offset + size()); }
 };
 
-template <typename K, typename OPS> class mfp
+/**
+ * Union-find data structure with a promotion method
+ * mfp stands for "merge, find, promote"
+ * i-prefixed methods operate on indices in parents
+ */
+template <typename K, typename OPS> class HASHLIB_ATTRIBUTE_WARN_UNUSED mfp
 {
-    mutable idict<K, 0, OPS> database;
-    mutable std::vector<int> parents;
+    idict<K, 0, OPS> database;
+    class AtomicParent
+    {
+      public:
+        explicit AtomicParent(int p) : parent(p) {}
+        AtomicParent(const AtomicParent &other) : parent(other.get()) {}
+        AtomicParent &operator=(const AtomicParent &other)
+        {
+            set(other.get());
+            return *this;
+        }
+        int get() const { return parent.load(std::memory_order_relaxed); }
+        void set(int p) { parent.store(p, std::memory_order_relaxed); }
+
+      private:
+        std::atomic<int> parent;
+    };
+    std::vector<AtomicParent> parents;
 
   public:
-    typedef typename idict<K, 0, OPS>::const_iterator const_iterator;
+    typedef typename idict<K, 0>::const_iterator const_iterator;
 
-    int operator()(const K &key) const
+    constexpr mfp() {}
+
+    // Finds a given element's index. If it isn't in the data structure,
+    // it is added as its own set
+    int operator()(const K &key)
     {
         int i = database(key);
-        parents.resize(database.size(), -1);
+        // If the lookup caused the database to grow,
+        // also add a corresponding entry in parents initialized to -1 (no parent)
+        if (parents.size() < database.size()) {
+            parents.emplace_back(-1);
+        }
         return i;
     }
 
+    // Finds an element at given index
     const K &operator[](int index) const { return database[index]; }
 
+    // Why this method is correct for concurent ifind() calls:
+    // Consider the mfp state after the last non-const method call before
+    // a particular call to ifind(i). In this state, i's parent chain leads
+    // to some root R. Let S be the set of integers s such that ifind(s) = R
+    // in this state. Let 'orig_parents' be the value of 'parents' in this state.
+    //
+    // Now consider the concurrent calls to ifind(s), s ∈ S, before the next non-const method
+    // call. Consider the atomic writes performed by various ifind() calls, in any causally
+    // consistent order. The first atomic write can only set parents[k] to R, because the
+    // atomic read of parents[p] in the first while loop can only observe the value
+    // 'orig_parents[p]'. Subsequent writes can also only set parents[k] to R, because the
+    // parents[p] reads either observe 'orig_parents[p]' or R (and observing R ends the first
+    // while loop immediately). Thus all parents[p] reads observe either 'orig_parents[p]'
+    // or R, so ifind() always returns R.
     int ifind(int i) const
     {
         int p = i, k = i;
 
-        while (parents[p] != -1)
-            p = parents[p];
-
+        while (true) {
+            int pp = parents[p].get();
+            if (pp < 0)
+                break;
+            p = pp;
+        }
+        // p is now the representative of i
+        // Now we traverse from i up to the representative again
+        // and make p the parent of all the nodes along the way.
+        // This is a side effect and doesn't affect the return value.
+        // It speeds up future find operations
         while (k != p) {
-            int next_k = parents[k];
-            parents[k] = p;
+            int next_k = parents[k].get();
+            const_cast<AtomicParent *>(&parents[k])->set(p);
             k = next_k;
         }
 
         return p;
     }
 
+    // Merge sets if the given indices belong to different sets.
+    // Makes ifind(j) the root of the merged set.
     void imerge(int i, int j)
     {
         i = ifind(i);
         j = ifind(j);
 
         if (i != j)
-            parents[i] = j;
+            parents[i].set(j);
     }
 
     void ipromote(int i)
@@ -1184,15 +1495,15 @@ template <typename K, typename OPS> class mfp
         int k = i;
 
         while (k != -1) {
-            int next_k = parents[k];
-            parents[k] = i;
+            int next_k = parents[k].get();
+            parents[k].set(i);
             k = next_k;
         }
 
-        parents[i] = -1;
+        parents[i].set(-1);
     }
 
-    int lookup(const K &a) const { return ifind((*this)(a)); }
+    int lookup(const K &a) { return ifind((*this)(a)); }
 
     const K &find(const K &a) const
     {

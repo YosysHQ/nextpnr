@@ -237,6 +237,7 @@ def set_timings(ch):
 
 def main():
     ch = Chip("example", "EX1", X, Y)
+    ch.add_partnumber("EX1", speed_grade="DEFAULT")
     # Init constant ids
     ch.strs.read_constids(path.join(path.dirname(__file__), "constids.inc"))
     ch.read_gfxids(path.join(path.dirname(__file__), "gfxids.inc")) 

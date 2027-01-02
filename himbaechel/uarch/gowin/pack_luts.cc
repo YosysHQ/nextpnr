@@ -105,7 +105,7 @@ void GowinPacker::pack_wideluts(void)
         if (is_lut(ci_cursor)) {
             return;
         }
-        switch (ci_cursor->type.hash()) {
+        switch (ci_cursor->type.index) {
         case ID_MUX2_LUT8:
             inputs = mux_inputs[0];
             break;
@@ -154,7 +154,7 @@ void GowinPacker::pack_wideluts(void)
             continue;
         }
         if (ci.type.in(id_MUX2_LUT7, id_MUX2_LUT6, id_MUX2_LUT5)) {
-            switch (ci.type.hash()) {
+            switch (ci.type.index) {
             case ID_MUX2_LUT7:
                 muxes[0].push_back(cell.first);
                 break;
@@ -219,7 +219,7 @@ std::unique_ptr<CellInfo> GowinPacker::alu_add_cin_block(Context *ctx, CellInfo 
     cin_ci->connectPort(id_I2, ctx->nets.at(ctx->id("$PACKER_VCC")).get());
     cin_ci->addInput(id_I0);
     cin_ci->connectPort(id_I0, cin_net);
-    cin_ci->setParam(id_RAW_ALU_LUT, 0x505a); // 0101_0000_0101_1010 -> ignore I1 and I3, out carry = I0
+    cin_ci->setParam(id_RAW_ALU_LUT, 0x000a); // 0000_0000_0000_1010 -> ignore I1, I3 and CIN, out carry = I0
     cin_ci->setParam(id_CIN_NETTYPE, Property("LOGIC"));
     return cin_ci;
 }
@@ -392,8 +392,11 @@ void GowinPacker::pack_alus(void)
                         ci->constr_y = 0;
                         ci->constr_z = alu_chain_len % 6;
                     }
+                    if (ci->params.count(id_ALU_MODE) == 0) {
+                        ci->setParam(id_ALU_MODE, 0);
+                    }
                     // optimize only MODE=2 for now
-                    if (ci->params.at(id_ALU_MODE).as_int64() == 2) {
+                    if (ci->attrs.count(id_RAW_ALU_LUT) == 0 && ci->params.at(id_ALU_MODE).as_int64() == 2) {
                         optimize_alu_lut(ci, 2);
                     }
                     // XXX I2 is pin C which must be set to 1 for all ALU modes except MUL
@@ -536,7 +539,7 @@ std::unique_ptr<CellInfo> GowinPacker::ssram_make_lut(Context *ctx, CellInfo *ci
     if (ci->params.count(init_name)) {
         lut_ci->setParam(id_INIT, ci->params.at(init_name));
     } else {
-        lut_ci->setParam(id_INIT, std::string("1111111111111111"));
+        lut_ci->setParam(id_INIT, std::string("0000000000000000"));
     }
     return lut_ci;
 }
@@ -585,6 +588,9 @@ void GowinPacker::pack_ssram(void)
             int luts_num = 4;
             if (ci->type == id_RAM16SDP1) {
                 luts_num = 1;
+                // RAM16SDP1 has scalar DI and DO ports
+                ci->renamePort(id_DI, ctx->id("DI[0]"));
+                ci->renamePort(id_DO, ctx->id("DO[0]"));
             } else {
                 if (ci->type == id_RAM16SDP2) {
                     luts_num = 2;

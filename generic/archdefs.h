@@ -37,7 +37,11 @@ struct BelId
     bool operator==(const BelId &other) const { return index == other.index; }
     bool operator!=(const BelId &other) const { return index != other.index; }
     bool operator<(const BelId &other) const { return index < other.index; }
-    unsigned int hash() const { return index; }
+    Hasher hash_into(Hasher h) const
+    {
+        h.hash32(index);
+        return h;
+    }
 };
 
 struct WireId
@@ -49,7 +53,11 @@ struct WireId
     bool operator==(const WireId &other) const { return index == other.index; }
     bool operator!=(const WireId &other) const { return index != other.index; }
     bool operator<(const WireId &other) const { return index < other.index; }
-    unsigned int hash() const { return index; }
+    Hasher hash_into(Hasher h) const
+    {
+        h.hash32(index);
+        return h;
+    }
 };
 
 struct PipId
@@ -61,7 +69,11 @@ struct PipId
     bool operator==(const PipId &other) const { return index == other.index; }
     bool operator!=(const PipId &other) const { return index != other.index; }
     bool operator<(const PipId &other) const { return index < other.index; }
-    unsigned int hash() const { return index; }
+    Hasher hash_into(Hasher h) const
+    {
+        h.hash32(index);
+        return h;
+    }
 };
 
 struct DecalId
@@ -72,7 +84,12 @@ struct DecalId
     DecalId(IdStringList name, bool active) : name(name), active(active) {};
     bool operator==(const DecalId &other) const { return name == other.name && active == other.active; }
     bool operator!=(const DecalId &other) const { return name != other.name || active != other.active; }
-    unsigned int hash() const { return mkhash(name.hash(), active); }
+    Hasher hash_into(Hasher h) const
+    {
+        h.eat(name);
+        h.hash32(active);
+        return h;
+    }
 };
 
 typedef IdStringList GroupId;

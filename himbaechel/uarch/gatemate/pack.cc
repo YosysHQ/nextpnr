@@ -527,6 +527,8 @@ static IdString get_scopename(Context *ctx, CellInfo &ci)
 
 void GateMatePacker::find_regions()
 {
+    if (!uarch->scopenames.empty())
+        return;
     for (auto &cell : ctx->cells) {
         CellInfo &ci = *cell.second;
         IdString name = get_scopename(ctx, ci);
@@ -594,6 +596,13 @@ void GateMatePacker::fix_regions()
         though it can be problematic for RAM blocks that may require access to multiple
         global clock signals.
 */
+void GateMateImpl::loadConstraints(const std::string &filename)
+{
+    GateMatePacker packer(ctx, this);
+    packer.find_regions();
+    parse_ccf(filename);
+}
+
 void GateMateImpl::pack()
 {
     const ArchArgs &args = ctx->args;

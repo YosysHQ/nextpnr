@@ -61,25 +61,30 @@ class PeriodicRunner : public QThread
     {
         for (;;) {
             QMutexLocker locker(&mutex_);
-            condition_.wait(&mutex_);
-            if (abort_) {
+            if (abort_)
                 return;
-            }
+            condition_.wait(&mutex_);
+            if (abort_)
+                return;
             target_();
         }
     }
 
     void startTimer(int msecs) { timer_.start(msecs); }
 
-    ~PeriodicRunner()
+    void stop(void)
     {
+        requestInterruption();
         {
             QMutexLocker locker(&mutex_);
             abort_ = true;
             condition_.wakeOne();
         }
         wait();
+        abort_ = false;
     }
+
+    ~PeriodicRunner() { stop(); }
 
     void poke(void) { condition_.wakeOne(); }
 };
@@ -117,7 +122,9 @@ class FPGAViewWidget : public QOpenGLWidget, protected QOpenGLFunctions
     void enableDisableDecals(bool bels, bool wires, bool pips, bool groups);
     void movieStart(QString dir, long frameSkip, bool skipSame);
     void movieStop();
+    void stopRenderer();
   Q_SIGNALS:
+    void repaintNeeded();
     void clickedBel(BelId bel, bool add);
     void clickedWire(WireId wire, bool add);
     void clickedPip(PipId pip, bool add);
@@ -225,7 +232,7 @@ class FPGAViewWidget : public QOpenGLWidget, protected QOpenGLFunctions
     using PickQuadTree = QuadTree<float, PickedElement>;
 
     Context *ctx_;
-    QTimer paintTimer_;
+    QTimer movieTimer_;
     std::unique_ptr<PeriodicRunner> renderRunner_;
 
     QPoint lastDragPos_;

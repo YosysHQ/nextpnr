@@ -89,7 +89,6 @@ function(add_bba_produce_command)
                     ${arg_OUTPUT}
                     ${EXPORT_BBA_FILES}/${arg_OUTPUT_RELATIVE}
             APPEND
-            VERBATIM
         )
 
     endif()
@@ -165,7 +164,6 @@ function(add_bba_compile_command)
                     ${CMAKE_CURRENT_BINARY_DIR}/${arg_OUTPUT_NAME}
                     ${arg_PRODUCT}
                 APPEND
-                VERBATIM
             )
 
             install(

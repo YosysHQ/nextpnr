@@ -53,9 +53,13 @@ inline const GroupDataPOD &chip_group_info(const ChipInfoPOD *chip, GroupId grou
 {
     return chip_tile_info(chip, group.tile).groups[group.index];
 }
-inline const TileRoutingShapePOD &chip_tile_shape(const ChipInfoPOD *chip, int tile)
+NPNR_ALWAYS_INLINE inline const RelNodeRefPOD *chip_node_ref(const ChipInfoPOD *chip, int tile, int wire)
 {
-    return chip->tile_shapes[chip->tile_insts[tile].shape];
+    auto &chunks = chip->tile_shapes.get()[chip->tile_insts[tile].shape].wire_to_node_chunks;
+    uint32_t chunk = uint32_t(wire) >> NODE_REF_CHUNK_BITS;
+    if (chunk >= chunks.size())
+        return nullptr;
+    return &(chunks.get()[chunk]->refs[wire & (NODE_REF_CHUNK_SIZE - 1)]);
 }
 inline uint32_t node_shape_idx(const RelNodeRefPOD &node_entry)
 {
@@ -63,9 +67,9 @@ inline uint32_t node_shape_idx(const RelNodeRefPOD &node_entry)
 }
 inline const NodeShapePOD &chip_node_shape(const ChipInfoPOD *chip, int tile, int node)
 {
-    auto &node_entry = chip->tile_shapes[chip->tile_insts[tile].shape].wire_to_node[node];
-    NPNR_ASSERT(node_entry.dx_mode == RelNodeRefPOD::MODE_IS_ROOT);
-    uint32_t node_shape = node_shape_idx(node_entry);
+    auto *node_entry = chip_node_ref(chip, tile, node);
+    NPNR_ASSERT(node_entry && node_entry->dx_mode == RelNodeRefPOD::MODE_IS_ROOT);
+    uint32_t node_shape = node_shape_idx(*node_entry);
     return chip->node_shapes[node_shape];
 }
 inline void tile_xy(const ChipInfoPOD *chip, int tile, int &x, int &y)
@@ -89,20 +93,15 @@ inline int rel_tile(const ChipInfoPOD *chip, int base, int dx, int dy)
 
 inline bool is_root_wire(const ChipInfoPOD *chip, int tile, int index)
 {
-    auto &shape = chip_tile_shape(chip, tile);
-    if (index >= shape.wire_to_node.ssize())
-        return true;
-    auto &node_entry = shape.wire_to_node[index];
-    return (node_entry.dx_mode == RelNodeRefPOD::MODE_IS_ROOT || node_entry.dx_mode == RelNodeRefPOD::MODE_TILE_WIRE);
+    auto *node_entry = chip_node_ref(chip, tile, index);
+    return !node_entry || node_entry->dx_mode == RelNodeRefPOD::MODE_IS_ROOT ||
+           node_entry->dx_mode == RelNodeRefPOD::MODE_TILE_WIRE;
 }
 
 inline bool is_nodal_wire(const ChipInfoPOD *chip, int tile, int index)
 {
-    auto &shape = chip_tile_shape(chip, tile);
-    if (index >= shape.wire_to_node.ssize())
-        return false;
-    auto &node_entry = shape.wire_to_node[index];
-    return (node_entry.dx_mode == RelNodeRefPOD::MODE_IS_ROOT);
+    auto *node_entry = chip_node_ref(chip, tile, index);
+    return node_entry && node_entry->dx_mode == RelNodeRefPOD::MODE_IS_ROOT;
 }
 
 // Shared code between bel and pip iterators
@@ -473,6 +472,7 @@ struct Arch : BaseArch<ArchRanges>
     ~Arch() {};
 
     void load_chipdb(const std::string &path);
+    const PartnumberPOD &load_partnumber(const std::string &hint = "");
     void set_speed_grade(const std::string &speed);
     void set_package(const std::string &package);
 
@@ -534,7 +534,7 @@ struct Arch : BaseArch<ArchRanges>
     PortType getBelPinType(BelId bel, IdString pin) const override;
     std::vector<IdString> getBelPins(BelId bel) const override;
 
-    bool getBelHidden(BelId bel) const final { return chip_bel_info(chip_info, bel).flags & BelDataPOD::FLAG_HIDDEN; }
+    bool getBelHidden(BelId bel) const final;
 
     // -------------------------------------------------
 
@@ -671,9 +671,9 @@ struct Arch : BaseArch<ArchRanges>
     // -------------------------------------------------
 
     delay_t estimateDelay(WireId src, WireId dst) const override { return uarch->estimateDelay(src, dst); }
-    delay_t predictDelay(BelId src_bel, IdString src_pin, BelId dst_bel, IdString dst_pin) const override
+    delay_t predictDelay(Loc src_loc, IdString src_pin, Loc dst_loc, IdString dst_pin) const override
     {
-        return uarch->predictDelay(src_bel, src_pin, dst_bel, dst_pin);
+        return uarch->predictDelay(src_loc, src_pin, dst_loc, dst_pin);
     }
     delay_t getDelayEpsilon() const override { return 20; }                 // TODO
     delay_t getRipupDelayPenalty() const override { return ripup_penalty; } // TODO
@@ -706,25 +706,32 @@ struct Arch : BaseArch<ArchRanges>
     void bindBel(BelId bel, CellInfo *cell, PlaceStrength strength) override
     {
         uarch->notifyBelChange(bel, cell);
-        BaseArch::bindBel(bel, cell, strength); // TODO: faster?
+        NPNR_ASSERT(cell->bel == BelId());
+        auto &entry = bel_to_cell.at(bel.tile).at(bel.index);
+        NPNR_ASSERT(entry == nullptr);
+        entry = cell;
+        cell->bel = bel;
+        cell->belStrength = strength;
     }
 
     void unbindBel(BelId bel) override
     {
         uarch->notifyBelChange(bel, nullptr);
-        BaseArch::unbindBel(bel); // TODO: faster?
-        // TODO: fast tile status and bind
+        auto cell = bel_to_cell.at(bel.tile).at(bel.index);
+        NPNR_ASSERT(cell != nullptr);
+        cell->bel = BelId();
+        cell->belStrength = STRENGTH_NONE;
+        bel_to_cell.at(bel.tile).at(bel.index) = nullptr;
     }
 
     bool checkBelAvail(BelId bel) const override
     {
-        // TODO: fast tile status and bind
         if (!uarch->checkBelAvail(bel))
             return false;
-        return BaseArch::checkBelAvail(bel);
+        return bel_to_cell.at(bel.tile).at(bel.index) == nullptr;
     }
 
-    // getBoundBelCell: BaseArch
+    CellInfo *getBoundBelCell(BelId bel) const override { return bel_to_cell.at(bel.tile).at(bel.index); }
 
     // ------------------------------------------------
 
@@ -811,24 +818,18 @@ struct Arch : BaseArch<ArchRanges>
 
     WireId normalise_wire(int32_t tile, int32_t wire) const
     {
-        auto &ts = chip_tile_shape(chip_info, tile);
-        if (wire >= ts.wire_to_node.ssize())
+        auto *w2n = chip_node_ref(chip_info, tile, wire);
+        if (!w2n || w2n->dx_mode == RelNodeRefPOD::MODE_TILE_WIRE || w2n->dx_mode == RelNodeRefPOD::MODE_IS_ROOT)
             return WireId(tile, wire);
-        auto &w2n = ts.wire_to_node[wire];
-        if (w2n.dx_mode == RelNodeRefPOD::MODE_TILE_WIRE || w2n.dx_mode == RelNodeRefPOD::MODE_IS_ROOT)
-            return WireId(tile, wire);
-        return WireId(rel_tile(chip_info, tile, w2n.dx_mode, w2n.dy), w2n.wire);
+        return WireId(rel_tile(chip_info, tile, w2n->dx_mode, w2n->dy), w2n->wire);
     }
 
     TileWireRange get_tile_wire_range(WireId wire) const
     {
-        auto &ts = chip_tile_shape(chip_info, wire.tile);
-        if (wire.index >= ts.wire_to_node.ssize())
-            return TileWireRange(wire);
-        auto &w2n = ts.wire_to_node[wire.index];
-        if (w2n.dx_mode != RelNodeRefPOD::MODE_TILE_WIRE) {
-            NPNR_ASSERT(w2n.dx_mode == RelNodeRefPOD::MODE_IS_ROOT);
-            return TileWireRange(chip_info, wire, node_shape_idx(w2n));
+        auto *w2n = chip_node_ref(chip_info, wire.tile, wire.index);
+        if (w2n && w2n->dx_mode != RelNodeRefPOD::MODE_TILE_WIRE) {
+            NPNR_ASSERT(w2n->dx_mode == RelNodeRefPOD::MODE_IS_ROOT);
+            return TileWireRange(chip_info, wire, node_shape_idx(*w2n));
         } else {
             return TileWireRange(wire);
         }
@@ -899,6 +900,7 @@ struct Arch : BaseArch<ArchRanges>
     void set_fast_pip_delays(bool fast_mode);
     std::vector<IdString> tile_name;
     dict<IdString, int> tile_name2idx;
+    std::vector<std::vector<CellInfo *>> bel_to_cell;
 
     // -------------------------------------------------
     IdString get_tile_type(int tile) const;

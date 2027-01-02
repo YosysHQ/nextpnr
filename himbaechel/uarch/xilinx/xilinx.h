@@ -40,9 +40,10 @@ struct XilinxCellTags
             int input_count, output_count;
             int memory_group;
             bool only_drives_carry;
+            bool wclk_inv;
             NetInfo *input_sigs[6], *output_sigs[2];
             NetInfo *address_msb[3];
-            NetInfo *di1_net, *di2_net, *wclk;
+            NetInfo *di1_net, *di2_net, *wclk, *we;
         } lut;
         struct
         {
@@ -75,7 +76,12 @@ struct SiteIndex
     {
         return (tile < other.tile) || (tile == other.tile && site < other.site);
     }
-    unsigned hash() const { return mkhash(tile, site); }
+    Hasher hash_into(Hasher h) const
+    {
+        h.hash32(tile);
+        h.hash32(site);
+        return h;
+    }
 };
 
 struct XilinxImpl : HimbaechelAPI
@@ -135,16 +141,28 @@ struct XilinxImpl : HimbaechelAPI
     void preRoute() override;
     void postPlace() override;
     void postRoute() override;
+
+    std::string getConstraintsFilter() const override { return "*.xdc"; }
+    void loadConstraints(const std::string &filename) override { parse_xdc(filename); }
+
+    std::string getBitstreamFilter() const override { return "*.fasm"; }
+    void writeBitstream(const std::string &filename) override { write_fasm(filename); }
     void write_fasm(const std::string &filename);
 
     void configurePlacerHeap(PlacerHeapCfg &cfg) override;
     void configurePlacerStatic(PlacerStaticCfg &cfg) override;
 
+    Loc getClusterOffset(const CellInfo *cell) const override;
+    bool getClusterPlacement(ClusterId cluster, BelId root_bel,
+                             std::vector<std::pair<CellInfo *, BelId>> &placement) const override;
+    int next_dsp_tile_y(int x, int y) const;
+
     void fixup_placement();
     void fixup_routing();
     void route_clocks();
 
-    virtual std::string getDefaultRouter() const override { return "router2"; };
+    std::string getDefaultPlacer() const override { return "static"; };
+    std::string getDefaultRouter() const override { return "router2"; };
 
     // Misc utility functions
     const XlnxTileInstExtraDataPOD *tile_extra_data(int tile) const;
@@ -153,6 +171,7 @@ struct XilinxImpl : HimbaechelAPI
     bool is_bram_tile(BelId bel) const;
 
     SiteIndex get_bel_site(BelId bel) const;
+    SiteIndex get_pip_site(PipId pip) const;
     SiteIndex rel_site(SiteIndex site, int dx, int dy) const;
     Loc rel_site_loc(SiteIndex site) const;
     IdString get_site_name(SiteIndex site) const;
@@ -181,7 +200,7 @@ struct XilinxImpl : HimbaechelAPI
     bool is_general_routing(WireId wire) const;
     void find_source_sink_locs();
 
-    delay_t predictDelay(BelId src_bel, IdString src_pin, BelId dst_bel, IdString dst_pin) const override;
+    delay_t predictDelay(Loc src_loc, IdString src_pin, Loc dst_loc, IdString dst_pin) const override;
     delay_t estimateDelay(WireId src, WireId dst) const override;
     BoundingBox getRouteBoundingBox(WireId src, WireId dst) const override;
 

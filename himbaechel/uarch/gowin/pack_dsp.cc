@@ -46,7 +46,7 @@ void GowinPacker::pack_dsp(void)
         if (ctx->verbose) {
             log_info(" pack %s %s\n", ci->type.c_str(ctx), ctx->nameOf(ci));
         }
-        switch (ci->type.hash()) {
+        switch (ci->type.index) {
         case ID_PADD9: {
             gwu.remove_brackets(ci);
             pass_net_type(ci, id_ASEL);
@@ -555,8 +555,8 @@ void GowinPacker::pack_dsp(void)
             }
         } break;
         case ID_MULTALU36X18: {
-            if (ci->params.count(id_MULTALU18X18_MODE) == 0) {
-                ci->setParam(id_MULTALU18X18_MODE, 0);
+            if (ci->params.count(id_MULTALU36X18_MODE) == 0) {
+                ci->setParam(id_MULTALU36X18_MODE, 0);
             }
             int multalu36x18_mode = ci->params.at(id_MULTALU36X18_MODE).as_int64();
             if (multalu36x18_mode < 0 || multalu36x18_mode > 2) {
@@ -1010,7 +1010,7 @@ void GowinPacker::pack_dsp(void)
         if (ctx->verbose) {
             log_info("Process a DSP head: %s\n", ctx->nameOf(head));
         }
-        switch (head->type.hash()) {
+        switch (head->type.index) {
         case ID_PADD9: /* fallthrough */
         case ID_PADD18: {
             int wire_num = 9;
@@ -1019,6 +1019,7 @@ void GowinPacker::pack_dsp(void)
             }
 
             CellInfo *cur_dsp = head;
+            bool sbi_link = false;
             while (1) {
                 CellInfo *next_dsp_a = gwu.dsp_bus_dst(cur_dsp, "SO", wire_num);
                 CellInfo *next_dsp_b = gwu.dsp_bus_src(cur_dsp, "SBI", wire_num);
@@ -1028,7 +1029,10 @@ void GowinPacker::pack_dsp(void)
                 }
                 if (next_dsp_a == nullptr && next_dsp_b == nullptr) {
                     // End of chain
-                    cur_dsp->setAttr(id_LAST_IN_CHAIN, 1);
+                    // Only mark the end of an SBO/SBI chain rather than any last device
+                    if (sbi_link) {
+                        cur_dsp->setAttr(id_LAST_IN_CHAIN, 1);
+                    }
                     for (int i = 0; i < wire_num; ++i) {
                         cur_dsp->disconnectPort(ctx->idf("SO%d", i));
                         cur_dsp->disconnectPort(ctx->idf("SBI%d", i));
@@ -1036,6 +1040,7 @@ void GowinPacker::pack_dsp(void)
                     break;
                 }
 
+                sbi_link = next_dsp_b != nullptr;
                 next_dsp_a = next_dsp_a != nullptr ? next_dsp_a : next_dsp_b;
                 for (int i = 0; i < wire_num; ++i) {
                     cur_dsp->disconnectPort(ctx->idf("SO%d", i));

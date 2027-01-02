@@ -129,7 +129,6 @@ Arch::Arch(ArchArgs args) : args(args)
     pip_to_net.resize(chip_info->pip_data.size());
     switches_locked.resize(chip_info->num_switches);
 
-    BaseArch::init_cell_types();
     BaseArch::init_bel_buckets();
 }
 
@@ -712,22 +711,6 @@ bool Arch::place()
             comb.spacer_rect = StaticRect(0.5f, 0.5f);
         }
 
-        if (args.type == ArchArgs::HX1K || args.type == ArchArgs::HX4K || args.type == ArchArgs::HX8K) {
-            cfg.timing_c = 1000;
-            cfg.timing_mx = 60;
-            cfg.timing_my = 60;
-        } else if (args.type == ArchArgs::LP384 || args.type == ArchArgs::LP1K || args.type == ArchArgs::LP4K ||
-                   args.type == ArchArgs::LP8K) {
-            cfg.timing_c = 1600;
-            cfg.timing_mx = 90;
-            cfg.timing_my = 90;
-        } else if (args.type == ArchArgs::UP3K || args.type == ArchArgs::UP5K || args.type == ArchArgs::U1K ||
-                   args.type == ArchArgs::U2K || args.type == ArchArgs::U4K) {
-            cfg.timing_c = 2400;
-            cfg.timing_mx = 130;
-            cfg.timing_my = 130;
-        }
-
         cfg.get_cell_area_override = [](Context *ctx, const CellInfo *ci) -> std::optional<StaticRect> {
             if (ci->type != id_ICESTORM_LC)
                 return {};
@@ -1134,6 +1117,13 @@ TimingPortClass Arch::getPortTimingClass(const CellInfo *cell, IdString port, in
             return TMG_REGISTER_OUTPUT;
         else
             return TMG_REGISTER_INPUT;
+    } else if (cell->type == id_SB_FILTER_50NS) {
+        if (port == id_FILTERIN)
+            return TMG_COMB_INPUT;
+        else if (port == id_FILTEROUT)
+            return TMG_COMB_OUTPUT;
+        else
+            return TMG_IGNORE;
     }
     log_error("cell type '%s' is unsupported (instantiated as '%s')\n", cell->type.c_str(this), cell->name.c_str(this));
 }

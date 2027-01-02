@@ -64,7 +64,7 @@ struct ViaductAPI
     // bound (which the base generic will deal with)
     virtual bool checkBelAvail(BelId bel) const { return true; }
     // Mirror the ArchAPI functions - see archapi.md
-    virtual std::vector<IdString> getCellTypes() const;
+    virtual std::vector<IdString> getBelBuckets() const;
     virtual BelBucketId getBelBucketForBel(BelId bel) const;
     virtual BelBucketId getBelBucketForCellType(IdString cell_type) const;
     virtual bool isValidBelForCellType(IdString cell_type, BelId bel) const;
@@ -82,7 +82,7 @@ struct ViaductAPI
 
     // --- Route lookahead ---
     virtual delay_t estimateDelay(WireId src, WireId dst) const;
-    virtual delay_t predictDelay(BelId src_bel, IdString src_pin, BelId dst_bel, IdString dst_pin) const;
+    virtual delay_t predictDelay(Loc src_loc, IdString src_pin, Loc dst_loc, IdString dst_pin) const;
     virtual BoundingBox getRouteBoundingBox(WireId src, WireId dst) const;
 
     // --- Flow hooks ---

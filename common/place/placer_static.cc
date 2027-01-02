@@ -89,7 +89,6 @@ struct MoveCell
     int16_t bx, by; // bins
     bool is_fixed : 1;
     bool is_spacer : 1;
-    bool is_dark : 1;
 };
 
 // Extra data for cells that aren't spacers
@@ -109,7 +108,13 @@ struct ClusterGroupKey
     {
         return dx == other.dx && dy == other.dy && group == other.group;
     }
-    unsigned hash() const { return mkhash(mkhash(dx, dy), group); }
+    Hasher hash_into(Hasher h) const
+    {
+        h.hash32(dx);
+        h.hash32(dy);
+        h.hash32(group);
+        return h;
+    }
     int16_t dx, dy, group;
 };
 
@@ -119,6 +124,7 @@ struct PlacerMacro
     std::vector<int32_t> conc_cells;
     dict<ClusterGroupKey, std::vector<CellInfo *>> cells;
     RealPair centroid;
+    int total_cell_count = 0;
 };
 
 struct PlacerBin
@@ -250,6 +256,7 @@ class StaticPlacer
     std::vector<PlacerGroup> groups;
     std::vector<PlacerNet> nets;
     idict<ClusterId> cluster2idx;
+    dict<ClusterId, std::vector<CellInfo *>> cluster2cells;
 
     FastBels fast_bels;
     TimingAnalyser tmg;
@@ -283,6 +290,8 @@ class StaticPlacer
                 NPNR_ASSERT(ctx->checkBelAvail(bel));
                 ctx->bindBel(bel, ci, STRENGTH_USER);
             }
+            if (ci->cluster != ClusterId())
+                cluster2cells[ci->cluster].push_back(ci);
         }
 
         // Determine bounding boxes of region constraints in both bel and placer coordinates
@@ -514,6 +523,64 @@ class StaticPlacer
                         std::max<float>(std::min<float>(val.y, b.y1), b.y0));
     }
 
+    void place_misc(CellInfo *ci)
+    {
+        for (auto bel : ctx->getBels()) {
+            if (ctx->isValidBelForCellType(ci->type, bel) && ctx->checkBelAvail(bel)) {
+                ctx->bindBel(bel, ci, STRENGTH_STRONG);
+                if (!ctx->isBelLocationValid(bel)) {
+                    ctx->unbindBel(bel);
+                } else {
+                    log_info("    placed potpourri cell '%s' at bel '%s'\n", ctx->nameOf(ci), ctx->nameOfBel(bel));
+                    break;
+                }
+            }
+        }
+        if (ci->bel == BelId())
+            log_error("Unable to place cell '%s', no BELs remaining to implement cell type '%s'\n", ctx->nameOf(ci),
+                      ci->type.c_str(ctx));
+    }
+
+    void place_clustered_misc(CellInfo *ci)
+    {
+        for (auto bel : ctx->getBels()) {
+            if (ctx->isValidBelForCellType(ci->type, bel) && ctx->checkBelAvail(bel)) {
+                std::vector<std::pair<CellInfo *, BelId>> cluster_placement;
+                if (!ctx->getClusterPlacement(ci->cluster, bel, cluster_placement))
+                    continue;
+                bool invalid = false;
+                for (auto &entry : cluster_placement) {
+                    if (!ctx->checkBelAvail(entry.second)) {
+                        invalid = true;
+                    }
+                }
+                if (invalid)
+                    continue;
+                for (auto &entry : cluster_placement) {
+                    ctx->bindBel(entry.second, entry.first, STRENGTH_STRONG);
+                }
+                for (auto &entry : cluster_placement) {
+                    if (!ctx->isBelLocationValid(entry.second)) {
+                        invalid = true;
+                        break;
+                    }
+                }
+                if (invalid) {
+                    for (auto &entry : cluster_placement) {
+                        ctx->unbindBel(entry.second);
+                    }
+                } else {
+                    log_info("    placed potpourri cell cluster '%s' at bel '%s'\n", ctx->nameOf(ci),
+                             ctx->nameOfBel(bel));
+                    break;
+                }
+            }
+        }
+        if (ci->bel == BelId())
+            log_error("Unable to place cell cluster '%s', no BELs remaining to implement cell type '%s'\n",
+                      ctx->nameOf(ci), ci->type.c_str(ctx));
+    }
+
     void init_cells()
     {
         log_info("⌁ initialising cells...\n");
@@ -525,17 +592,11 @@ class StaticPlacer
             // Mismatched group case
             if (!lookup_group(ci, cell_group, rect)) {
                 if (ci->bel == BelId()) {
-                    for (auto bel : ctx->getBels()) {
-                        if (ctx->isValidBelForCellType(ci->type, bel) && ctx->checkBelAvail(bel)) {
-                            ctx->bindBel(bel, ci, STRENGTH_STRONG);
-                            if (!ctx->isBelLocationValid(bel)) {
-                                ctx->unbindBel(bel);
-                            } else {
-                                log_info("    placed potpourri cell '%s' at bel '%s'\n", ctx->nameOf(ci),
-                                         ctx->nameOfBel(bel));
-                                break;
-                            }
-                        }
+                    if (ci->cluster != ClusterId()) {
+                        if (ctx->getClusterRootCell(ci->cluster) == ci)
+                            place_clustered_misc(ci);
+                    } else {
+                        place_misc(ci);
                     }
                 }
                 continue;
@@ -550,6 +611,7 @@ class StaticPlacer
                 auto &m = macros.at(c_idx);
                 Loc delta = ctx->getClusterOffset(ci);
                 m.cells[ClusterGroupKey(delta.x, delta.y, cell_group)].push_back(ci);
+                m.total_cell_count += 1;
             } else {
                 // Non-clustered cells can be processed already
                 int idx = add_cell(rect, cell_group, rand_loc(ci->region), ci);
@@ -583,6 +645,9 @@ class StaticPlacer
                     // Compute an equivalent-area stacked rectange for cells in this cluster group.
                     // There are probably some ugly cases this handles badly.
                     StaticRect r = g.cell_area.at(ci->type);
+                    if (auto rect_override = cfg.get_cell_area_override(ctx, ci)) {
+                        r = *rect_override;
+                    }
                     if (r.w > r.h) {
                         // Long and thin, "stack" vertically
                         // Compute height we add to stack
@@ -633,25 +698,6 @@ class StaticPlacer
     }
 
     const double target_util = 0.7;
-
-    void insert_dark()
-    {
-        log_info("⌁ inserting dark nodes...\n");
-        for (int group = 0; group < int(groups.size()); group++) {
-            const auto &cg = cfg.cell_groups.at(group);
-            auto &g = groups.at(group);
-            int dark_count = 0;
-            for (auto tile : g.loc_area) {
-                if (tile.value > 0.5f)
-                    continue;
-                StaticRect dark_area(1.0f, 1.0f - tile.value);
-                int cell_idx = add_cell(dark_area, group, RealPair(tile.x, tile.y), nullptr /*spacer*/);
-                mcells.at(cell_idx).is_dark = true;
-                ++dark_count;
-            }
-            log_info("⌁   group %s inserted a total of %d dark nodes\n", ctx->nameOf(cg.name), dark_count);
-        }
-    }
 
     void insert_spacer()
     {
@@ -706,6 +752,8 @@ class StaticPlacer
         cs_table_fft.resize(m * 3 / 2, 0);
         work_area_fft.resize(std::round(std::sqrt(m)) + 2, 0);
         work_area_fft.at(0) = 0;
+        FFTArray init_tables(m, m);
+        ddct2d(m, m, -1, init_tables.data(), nullptr, work_area_fft.data(), cs_table_fft.data());
     }
 
     template <typename TFunc> void iter_slithers(RealPair pos, StaticRect rect, TFunc func)
@@ -734,10 +782,14 @@ class StaticPlacer
                     slither_h = ((y + 1) * bin_h) - y0;
                 else if (y == int(y1 / bin_h))
                     slither_h = (y1 - y * bin_h);
+                else
+                    slither_h = bin_h;
                 if (x == int(x0 / bin_w)) // x slithers
                     slither_w = ((x + 1) * bin_w) - x0;
                 else if (x == int(x1 / bin_w))
                     slither_w = (x1 - x * bin_w);
+                else
+                    slither_w = bin_w;
                 func(x, y, scaled_density * slither_w * slither_h);
             }
         }
@@ -760,6 +812,15 @@ class StaticPlacer
             auto pos = ref ? mc.ref_pos : mc.pos;
             iter_slithers(pos, mc.rect, [&](int x, int y, float area) { g.density.at(x, y) += area; });
         }
+        if (group >= cfg.logic_groups || cfg.logic_dark_nodes) {
+            // Insert dark area to repel cells from areas where there are no bels
+            for (auto loc : g.loc_area) {
+                if (loc.value > 0)
+                    continue;
+                iter_slithers(RealPair(loc.x + 0.5f, loc.y + 0.5f), StaticRect(1, 1),
+                              [&](int x, int y, float area) { g.density.at(x, y) += area; });
+            }
+        }
     }
 
     void compute_conc_density()
@@ -771,21 +832,31 @@ class StaticPlacer
             if (mc.is_fixed)
                 continue;
             auto &g = groups.at(mc.group);
-            auto loc = mc.pos;
             auto size = mc.rect;
 
-            for (int dy = 0; dy <= int(size.h); dy++) {
-                for (int dx = 0; dx <= int(size.w); dx++) {
-                    float h = (dy == int(size.h)) ? (size.h - int(size.h)) : 1;
-                    float w = (dx == int(size.w)) ? (size.w - int(size.w)) : 1;
-                    if ((loc.x + dx) >= 0 && (loc.x + dx) < width && (loc.y + dy) >= 0 && (loc.y + dy) < height)
-                        g.conc_density.at(loc.x + dx, loc.y + dy) += w * h;
+            float x0 = mc.pos.x - size.w / 2.f, x1 = mc.pos.x + size.w / 2.f;
+            float y0 = mc.pos.y - size.h / 2.f, y1 = mc.pos.y + size.h / 2.f;
+
+            for (int y = int(y0); y <= int(y1); y++) {
+                for (int x = int(x0); x <= int(x1); x++) {
+                    float h = 1.f, w = 1.f;
+                    if (y == int(y0))
+                        h = (y == int(y1)) ? size.h : (1 - (y0 - y));
+                    else if (y == int(y1))
+                        h = (y1 - y);
+
+                    if (x == int(x0))
+                        w = (x == int(x1)) ? size.w : (1 - (x0 - x));
+                    else if (x == int(x1))
+                        w = (x1 - x);
+                    g.conc_density.at(std::max(0, std::min(x, width - 1)), std::max(0, std::min(y, height - 1))) +=
+                            w * h;
                 }
             }
         }
     }
 
-    void compute_overlap()
+    void compute_overlap(bool print)
     {
         // populate for concrete cells only
         compute_conc_density();
@@ -797,7 +868,10 @@ class StaticPlacer
             float total_area = 0;
             for (auto tile : g.loc_area) {
                 // g.overlap += std::max<float>(0, g.conc_density.at(tile.x, tile.y) - tile.value);
-                g.overlap += std::max<float>(0, g.conc_density.at(tile.x, tile.y) - 1);
+                float avail_area = 1;
+                if (idx < cfg.logic_groups && cfg.logic_dark_nodes)
+                    avail_area = tile.value;
+                g.overlap += std::max<float>(0, g.conc_density.at(tile.x, tile.y) - avail_area);
                 total_area += g.conc_density.at(tile.x, tile.y);
             }
             g.overlap /= std::max(1.0f, total_area);
@@ -807,7 +881,8 @@ class StaticPlacer
             if (dump_density)
                 g.conc_density.write_csv(stringf("out_conc_density_%d_%d.csv", iter, idx));
         }
-        log_info("overlap: %s\n", overlap_str.c_str());
+        if (print)
+            log_info("   overlap: %s\n", overlap_str.c_str());
     }
 
     void run_fft(int group)
@@ -984,13 +1059,18 @@ class StaticPlacer
     {
         // TODO: skip non-group cells more efficiently?
         pool.run(groups.size(), [&](int group) {
-            compute_density(group, ref);
-            run_fft(group);
+            if (groups.at(group).enabled) {
+                compute_density(group, ref);
+                run_fft(group);
+            }
         });
         update_nets(ref);
         // First loop: back up gradients if required; set to zero; and compute density gradient
-        for (auto &cell : mcells) {
+        pool.run(mcells.size(), [&](int i) {
+            auto &cell = mcells.at(i);
             auto &g = groups.at(cell.group);
+            if (!g.enabled)
+                return;
             if (set_prev && ref) {
                 cell.last_wl_grad = cell.ref_wl_grad;
                 cell.last_dens_grad = cell.ref_dens_grad;
@@ -1006,7 +1086,7 @@ class StaticPlacer
             });
             // total gradient computed at the end
             (ref ? cell.ref_total_grad : cell.total_grad) = RealPair(0, 0);
-        }
+        });
         if (gathered_wirelen_grad.empty()) {
             for (auto &cell : ctx->cells) {
                 CellInfo *ci = cell.second.get();
@@ -1053,14 +1133,21 @@ class StaticPlacer
                        cell.ref_dens_grad.y);
             }
 #endif
+            if (!groups.at(cell.group).enabled)
+                continue;
             // Preconditioner from replace for now
 
-            float precond = std::max(1.0f, float(cell.pin_count) + dens_penalty[cell.group] * cell.rect.area());
+            float dens_penalty_mult = (cell.group >= cfg.logic_groups) ? 10.f : 1.f;
+
+            float precond = std::max(1.0f, float(cell.pin_count) +
+                                                   dens_penalty_mult * dens_penalty[cell.group] * cell.rect.area());
             if (ref) {
                 cell.ref_total_grad =
-                        ((cell.ref_wl_grad * -1) - cell.ref_dens_grad * dens_penalty[cell.group]) / precond;
+                        ((cell.ref_wl_grad * -1) - cell.ref_dens_grad * dens_penalty[cell.group] * dens_penalty_mult) /
+                        precond;
             } else {
-                cell.total_grad = ((cell.wl_grad * -1) - cell.dens_grad * dens_penalty[cell.group]) / precond;
+                cell.total_grad =
+                        ((cell.wl_grad * -1) - cell.dens_grad * dens_penalty[cell.group] * dens_penalty_mult) / precond;
             }
         }
     }
@@ -1073,7 +1160,7 @@ class StaticPlacer
         float grad_dist = 0;
         int n = 0;
         for (auto &cell : mcells) {
-            if (cell.is_fixed || cell.is_dark)
+            if (cell.is_fixed || !groups.at(cell.group).enabled)
                 continue;
             coord_dist += (cell.ref_pos.x - cell.last_ref_pos.x) * (cell.ref_pos.x - cell.last_ref_pos.x);
             coord_dist += (cell.ref_pos.y - cell.last_ref_pos.y) * (cell.ref_pos.y - cell.last_ref_pos.y);
@@ -1085,7 +1172,10 @@ class StaticPlacer
         }
         coord_dist = std::sqrt(coord_dist / (2 * float(n)));
         grad_dist = std::sqrt(grad_dist / (2 * float(n)));
-        log_info("coord_dist: %f grad_dist: %f\n", coord_dist, grad_dist);
+        if (ctx->verbose)
+            log_info("coord_dist: %f grad_dist: %f\n", coord_dist, grad_dist);
+        if (n == 0 || grad_dist == 0)
+            return 0.1;
         return coord_dist / grad_dist;
         // return 0.1;
     }
@@ -1123,8 +1213,10 @@ class StaticPlacer
     float system_potential()
     {
         float pot = 0;
-        for (auto &group : groups)
-            pot += group.curr_potential;
+        for (auto &group : groups) {
+            if (group.enabled)
+                pot += group.curr_potential;
+        }
         return pot;
     }
 
@@ -1169,7 +1261,7 @@ class StaticPlacer
             update_gradients(true, true, /* init_penalty */ true);
             // compute a "fake" previous position based on an arbitrary steplength and said gradients for nesterov
             for (auto &cell : mcells) {
-                if (cell.is_fixed || cell.is_dark)
+                if (cell.is_fixed)
                     continue;
                 // save current position in last_pos
                 cell.last_pos = cell.pos;
@@ -1181,7 +1273,7 @@ class StaticPlacer
             update_gradients(true);
             // Now we have the fake previous state in the current state
             for (auto &cell : mcells) {
-                if (cell.is_fixed || cell.is_dark)
+                if (cell.is_fixed)
                     continue;
                 std::swap(cell.last_ref_pos, cell.ref_pos);
                 std::swap(cell.ref_total_grad, cell.last_total_grad);
@@ -1193,7 +1285,12 @@ class StaticPlacer
             if (next_steplen != 0 && std::isfinite(next_steplen) && std::abs(next_steplen) < 1e10) {
                 break;
             } else {
-                initial_steplength *= 10;
+                if (initial_steplength < 1.0f) {
+                    initial_steplength *= 10;
+                } else {
+                    next_steplen = initial_steplength;
+                    break;
+                }
             }
         }
         update_timing();
@@ -1237,10 +1334,11 @@ class StaticPlacer
                 dist += std::sqrt(std::pow(last_pos.x - mc.pos.x, 2) + std::pow(last_pos.y - mc.pos.y, 2));
             }
         }
-        log_info("   update_chains distance %.2f\n", dist);
+        if (ctx->verbose)
+            log_info("   update_chains distance %.2f\n", dist);
     }
 
-    void step()
+    void step(bool print)
     {
         // TODO: update penalties; wirelength factor; etc
         steplen = get_steplen();
@@ -1248,12 +1346,13 @@ class StaticPlacer
         for (auto p : dens_penalty) {
             penalty_str += stringf("%s%.2f", penalty_str.empty() ? "" : ", ", p);
         }
-        log_info("iter=%d steplen=%f a=%f penalty=[%s]\n", iter, steplen, nesterov_a, penalty_str.c_str());
+        if (print)
+            log_info("iter=%d steplen=%f a=%f penalty=[%s]\n", iter, steplen, nesterov_a, penalty_str.c_str());
         float a_next = (1.0f + std::sqrt(4.0f * nesterov_a * nesterov_a + 1)) / 2.0f;
         // Update positions using Nesterov's
         for (int idx = 0; idx < int(mcells.size()); idx++) {
             auto &cell = mcells.at(idx);
-            if (cell.is_fixed || cell.is_dark)
+            if (cell.is_fixed || !groups.at(cell.group).enabled)
                 continue;
             // save current position in last_pos
             cell.last_ref_pos = cell.ref_pos;
@@ -1278,8 +1377,9 @@ class StaticPlacer
             }
             log_info("    potentials: [%s]\n", pot_str.c_str());
         }
-        log_info("   system potential: %f hpwl: %f\n", system_potential(), system_hpwl());
-        compute_overlap();
+        if (print)
+            log_info("   system potential: %.0f hpwl: %.0f\n", system_potential(), system_hpwl());
+        compute_overlap(print);
         if ((iter % 10) == 0)
             update_timing();
     }
@@ -1295,8 +1395,8 @@ class StaticPlacer
             RealPair drv_loc = cell_loc(ni->driver.cell, false);
             for (auto usr : ni->users.enumerate()) {
                 RealPair usr_loc = cell_loc(usr.value.cell, false);
-                delay_t est_delay = cfg.timing_c + cfg.timing_mx * std::abs(drv_loc.x - usr_loc.x) +
-                                    cfg.timing_my * std::abs(drv_loc.y - usr_loc.y);
+                delay_t est_delay = ctx->predictDelay(get_bel_loc(Loc(drv_loc.x, drv_loc.y, 0)), ni->driver.port,
+                                                      get_bel_loc(Loc(usr_loc.x, usr_loc.y, 0)), usr.value.port);
                 tmg.set_route_delay(CellPortKey(usr.value), DelayPair(est_delay));
             }
         }
@@ -1353,7 +1453,7 @@ class StaticPlacer
         if (ccell.macro_idx != -1) {
             // is a macro
             auto &macro = macros.at(ccell.macro_idx);
-            to_legalise.emplace(int(macro.cells.size()), macro.root->name);
+            to_legalise.emplace(macro.total_cell_count, macro.root->name);
         } else {
             to_legalise.emplace(1, ccell.base_cell->name);
         }
@@ -1375,8 +1475,10 @@ class StaticPlacer
         // At the moment we don't follow the full HeAP algorithm using cuts for legalisation, instead using
         // the simple greedy largest-macro-first approach.
         int ripup_radius = 2;
+        int chain_ripup_radius = std::max(bel_width, bel_height); // only as a last resort
         int total_iters = 0;
         int total_iters_noreset = 0;
+        const int64_t cell_iters_limit = std::max<int64_t>(10000, int64_t(ctx->cells.size()) * ctx->cells.size() / 8);
         while (!to_legalise.empty()) {
             auto top = to_legalise.top();
             to_legalise.pop();
@@ -1391,6 +1493,7 @@ class StaticPlacer
             int radius = 0;
             int iter = 0;
             int iter_at_radius = 0;
+            int64_t cell_iters = 0;
             bool placed = false;
             BelId bestBel;
             int best_inp_len = std::numeric_limits<int>::max();
@@ -1406,6 +1509,12 @@ class StaticPlacer
                 log_error("Unable to find legal placement for all cells, design is probably at utilisation limit.\n");
             }
 
+            auto found_init_radius = cfg.radius_override.find(ci->type);
+            if (found_init_radius != cfg.radius_override.end()) {
+                radius = found_init_radius->second;
+                ripup_radius = radius + 10; // disable ripup when overriding radius to avoid cycles
+            }
+
             while (!placed) {
                 // Determine a search radius around the solver location (which increases over time) that is clamped to
                 // the region constraint for the cell (if applicable)
@@ -1417,8 +1526,8 @@ class StaticPlacer
                     cx = bel_width / 2;
                     cy = bel_height / 2;
                 } else {
-                    cx = int(mcells.at(ci->udata).pos.x);
-                    cy = int(mcells.at(ci->udata).pos.y);
+                    cx = int(mcells.at(ci->udata).solver_pos.x - 0.5f);
+                    cy = int(mcells.at(ci->udata).solver_pos.y - 0.5f);
                     cx = place_x_to_bel_x.at(std::max(0, std::min(cx, width - 1)));
                     cy = place_y_to_bel_y.at(std::max(0, std::min(cy, height - 1)));
                 }
@@ -1482,6 +1591,11 @@ class StaticPlacer
                 if (fb->at(nx).at(ny).empty())
                     continue;
 
+                if (++cell_iters > cell_iters_limit)
+                    log_error("Unable to find legal placement for cell '%s' of type '%s' after %lld attempts, check "
+                              "constraints and utilisation.\n",
+                              ctx->nameOf(ci), ci->type.c_str(ctx), (long long)cell_iters_limit);
+
                 // The number of attempts to find a location to try
                 int need_to_explore = 2 * radius;
 
@@ -1543,8 +1657,10 @@ class StaticPlacer
                                     CellInfo *drv = p.net->driver.cell;
                                     if (drv->udata == -1)
                                         continue;
-                                    auto drv_loc = mcells.at(drv->udata);
-                                    input_len += std::abs(int(drv_loc.pos.x) - nx) + std::abs(int(drv_loc.pos.y) - ny);
+                                    const auto &drv_data = mcells.at(drv->udata);
+                                    auto drv_bel_loc =
+                                            get_bel_loc(Loc(int(drv_data.pos.x - 0.5f), int(drv_data.pos.y - 0.5f), 0));
+                                    input_len += std::abs(drv_bel_loc.x - nx) + std::abs(drv_bel_loc.y - ny);
                                 }
                                 if (input_len < best_inp_len) {
                                     best_inp_len = input_len;
@@ -1571,8 +1687,8 @@ class StaticPlacer
                     for (auto sz : fb->at(nx).at(ny)) {
                         // List of cells and their destination
                         std::vector<std::pair<CellInfo *, BelId>> targets;
-                        // List of bels we placed things at; and the cell that was there before if applicable
-                        std::vector<std::pair<BelId, CellInfo *>> swaps_made;
+                        // Map of bels we placed things at; and the cell that was there before if applicable
+                        dict<BelId, CellInfo *> moves_made;
 
                         if (!ctx->getClusterPlacement(ci->cluster, sz, targets))
                             continue;
@@ -1582,32 +1698,46 @@ class StaticPlacer
                             if (!target.first->testRegion(target.second))
                                 goto fail;
                             CellInfo *bound = ctx->getBoundBelCell(target.second);
-                            // Chains cannot overlap; so if we have to ripup a cell make sure it isn't part of a chain
-                            if (bound != nullptr)
-                                if (bound->cluster != ClusterId() || bound->belStrength > STRENGTH_WEAK)
+                            // Chains cannot overlap unless in chainRipup mode
+                            if (bound != nullptr) {
+                                if (bound->belStrength > (cfg.chainRipup ? STRENGTH_STRONG : STRENGTH_WEAK))
                                     goto fail;
+                                if (bound->cluster != ClusterId() && (!cfg.chainRipup || radius < chain_ripup_radius))
+                                    goto fail;
+                            }
                         }
                         // Actually perform the move; keeping track of the moves we make so we can revert them if needed
                         for (auto &target : targets) {
                             CellInfo *bound = ctx->getBoundBelCell(target.second);
-                            if (bound != nullptr)
-                                ctx->unbindBel(target.second);
+                            if (bound != nullptr) {
+                                if (bound->cluster != ClusterId()) {
+                                    for (auto cell : cluster2cells[bound->cluster]) {
+                                        if (cell->bel != BelId()) {
+                                            moves_made[cell->bel] = cell;
+                                            ctx->unbindBel(cell->bel);
+                                        }
+                                    }
+                                } else {
+                                    ctx->unbindBel(target.second);
+                                }
+                            }
                             ctx->bindBel(target.second, target.first, STRENGTH_STRONG);
-                            swaps_made.emplace_back(target.second, bound);
+                            moves_made[target.second] = bound;
                         }
                         // Check that the move we have made is legal
-                        for (auto &sm : swaps_made) {
-                            if (!ctx->isBelLocationValid(sm.first))
+                        for (auto &move : moves_made) {
+                            if (!ctx->isBelLocationValid(move.first))
                                 goto fail;
                         }
 
                         if (false) {
                         fail:
                             // If the move turned out to be illegal; revert all the moves we made
-                            for (auto &swap : swaps_made) {
-                                ctx->unbindBel(swap.first);
-                                if (swap.second != nullptr)
-                                    ctx->bindBel(swap.first, swap.second, STRENGTH_WEAK);
+                            for (auto &move : moves_made) {
+                                if (ctx->getBoundBelCell(move.first))
+                                    ctx->unbindBel(move.first);
+                                if (move.second != nullptr)
+                                    ctx->bindBel(move.first, move.second, STRENGTH_WEAK);
                             }
                             continue;
                         }
@@ -1620,10 +1750,12 @@ class StaticPlacer
                             }
                             // log_info("%s %d %d %d\n", target.first->name.c_str(ctx), loc.x, loc.y, loc.z);
                         }
-                        for (auto &swap : swaps_made) {
+                        for (auto &move : moves_made) {
                             // Where we have ripped up cells; add them to the queue
-                            if (swap.second != nullptr)
-                                enqueue_legalise(swap.second);
+                            if (move.second != nullptr &&
+                                (move.second->cluster == ClusterId() ||
+                                 ctx->getClusterRootCell(move.second->cluster) == move.second))
+                                enqueue_legalise(move.second);
                         }
 
                         placed = true;
@@ -1646,15 +1778,17 @@ class StaticPlacer
     void place()
     {
         log_info("Running Static placer...\n");
+
+        auto startt = std::chrono::high_resolution_clock::now();
+
         init_grid();
         init_bels();
         prepare_cells();
         init_cells();
         init_nets();
-        // insert_dark();
+        prepare_density_bins();
         insert_spacer();
 
-        prepare_density_bins();
         if (ccells.empty()) {
             log_info("No cells available for static to place\n");
         } else {
@@ -1663,7 +1797,7 @@ class StaticPlacer
             float best_overlap = 1.0;
             int best_overlap_iter = 0;
             while (true) {
-                step();
+                step(ctx->verbose || ((iter % 10) == 0));
                 for (auto &p : dens_penalty)
                     if (p < 50.0)
                         p *= 1.025;
@@ -1692,6 +1826,8 @@ class StaticPlacer
                         best_overlap_iter = iter;
                     }
                     if (logic_overlap < 0.1 || (logic_overlap < 0.2 && iter > (best_overlap_iter + 50))) {
+                        log_info("final iter=%d system potential: %.0f hpwl: %.0f\n", iter, system_potential(),
+                                 system_hpwl());
                         legalise_step(false);
                         break;
                     }
@@ -1699,11 +1835,26 @@ class StaticPlacer
                 ++iter;
             }
         }
-        {
-            auto placer1_cfg = Placer1Cfg(ctx);
-            placer1_cfg.hpwl_scale_x = cfg.hpwl_scale_x;
-            placer1_cfg.hpwl_scale_y = cfg.hpwl_scale_y;
-            placer1_refine(ctx, placer1_cfg);
+        auto endtt = std::chrono::high_resolution_clock::now();
+
+        log_info("Static Placer Time: %.02fs\n", std::chrono::duration<double>(endtt - startt).count());
+        if (bool_or_default(ctx->settings, ctx->id("placer/noRefine"))) {
+            timing_analysis(ctx, true, true, false, false, false, "Estimated post-place ");
+        } else {
+#if !defined(NPNR_DISABLE_THREADS)
+            if (cfg.parallelRefine) {
+                auto refine_config = ParallelRefineCfg(ctx);
+                refine_config.hpwl_scale_x = cfg.hpwl_scale_x;
+                refine_config.hpwl_scale_y = cfg.hpwl_scale_y;
+                parallel_refine(ctx, refine_config);
+            } else
+#endif
+            {
+                auto placer1_cfg = Placer1Cfg(ctx);
+                placer1_cfg.hpwl_scale_x = cfg.hpwl_scale_x;
+                placer1_cfg.hpwl_scale_y = cfg.hpwl_scale_y;
+                placer1_refine(ctx, placer1_cfg);
+            }
         }
     }
 };
@@ -1718,6 +1869,8 @@ bool placer_static(Context *ctx, PlacerStaticCfg cfg)
 PlacerStaticCfg::PlacerStaticCfg(Context *ctx)
 {
     timing_driven = ctx->setting<bool>("timing_driven");
+
+    parallelRefine = ctx->setting<bool>("placerHeap/parallelRefine", false);
 
     hpwl_scale_x = 1;
     hpwl_scale_y = 1;

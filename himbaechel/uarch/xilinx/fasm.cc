@@ -121,7 +121,13 @@ struct FasmBackend
             return std::tie(this->tileType, this->dest, this->source) == std::tie(b.tileType, b.dest, b.source);
         }
 
-        unsigned int hash() const { return mkhash(mkhash(tileType.hash(), source.hash()), dest.hash()); }
+        inline Hasher hash_into(Hasher h) const
+        {
+            h.hash32(tileType.index);
+            h.hash32(dest.index);
+            h.hash32(source.index);
+            return h;
+        }
     };
 
     dict<PseudoPipKey, std::vector<std::string>> pp_config;
@@ -248,26 +254,34 @@ struct FasmBackend
 
         IdString src = IdString(chip_tile_info(ctx->chip_info, pip.tile).wires[pd.src_wire].name);
         IdString dst = IdString(chip_tile_info(ctx->chip_info, pip.tile).wires[pd.dst_wire].name);
+        std::string tile_name = uarch->tile_name(pip.tile);
 
         // handle certain site internal pips:
         // this is necessary, because in tristate outputs, the
         // ZINV_T1 bit needs to be set, because in the OLOGIC tiles the
         // tristate control signals are inverted if this bit is not set
-        // this only applies to router1, because router2 does not generate
-        // site internal pips here.
         if (pip_type == PIP_SITE_INTERNAL) {
-            if (src.str(ctx) == "T1" && dst.str(ctx) == "T1INV_OUT") {
-                auto srcwire_uphill_iter = ctx->getPipsUphill(ctx->getPipSrcWire(pip));
-                auto uphill = srcwire_uphill_iter.begin();
-                if (uphill != srcwire_uphill_iter.end()) {
-                    // source wire should be like: LIOI3_X0Y73/IOI_OLOGIC1_T1
-                    auto loc = ctx->getWireName(ctx->getPipSrcWire(*uphill)).str(ctx);
-                    boost::replace_all(loc, "/", ".");
-                    boost::erase_all(loc, "_T1");
-                    boost::replace_all(loc, "IOI_OLOGIC", "OLOGIC_Y");
-                    // the replacements transformed it into : LIOI3_X0Y73.OLOGIC_Y1
-                    out << loc << "." << "ZINV_T1" << std::endl;
-                }
+            const auto &src_name = src.str(ctx);
+            const auto &dst_name = dst.str(ctx);
+            if (boost::ends_with(src_name, ".T1") && boost::ends_with(dst_name, ".T1INV_OUT")) {
+                std::string site_name = src_name.substr(0, src_name.find("."));
+                // Only set if TMUX is T1 (not using OSERDES T)
+                IdString tile_id = ctx->getPipName(pip)[0];
+                PipId mux_pip = ctx->getPipByName(IdStringList::concat(
+                        tile_id, IdStringList::concat(ctx->idf("%s.TMUX_OUT", site_name.c_str()),
+                                                      ctx->idf("%s.T1USED_OUT", site_name.c_str()))));
+                NPNR_ASSERT(mux_pip != PipId());
+                bool tmux_byp = ctx->getBoundPipNet(mux_pip) == net;
+                if (!tmux_byp)
+                    return;
+
+                auto siteloc = uarch->rel_site_loc(uarch->get_pip_site(pip));
+
+                bool is_sing = boost::contains(tile_name, "_SING_");
+                bool is_top_sing = pip.tile < uarch->hclk_for_ioi(pip.tile);
+
+                int y = is_sing ? (is_top_sing ? 1 : 0) : (1 - siteloc.y);
+                out << tile_name << ".OLOGIC_Y" << y << ".ZINV_T1" << std::endl;
             }
             return;
         }
@@ -278,7 +292,6 @@ struct FasmBackend
 
         if (pp_config.count(ppk)) {
             auto &pp = pp_config.at(ppk);
-            std::string tile_name = uarch->tile_name(pip.tile);
             for (auto c : pp) {
                 if (boost::starts_with(tile_name, "RIOI3_SING") || boost::starts_with(tile_name, "LIOI3_SING") ||
                     boost::starts_with(tile_name, "RIOI_SING")) {
@@ -298,7 +311,6 @@ struct FasmBackend
             if (extra_data.pip_config == 1)
                 log_warning("Unprocessed route-thru %s.%s.%s\n!", tile_type.c_str(ctx), src.c_str(ctx), dst.c_str(ctx));
 
-            std::string tile_name = uarch->tile_name(pip.tile);
             std::string dst_name = dst.str(ctx);
             std::string src_name = src.str(ctx);
 
@@ -426,8 +438,12 @@ struct FasmBackend
                 for (int k = 0; k < 6; k++) {
                     if ((j & (1 << k)) == 0)
                         continue;
-                    for (auto &p2l : phys_to_log[k])
-                        log_index |= (1 << log_to_bit[p2l]);
+                    for (auto &p2l : phys_to_log[k]) {
+                        if (!log_to_bit.count(p2l))
+                            log_error("cell '%s': X_ORIG_PORT_%s token '%s' does not name a logical input\n",
+                                      ctx->nameOf(lut), phys_inputs[k].c_str(ctx), p2l.c_str());
+                        log_index |= (1 << log_to_bit.at(p2l));
+                    }
                 }
                 bits[j] = (init.str.at(log_index) == Property::S1);
             }
@@ -483,7 +499,6 @@ struct FasmBackend
     void write_ffs_config(int tile, int half)
     {
         bool found_ff = false;
-        bool negedge_ff = false;
         bool is_latch = false;
         bool is_sync = false;
         bool is_clkinv = false;
@@ -508,9 +523,17 @@ struct FasmBackend
         push(get_half_name(half, boost::contains(tname, "CLBLM")));
 
         for (int i = 0; i < 4; i++) {
+            CellInfo *lut6 = lts->cells[(half << 6) | (i << 4) | BEL_6LUT];
+            CellInfo *lut5 = lts->cells[(half << 6) | (i << 4) | BEL_5LUT];
+
             CellInfo *ff1 = lts->cells[(half << 6) | (i << 4) | BEL_FF];
             CellInfo *ff2 = lts->cells[(half << 6) | (i << 4) | BEL_FF2];
             for (int j = 0; j < 2; j++) {
+                CellInfo *lut = (j == 1) ? lut5 : lut6;
+                if (lut && lut->getPort(id_CLK)) {
+                    SET_CHECK(is_clkinv, (int_or_default(lut->params, id_IS_WCLK_INVERTED) == 1) ||
+                                                 (int_or_default(lut->params, id_IS_CLK_INVERTED) == 1));
+                }
                 CellInfo *ff = (j == 1) ? ff2 : ff1;
                 if (ff == nullptr)
                     continue;
@@ -521,42 +544,42 @@ struct FasmBackend
                 std::string type = str_or_default(ff->attrs, id_X_ORIG_TYPE, "");
                 if (type == "FDRE") {
                     zrst = true;
-                    SET_CHECK(negedge_ff, false);
+                    SET_CHECK(is_clkinv, int_or_default(ff->params, id_IS_C_INVERTED) == 1);
                     SET_CHECK(is_latch, false);
                     SET_CHECK(is_sync, true);
                 } else if (type == "FDRE_1") {
                     zrst = true;
-                    SET_CHECK(negedge_ff, true);
+                    SET_CHECK(is_clkinv, true);
                     SET_CHECK(is_latch, false);
                     SET_CHECK(is_sync, true);
                 } else if (type == "FDSE") {
                     zrst = false;
-                    SET_CHECK(negedge_ff, false);
+                    SET_CHECK(is_clkinv, int_or_default(ff->params, id_IS_C_INVERTED) == 1);
                     SET_CHECK(is_latch, false);
                     SET_CHECK(is_sync, true);
                 } else if (type == "FDSE_1") {
                     zrst = false;
-                    SET_CHECK(negedge_ff, true);
+                    SET_CHECK(is_clkinv, true);
                     SET_CHECK(is_latch, false);
                     SET_CHECK(is_sync, true);
                 } else if (type == "FDCE") {
                     zrst = true;
-                    SET_CHECK(negedge_ff, false);
+                    SET_CHECK(is_clkinv, int_or_default(ff->params, id_IS_C_INVERTED) == 1);
                     SET_CHECK(is_latch, false);
                     SET_CHECK(is_sync, false);
                 } else if (type == "FDCE_1") {
                     zrst = true;
-                    SET_CHECK(negedge_ff, true);
+                    SET_CHECK(is_clkinv, true);
                     SET_CHECK(is_latch, false);
                     SET_CHECK(is_sync, false);
                 } else if (type == "FDPE") {
                     zrst = false;
-                    SET_CHECK(negedge_ff, false);
+                    SET_CHECK(is_clkinv, int_or_default(ff->params, id_IS_C_INVERTED) == 1);
                     SET_CHECK(is_latch, false);
                     SET_CHECK(is_sync, false);
                 } else if (type == "FDPE_1") {
                     zrst = false;
-                    SET_CHECK(negedge_ff, true);
+                    SET_CHECK(is_clkinv, true);
                     SET_CHECK(is_latch, false);
                     SET_CHECK(is_sync, false);
                 } else {
@@ -567,10 +590,6 @@ struct FasmBackend
                 write_bit("ZRST", zrst);
 
                 pop();
-                if (negedge_ff)
-                    SET_CHECK(is_clkinv, true);
-                else
-                    SET_CHECK(is_clkinv, int_or_default(ff->params, id_IS_C_INVERTED) == 1);
 
                 NetInfo *sr = ff->getPort(id_SR), *ce = ff->getPort(id_CE);
 
@@ -1691,14 +1710,15 @@ struct FasmBackend
             filter_lookup = Xc7MMCM::filter_lookup_high;
         else
             filter_lookup = Xc7MMCM::filter_lookup_optimized;
-        write_int_vector("FILTREG1_RESERVED[11:0]", filter_lookup[clkfbout_mult - 1], 12);
+        // TABLE holds the loop-filter word; FILTREG1_RESERVED is a constant 0x8 (matches Vivado)
+        write_int_vector("FILTREG1_RESERVED[11:0]", 0x8, 12);
 
         // 0x9900 enables fractional counters
         // only int counters would be 0x1 << 8
         // 0xffff enables everything, I suppose, this is what is used in xap888
         write_int_vector("POWER_REG_POWER_REG_POWER_REG[15:0]", 0xffff, 16);
         write_bit("LOCKREG3_RESERVED[0]");
-        write_int_vector("TABLE[9:0]", 0x3d4, 10);
+        write_int_vector("TABLE[9:0]", filter_lookup[clkfbout_mult - 1], 10);
         pop(2);
     }
     void write_dsp_cell(CellInfo *ci)

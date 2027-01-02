@@ -17,6 +17,7 @@
  *
  */
 
+#include <functional>
 #include "nextpnr.h"
 
 NEXTPNR_NAMESPACE_BEGIN

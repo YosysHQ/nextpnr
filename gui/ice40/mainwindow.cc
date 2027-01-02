@@ -115,13 +115,13 @@ void MainWindow::new_proj()
 
         if (ok && !item.isEmpty()) {
             handler->clear();
-            currentProj = "";
             disableActions();
             chipArgs.package = package.toStdString().c_str();
-            ctx = std::unique_ptr<Context>(new Context(chipArgs));
+            std::unique_ptr<Context> new_ctx = std::unique_ptr<Context>(new Context(chipArgs));
             actionLoadJSON->setEnabled(true);
 
-            Q_EMIT contextChanged(ctx.get());
+            Q_EMIT contextChanged(new_ctx.get());
+            ctx = std::move(new_ctx);
         }
     }
 }

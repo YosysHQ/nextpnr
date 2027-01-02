@@ -54,8 +54,12 @@ struct Context : Arch, DeterministicRNG
 
     // provided by router1.cc
     bool checkRoutedDesign() const;
-    bool getActualRouteDelay(WireId src_wire, WireId dst_wire, delay_t *delay = nullptr,
-                             dict<WireId, PipId> *route = nullptr, bool useEstimate = true);
+
+    // --------------------------------------------------------------
+
+    // Look up the IO cell a pin constraint refers to. Handles removing the [0] if need be, because a
+    // 1-bit vector and a scalar are equivalent in the JSON.
+    CellInfo *getCellForPinConstraint(const std::string &name);
 
     // --------------------------------------------------------------
     // Dispatch to the Arch API or pseudo-cell API accordingly
@@ -96,7 +100,7 @@ struct Context : Arch, DeterministicRNG
 
     // provided by timing_log.cc
     void log_timing_results(TimingResult &result, bool print_histogram, bool print_fmax, bool print_path,
-                            bool warn_on_failure);
+                            bool warn_on_failure, const std::string &prefix);
 
     // provided by sdc.cc
     void read_sdc(std::istream &in);

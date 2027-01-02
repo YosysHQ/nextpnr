@@ -24,6 +24,7 @@
 #include "nextpnr_assertions.h"
 #include "placer_heap.h"
 #include "placer_static.h"
+#include "router2.h"
 
 #define GEN_INIT_CONSTIDS
 #define HIMBAECHEL_CONSTIDS "uarch/gatemate/constids.inc"
@@ -49,6 +50,9 @@ po::options_description GateMateImpl::getUArchOptions()
     specific.add_options()("clk-cp", "use CP lines for CLK and EN");
     specific.add_options()("no-cpe-cp", "do not use CP lines pass through CPE");
     specific.add_options()("no-bridges", "do not use CPE in bridge mode");
+    specific.add_options()("ff-init-zero", "initialize FFs without defined INIT value to zero");
+    specific.add_options()("ram-ecc-init", po::value<std::string>(),
+                           "INIT of block RAMs with ECC: encode (default) or raw");
     return specific;
 }
 
@@ -70,8 +74,7 @@ void GateMateImpl::init_database(Arch *arch)
 {
     const ArchArgs &args = arch->args;
     init_uarch_constids(arch);
-    arch->load_chipdb(stringf("gatemate/chipdb-%s.bin", args.device.c_str()));
-    arch->set_package("FBGA324");
+    arch->load_partnumber();
     dies = std::stoi(args.device.substr(6));
     fpga_mode = 3;
     timing_mode = 3;
@@ -121,6 +124,14 @@ void GateMateImpl::init_database(Arch *arch)
     use_cp_for_clk = args.options.count("clk-cp") == 1;
     use_cp_for_cpe = args.options.count("no-cpe-cp") == 0;
     use_bridges = args.options.count("no-bridges") == 0;
+    ff_init_zero = args.options.count("ff-init-zero") == 1;
+    if (args.options.count("ram-ecc-init")) {
+        std::string val = args.options["ram-ecc-init"].as<std::string>();
+        if (val != "encode" && val != "raw") {
+            log_error("Unknown ram-ecc-init value '%s', expected encode or raw.\n", val.c_str());
+        }
+        ram_ecc_init_encode = (val == "encode");
+    }
 }
 
 void GateMateImpl::init(Context *ctx)
@@ -140,6 +151,14 @@ void GateMateImpl::init(Context *ctx)
         std::map<IdString, const GateMateBelPinConstraintPOD *> pins;
         for (const auto &p : ptr->constraints)
             pins.emplace(IdString(p.name), &p);
+        if (ctx->getBelType(bel) == id_RAM_HALF_L) {
+            if (pins.count(ctx->id("ECC1B_ERRB[0]"))) {
+                pins[ctx->id("ECC1B_ERRA[0]")] = pins.at(ctx->id("ECC1B_ERRB[0]"));
+            }
+            if (pins.count(ctx->id("ECC2B_ERRB[0]"))) {
+                pins[ctx->id("ECC2B_ERRA[0]")] = pins.at(ctx->id("ECC2B_ERRB[0]"));
+            }
+        }
         pin_to_constr.emplace(bel, pins);
         if (ctx->getBelType(bel).in(id_CLKIN, id_GLBOUT, id_PLL, id_USR_RSTN, id_CFG_CTRL, id_SERDES)) {
             locations.emplace(std::make_pair(ctx->getBelName(bel)[1], tile_extra_data(bel.tile)->die),
@@ -150,16 +169,16 @@ void GateMateImpl::init(Context *ctx)
     for (int i = 0; i < sp->timings.ssize(); i++) {
         timing.emplace(IdString(sp->timings[i].name), &sp->timings[i]);
     }
+    DelayQuad d2d;
+    if (!get_delay_from_tmg_db(ctx->id("timing_del_D2D"), d2d))
+        log_error("Chip database has no die-to-die delay (timing_del_D2D).\n");
+    d2d_delay = d2d.maxDelay();
     for (int num = 0; num < 2; num++) {
         int index = (num == 0) ? 0 : 2;
         ram_signal_clk.emplace(ctx->idf("ENA[%d]", index), RamPinInfo{RamPinKind::CTRL, false, num});
         ram_signal_clk.emplace(ctx->idf("ENB[%d]", index), RamPinInfo{RamPinKind::CTRL, true, num});
         ram_signal_clk.emplace(ctx->idf("GLWEA[%d]", index), RamPinInfo{RamPinKind::CTRL, false, num});
         ram_signal_clk.emplace(ctx->idf("GLWEB[%d]", index), RamPinInfo{RamPinKind::CTRL, true, num});
-        ram_signal_clk.emplace(ctx->idf("ECC1B_ERRA[%d]", index), RamPinInfo{RamPinKind::ECC_STATUS, false, num});
-        ram_signal_clk.emplace(ctx->idf("ECC1B_ERRB[%d]", index), RamPinInfo{RamPinKind::ECC_STATUS, true, num});
-        ram_signal_clk.emplace(ctx->idf("ECC2B_ERRA[%d]", index), RamPinInfo{RamPinKind::ECC_STATUS, false, num});
-        ram_signal_clk.emplace(ctx->idf("ECC2B_ERRB[%d]", index), RamPinInfo{RamPinKind::ECC_STATUS, true, num});
         for (int i = 0; i < 20; i++) {
             ram_signal_clk.emplace(ctx->idf("WEA[%d]", i + num * 20), RamPinInfo{RamPinKind::BITMASK, false, num});
             ram_signal_clk.emplace(ctx->idf("WEB[%d]", i + num * 20), RamPinInfo{RamPinKind::BITMASK, true, num});
@@ -177,6 +196,15 @@ void GateMateImpl::init(Context *ctx)
             ram_signal_clk.emplace(ctx->idf("DOB[%d]", i + num * 20), RamPinInfo{RamPinKind::DATA_OUT, true, num});
         }
     }
+    // The RAM has one pair of ECC flags per error type
+    // ECC*_ERRA reports port A (TDP 40K), the SDP 40K RAM or half #0 (SDP 20K)
+    // ECC*_ERRB reports port B (TDP 40K) or half #1 (SDP 20K)
+    ram_signal_clk.emplace(ctx->id("ECC1B_ERRA[0]"), RamPinInfo{RamPinKind::ECC_STATUS, false, 0});
+    ram_signal_clk.emplace(ctx->id("ECC2B_ERRA[0]"), RamPinInfo{RamPinKind::ECC_STATUS, false, 0});
+    ram_signal_clk.emplace(ctx->id("ECC1B_ERRB[0]"), RamPinInfo{RamPinKind::ECC_STATUS, true, 1});
+    ram_signal_clk.emplace(ctx->id("ECC2B_ERRB[0]"), RamPinInfo{RamPinKind::ECC_STATUS, true, 1});
+    ram_signal_clk.emplace(ctx->id("ECC1B_ERRB[1]"), RamPinInfo{RamPinKind::ECC_STATUS, true, 1});
+    ram_signal_clk.emplace(ctx->id("ECC2B_ERRB[1]"), RamPinInfo{RamPinKind::ECC_STATUS, true, 1});
 
     const GateMateChipExtraDataPOD *extra =
             reinterpret_cast<const GateMateChipExtraDataPOD *>(ctx->chip_info->extra_data.get());
@@ -218,6 +246,8 @@ bool GateMateImpl::isBelLocationValid(BelId bel, bool explain_invalid) const
                 const auto &adj_data = fast_cell_info.at(adj_half->flat_index);
                 if (adj_data.used) {
                     if (adj_data.config != half_data.config)
+                        return false;
+                    if (!ff_init_compatible(cell, adj_half))
                         return false;
                     if (adj_data.ff_en != half_data.ff_en)
                         return false;
@@ -314,7 +344,51 @@ bool GateMateImpl::getClusterPlacement(ClusterId cluster, BelId root_bel,
     return getChildPlacement(root_cell, root_loc, placement);
 }
 
-void GateMateImpl::prePlace() { assign_cell_info(); }
+Loc GateMateImpl::getClusterOffset(const CellInfo *cell) const
+{
+    auto found = approx_offset.find(cell->name);
+    if (found != approx_offset.end())
+        return found->second;
+    else
+        return Loc(cell->constr_x, cell->constr_y, 0);
+}
+
+void GateMateImpl::prepare_approx_offsets()
+{
+    // TODO: are there other macro types than RAMs that might need this
+    std::vector<BelId> candidate_bases;
+    for (auto bel : ctx->getBels()) {
+        if (ctx->getBelBucketForBel(bel) == id_RAM_HALF) {
+            candidate_bases.push_back(bel);
+        }
+    }
+    for (auto &cell : ctx->cells) {
+        CellInfo *ci = cell.second.get();
+        if (ctx->getBelBucketForCellType(ci->type) != id_RAM_HALF || ci->cluster != ci->name)
+            continue; // not a RAM cluster root
+        for (BelId root_bel : candidate_bases) {
+            // find some random bel we could fit this RAM cluster (considering cascade etc) at
+            Loc root_loc = ctx->getBelLocation(root_bel);
+            std::vector<std::pair<CellInfo *, BelId>> placement;
+            if (!getClusterPlacement(ci->cluster, root_bel, placement))
+                continue;
+            for (auto &entry : placement) {
+                Loc entry_loc = ctx->getBelLocation(entry.second);
+                approx_offset[entry.first->name] = Loc(entry_loc.x - root_loc.x, entry_loc.y - root_loc.y, 0);
+            }
+            break;
+        }
+    }
+}
+
+void GateMateImpl::prePlace()
+{
+    if (str_or_default(ctx->settings, ctx->id("placer")) == "static") {
+        // setting correct approx cluster offsets only benefits static (and hurts heap)
+        prepare_approx_offsets();
+    }
+    assign_cell_info();
+}
 
 void GateMateImpl::postPlace()
 {
@@ -336,7 +410,8 @@ void GateMateImpl::postPlace()
         // even if output is actually not connected
         bool marked_used = cell.second.get()->type == id_CPE_MULT;
         // Can not use FF for OUT2 if CPE is used in bridge mode
-        if (cell.second.get()->type == id_CPE_FF && ctx->getBelLocation(cell.second.get()->bel).z == CPE_FF_U_Z)
+        if (cell.second.get()->type.in(id_CPE_FF, id_CPE_LATCH) &&
+            ctx->getBelLocation(cell.second.get()->bel).z == CPE_FF_U_Z)
             marked_used = true;
         if (marked_used)
             used_cpes[cell.second.get()->bel.tile] = true;
@@ -953,6 +1028,8 @@ void GateMateImpl::postRoute()
     }
 }
 
+void GateMateImpl::configureRouter2(Router2Cfg &cfg) {}
+
 BoundingBox GateMateImpl::getRouteBoundingBox(WireId src, WireId dst) const
 {
     int x0, y0, x1, y1;
@@ -1068,15 +1145,17 @@ void GateMateImpl::configurePlacerStatic(PlacerStaticCfg &cfg)
         auto &ram = cfg.cell_groups.back();
         ram.name = ctx->id("RAM");
 
-        ram.bel_area[id_RAM] = StaticRect(1.0f, 2.0f);
-        ram.bel_area[id_RAM_HALF_L] = StaticRect(1.0f, 2.0f);
+        ram.bel_area[id_RAM] = StaticRect(1.0f, 8.0f);
+        ram.bel_area[id_RAM_HALF_L] = StaticRect(1.0f, 8.0f);
 
-        ram.cell_area[id_RAM] = StaticRect(1.0f, 2.0f);
-        ram.cell_area[id_RAM_HALF] = StaticRect(1.0f, 2.0f);
-        ram.cell_area[id_RAM_HALF_DUMMY] = StaticRect(1.0f, 2.0f);
+        ram.cell_area[id_RAM] = StaticRect(1.0f, 8.0f);
+        ram.cell_area[id_RAM_HALF] = StaticRect(1.0f, 8.0f);
+        ram.cell_area[id_RAM_HALF_DUMMY] = StaticRect(1.0f, 8.0f);
 
-        ram.spacer_rect = StaticRect(1.0f, 2.0f);
+        ram.spacer_rect = StaticRect(1.0f, 1.0f);
     }
+
+    cfg.chainRipup = true;
 }
 
 int GateMateImpl::get_dff_config(CellInfo *dff) const
@@ -1093,9 +1172,14 @@ int GateMateImpl::get_dff_config(CellInfo *dff) const
     val |= int_or_default(dff->params, id_C_EN_SR, 0);
     val <<= 1;
     val |= int_or_default(dff->params, id_C_L_D, 0);
-    val <<= 1;
-    val |= int_or_default(dff->params, id_FF_INIT, 0);
     return val;
+}
+
+bool GateMateImpl::ff_init_compatible(const CellInfo *a, const CellInfo *b) const
+{
+    if (!a->params.count(id_FF_INIT) || !b->params.count(id_FF_INIT))
+        return true;
+    return a->params.at(id_FF_INIT) == b->params.at(id_FF_INIT);
 }
 
 int GateMateImpl::get_ram_config(CellInfo *ram) const

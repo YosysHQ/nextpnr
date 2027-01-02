@@ -54,7 +54,11 @@ struct BelId
     bool operator==(const BelId &other) const { return index == other.index; }
     bool operator!=(const BelId &other) const { return index != other.index; }
     bool operator<(const BelId &other) const { return index < other.index; }
-    unsigned int hash() const { return index; }
+    Hasher hash_into(Hasher h) const
+    {
+        h.hash32(index);
+        return h;
+    }
 };
 
 struct WireId
@@ -64,7 +68,11 @@ struct WireId
     bool operator==(const WireId &other) const { return index == other.index; }
     bool operator!=(const WireId &other) const { return index != other.index; }
     bool operator<(const WireId &other) const { return index < other.index; }
-    unsigned int hash() const { return index; }
+    Hasher hash_into(Hasher h) const
+    {
+        h.hash32(index);
+        return h;
+    }
 };
 
 struct PipId
@@ -74,7 +82,11 @@ struct PipId
     bool operator==(const PipId &other) const { return index == other.index; }
     bool operator!=(const PipId &other) const { return index != other.index; }
     bool operator<(const PipId &other) const { return index < other.index; }
-    unsigned int hash() const { return index; }
+    Hasher hash_into(Hasher h) const
+    {
+        h.hash32(index);
+        return h;
+    }
 };
 
 struct GroupId
@@ -98,7 +110,13 @@ struct GroupId
 
     bool operator==(const GroupId &other) const { return (type == other.type) && (x == other.x) && (y == other.y); }
     bool operator!=(const GroupId &other) const { return (type != other.type) || (x != other.x) || (y != other.y); }
-    unsigned int hash() const { return mkhash(mkhash(x, y), int(type)); }
+    Hasher hash_into(Hasher h) const
+    {
+        h.hash32(x);
+        h.hash32(y);
+        h.hash32(type);
+        return h;
+    }
 };
 
 struct DecalId
@@ -116,7 +134,13 @@ struct DecalId
 
     bool operator==(const DecalId &other) const { return (type == other.type) && (index == other.index); }
     bool operator!=(const DecalId &other) const { return (type != other.type) || (index != other.index); }
-    unsigned int hash() const { return mkhash(index, int(type)); }
+    Hasher hash_into(Hasher h) const
+    {
+        h.hash32(index);
+        h.hash32(type);
+        h.hash32(active);
+        return h;
+    }
 };
 
 struct ArchNetInfo

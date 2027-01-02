@@ -148,7 +148,12 @@ template <typename R> struct BaseArch : ArchAPI<R>
     virtual char getNameDelimiter() const override { return ' '; }
 
     // Bel methods
-    virtual uint32_t getBelChecksum(BelId bel) const override { return bel.hash(); }
+    virtual uint32_t getBelChecksum(BelId bel) const override
+    {
+        Hasher h;
+        h.eat(bel);
+        return h.yield();
+    }
     virtual void bindBel(BelId bel, CellInfo *cell, PlaceStrength strength) override
     {
         NPNR_ASSERT(bel != BelId());
@@ -197,7 +202,12 @@ template <typename R> struct BaseArch : ArchAPI<R>
     {
         return empty_if_possible<typename R::WireAttrsRangeT>();
     }
-    virtual uint32_t getWireChecksum(WireId wire) const override { return wire.hash(); }
+    virtual uint32_t getWireChecksum(WireId wire) const override
+    {
+        Hasher h;
+        h.eat(wire);
+        return h.yield();
+    }
 
     virtual void bindWire(WireId wire, NetInfo *net, PlaceStrength strength) override
     {
@@ -246,7 +256,12 @@ template <typename R> struct BaseArch : ArchAPI<R>
     {
         return empty_if_possible<typename R::PipAttrsRangeT>();
     }
-    virtual uint32_t getPipChecksum(PipId pip) const override { return pip.hash(); }
+    virtual uint32_t getPipChecksum(PipId pip) const override
+    {
+        Hasher h;
+        h.eat(pip);
+        return h.yield();
+    }
     virtual void bindPip(PipId pip, NetInfo *net, PlaceStrength strength) override
     {
         NPNR_ASSERT(pip != PipId());
@@ -365,11 +380,6 @@ template <typename R> struct BaseArch : ArchAPI<R>
         return getBelBucketByName(cell_type);
     };
     virtual bool isBelLocationValid(BelId /*bel*/, bool /*explain_invalid*/ = false) const override { return true; }
-    virtual typename R::CellTypeRangeT getCellTypes() const override
-    {
-        NPNR_ASSERT(cell_types_initialised);
-        return return_if_match<const std::vector<IdString> &, typename R::CellTypeRangeT>(cell_types);
-    }
     virtual typename R::BelBucketRangeT getBelBuckets() const override
     {
         NPNR_ASSERT(bel_buckets_initialised);
@@ -474,23 +484,9 @@ template <typename R> struct BaseArch : ArchAPI<R>
     dict<BelBucketId, std::vector<BelId>> bucket_bels;
 
     // Arches that want to use the default cell types and bel buckets *must* call these functions in their constructor
-    bool cell_types_initialised = false;
     bool bel_buckets_initialised = false;
-    void init_cell_types()
-    {
-        pool<IdString> bel_types;
-        for (auto bel : this->getBels())
-            bel_types.insert(this->getBelType(bel));
-        std::copy(bel_types.begin(), bel_types.end(), std::back_inserter(cell_types));
-        std::sort(cell_types.begin(), cell_types.end());
-        cell_types_initialised = true;
-    }
     void init_bel_buckets()
     {
-        for (auto cell_type : this->getCellTypes()) {
-            auto bucket = this->getBelBucketForCellType(cell_type);
-            bucket_bels[bucket]; // create empty bucket
-        }
         for (auto bel : this->getBels()) {
             auto bucket = this->getBelBucketForBel(bel);
             bucket_bels[bucket].push_back(bel);

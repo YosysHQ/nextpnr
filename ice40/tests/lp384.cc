@@ -48,7 +48,7 @@ TEST_F(LP384Test, bel_names)
         ASSERT_EQ(bel, ctx->getBelByName(name));
         bel_count++;
     }
-    ASSERT_EQ(bel_count, 449);
+    ASSERT_EQ(bel_count, 448);
 }
 
 TEST_F(LP384Test, wire_names)

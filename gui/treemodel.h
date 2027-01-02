@@ -228,6 +228,11 @@ template <typename ElementT> class ElementList : public Item
     virtual boost::optional<Item *> getById(IdStringList id) override
     {
         // Search requires us to load all our elements...
+        auto &elems = *elements();
+        // If item we are searching for is not in list just return
+        if (canFetchMore() &&
+            std::none_of(elems.begin(), elems.end(), [&](const ElementT &e) { return getter_(ctx_, e) == id; }))
+            return boost::none;
         while (canFetchMore())
             fetchMore();
 
@@ -284,7 +289,7 @@ template <typename ElementT> class ElementXYRoot : public Item
 
   public:
     ElementXYRoot(Context *ctx, ElementMap map, ElementGetter getter, ElementType type)
-            : Item("root", nullptr), ctx_(ctx), map_(map), getter_(getter), child_type_(type)
+            : Item("root", nullptr), ctx_(ctx), map_(std::move(map)), getter_(getter), child_type_(type)
     {
         // Create all X and Y label Items/ElementLists.
 
@@ -324,6 +329,15 @@ template <typename ElementT> class ElementXYRoot : public Item
     {
         // For now, scan linearly all ElementLists.
         // TODO(q3k) fix this once we have tree API from arch
+        for (auto &l : managed_lists_) {
+            // First just check those already loaded
+            if (l->canFetchMore())
+                continue;
+            auto res = l->getById(id);
+            if (res) {
+                return res;
+            }
+        }
         for (auto &l : managed_lists_) {
             auto res = l->getById(id);
             if (res) {

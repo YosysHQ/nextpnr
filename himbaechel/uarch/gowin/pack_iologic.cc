@@ -1,6 +1,7 @@
 #include "design_utils.h"
 #include "log.h"
 #include "nextpnr.h"
+#include "util.h"
 
 #define HIMBAECHEL_CONSTIDS "uarch/gowin/constids.inc"
 #include "himbaechel_constids.h"
@@ -77,7 +78,7 @@ void GowinPacker::check_iologic_placement(CellInfo &ci, Loc iob_loc, int diff /*
 // used.
 bool are_iologic_compatible(CellInfo *ci_0, CellInfo *ci_1)
 {
-    switch (ci_0->type.hash()) {
+    switch (ci_0->type.index) {
     case ID_ODDR:
         return ci_1->type == id_IDDR;
     case ID_ODDRC:
@@ -126,7 +127,7 @@ void GowinPacker::pack_bi_output_iol(CellInfo &ci, std::vector<IdString> &nets_t
     }
     ctx->bindBel(l_bel, &ci, PlaceStrength::STRENGTH_LOCKED);
     std::string out_mode;
-    switch (ci.type.hash()) {
+    switch (ci.type.index) {
     case ID_ODDR:
     case ID_ODDRC:
         out_mode = "ODDRX1";
@@ -158,7 +159,7 @@ void GowinPacker::pack_bi_output_iol(CellInfo &ci, std::vector<IdString> &nets_t
         out_iob->disconnectPort(id_OEN);
         ci.disconnectPort(tx_port);
     } else { // disconnect TXx ports, ignore these nets
-        switch (ci.type.hash()) {
+        switch (ci.type.index) {
         case ID_OSER8:
             ci.disconnectPort(id_TX3);
             ci.disconnectPort(id_TX2); /* fall-through */
@@ -198,7 +199,7 @@ void GowinPacker::pack_single_output_iol(CellInfo &ci, std::vector<IdString> &ne
     }
     ctx->bindBel(l_bel, &ci, PlaceStrength::STRENGTH_LOCKED);
     std::string out_mode;
-    switch (ci.type.hash()) {
+    switch (ci.type.index) {
     case ID_IOLOGICO_EMPTY:
         out_mode = "EMPTY";
         break;
@@ -273,26 +274,36 @@ CellInfo *GowinPacker::create_aux_iologic_cell(CellInfo &ci, IdString mode, bool
 
 void GowinPacker::reconnect_ides_outs(CellInfo *ci)
 {
-    IdString dest_ports[] = {id_Q9, id_Q8, id_Q7, id_Q6, id_Q5, id_Q4, id_Q3, id_Q2};
-    switch (ci->type.hash()) {
+    IdString dest_ports[] = {id_Q15, id_Q14, id_Q13, id_Q12, id_Q11, id_Q10, id_Q9, id_Q8,
+                             id_Q7,  id_Q6,  id_Q5,  id_Q4,  id_Q3,  id_Q2,  id_Q1, id_Q0};
+
+    bool gw5a = gwu.has_5A_IDES();
+    int base = gw5a ? 0 : 6;
+
+    switch (ci->type.index) {
     case ID_IDDR: /* fall-through*/
     case ID_IDDRC:
-        ci->renamePort(id_Q1, id_Q9);
-        ci->renamePort(id_Q0, id_Q8);
+        ci->renamePort(id_Q1, dest_ports[base]);
+        ci->renamePort(id_Q0, dest_ports[base + 1]);
         break;
     case ID_IDES4:
         for (int i = 0; i < 4; ++i) {
-            ci->renamePort(ctx->idf("Q%d", 3 - i), dest_ports[i]);
+            ci->renamePort(ctx->idf("Q%d", 3 - i), dest_ports[i + (gw5a ? 4 : base)]);
         }
         break;
     case ID_IVIDEO:
         for (int i = 0; i < 7; ++i) {
-            ci->renamePort(ctx->idf("Q%d", 6 - i), dest_ports[i]);
+            ci->renamePort(ctx->idf("Q%d", 6 - i), dest_ports[i + (gw5a ? 1 : base)]);
         }
         break;
     case ID_IDES8:
         for (int i = 0; i < 8; ++i) {
-            ci->renamePort(ctx->idf("Q%d", 7 - i), dest_ports[i]);
+            ci->renamePort(ctx->idf("Q%d", 7 - i), dest_ports[i + base]);
+        }
+        break;
+    case ID_IDES10:
+        for (int i = 0; i < 10; ++i) {
+            ci->renamePort(ctx->idf("Q%d", 9 - i), dest_ports[i + base]);
         }
         break;
     default:
@@ -323,7 +334,7 @@ void GowinPacker::pack_ides_iol(CellInfo &ci, std::vector<IdString> &nets_to_rem
     }
     ctx->bindBel(l_bel, &ci, PlaceStrength::STRENGTH_LOCKED);
     std::string in_mode;
-    switch (ci.type.hash()) {
+    switch (ci.type.index) {
     case ID_IOLOGICI_EMPTY:
         in_mode = "EMPTY";
         break;
@@ -442,7 +453,7 @@ void GowinPacker::pack_iem(void)
         NetInfo *vcc_net = ctx->nets.at(ctx->id("$PACKER_VCC")).get();
         NetInfo *vss_net = ctx->nets.at(ctx->id("$PACKER_GND")).get();
         IdString winsize = ctx->id(ci.params.at(id_WINSIZE).as_string());
-        switch (winsize.hash()) {
+        switch (winsize.index) {
         case ID_SMALL:
             iologic->connectPort(id_WINSIZE0, vss_net);
             iologic->connectPort(id_WINSIZE1, vss_net);
@@ -603,6 +614,15 @@ void GowinPacker::pack_iodelay(void)
         ci.movePortTo(id_VALUE, iologic, id_VALUE);
         ci.movePortTo(id_DF, iologic, id_DF);
 
+        // GW5A: DLYSTEP is only used by the dynamic and adaptive delay modes,
+        // in static mode it is not routed.
+        if (boolstr_or_default(ci.params, id_DYN_DLY_EN) || boolstr_or_default(ci.params, id_ADAPT_EN)) {
+            log_error("IODELAY %s: dynamic and adaptive delay are not supported.\n", ctx->nameOf(&ci));
+        }
+        for (int i = 0; i < 8; ++i) {
+            ci.disconnectPort(ctx->idf("DLYSTEP[%d]", i));
+        }
+
         if (ci.params.count(id_C_STATIC_DLY)) {
             iologic->setParam(id_C_STATIC_DLY, ci.params.at(id_C_STATIC_DLY));
         }
@@ -660,6 +680,17 @@ void GowinPacker::pack_iologic(void)
 // ===================================
 // IDES16 / OSER16
 // ===================================
+// GSREN and LSREN apply to the two IOLOGICs at the IDES16/OSER16 pin, not to
+// the helper IOLOGIC in the neighbouring tile.
+static void copy_io16_sr_params(const CellInfo &ci, CellInfo *aux)
+{
+    for (IdString param : {id_GSREN, id_LSREN}) {
+        if (ci.params.count(param)) {
+            aux->setParam(param, ci.params.at(param));
+        }
+    }
+}
+
 void GowinPacker::check_io16_placement(CellInfo &ci, Loc main_loc, Loc aux_off, int diff /* 1 - diff */)
 {
     if (main_loc.z != BelZ::IOBA_Z) {
@@ -717,6 +748,7 @@ void GowinPacker::pack_oser16(CellInfo &ci, std::vector<IdString> &nets_to_remov
     aux->setParam(ctx->id("OUTMODE"), Property("ODDRX8"));
     aux->setParam(ctx->id("UPDATE"), Property("SAME"));
     aux->setAttr(ctx->id("IOLOGIC_TYPE"), Property("DUMMY"));
+    copy_io16_sr_params(ci, aux);
     ci.copyPortTo(id_PCLK, aux, id_PCLK);
     ci.copyPortTo(id_RESET, aux, id_RESET);
     ctx->bindBel(ctx->getBelByLocation(Loc(iob_loc.x, iob_loc.y, BelZ::IOLOGICA_Z)), aux,
@@ -726,6 +758,7 @@ void GowinPacker::pack_oser16(CellInfo &ci, std::vector<IdString> &nets_to_remov
     aux = create_aux_iologic_cell(*aux, ctx->id("OUTMODE"), true, 2);
     aux->setAttr(ctx->id("MAIN_CELL"), Property(main_name.str(ctx)));
     aux->setParam(ctx->id("UPDATE"), Property("SAME"));
+    copy_io16_sr_params(ci, aux);
 
     // make cell in the next location
     ctx->createCell(main_name, id_IOLOGIC);
@@ -790,6 +823,7 @@ void GowinPacker::pack_ides16(CellInfo &ci, std::vector<IdString> &nets_to_remov
     aux->setAttr(ctx->id("MAIN_CELL"), Property(main_name.str(ctx)));
     aux->setParam(ctx->id("INMODE"), Property("IDDRX8"));
     aux->setAttr(ctx->id("IOLOGIC_TYPE"), Property("DUMMY"));
+    copy_io16_sr_params(ci, aux);
     ci.copyPortTo(id_PCLK, aux, id_PCLK);
     ci.copyPortTo(id_RESET, aux, id_RESET);
     ctx->bindBel(ctx->getBelByLocation(Loc(iob_loc.x, iob_loc.y, BelZ::IOLOGICA_Z)), aux,
@@ -798,6 +832,7 @@ void GowinPacker::pack_ides16(CellInfo &ci, std::vector<IdString> &nets_to_remov
     // make aux cell in the first cell
     aux = create_aux_iologic_cell(*aux, ctx->id("INMODE"), true, 2);
     aux->setAttr(ctx->id("MAIN_CELL"), Property(main_name.str(ctx)));
+    copy_io16_sr_params(ci, aux);
     ci.copyPortTo(id_CALIB, aux, id_CALIB);
 
     // make cell in the next location

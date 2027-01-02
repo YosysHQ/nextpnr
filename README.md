@@ -12,7 +12,7 @@ Currently nextpnr supports:
  * NanoXplore NG-Ultra devices supported by [Project Beyond](https://github.com/YosysHQ-GmbH/prjbeyond-db)
  * Cologne Chip GateMate devices supported by [Project Peppercorn](https://github.com/YosysHQ/prjpeppercorn)
  * *(experimental)* Cyclone V devices supported by [Mistral](https://github.com/Ravenslofty/mistral)
- * *(experimental)* Lattice MachXO2 devices supported by [Project Trellis](https://github.com/YosysHQ/prjtrellis)
+ * *(experimental)* Lattice MachXO2, MachXO3 and MachXO3D devices supported by [Project Trellis](https://github.com/YosysHQ/prjtrellis)
  * *(experimental)* Xilinx 7-series devices supported by [Project X-Ray](https://github.com/F4PGA/prjxray)
  * *(experimental)* a "generic" back-end for user-defined architectures
 
@@ -126,19 +126,6 @@ sudo make install
 
  - Examples of the Nexus flow for a range of boards can be found in the [Project Oxide Examples](https://github.com/gatecat/prjoxide/tree/main/examples).
 
-### nextpnr-mistral
-
-For Cyclone V support, clone [Mistral](https://github.com/Ravenslofty/mistral/tree/nextpnr-latest) to `$HOME/mistral` or another location and pass this path as `-DMISTRAL_ROOT=$HOME/mistral` to CMake. Then build and install `nextpnr-mistral` using the following commands:
-
-```
-mkdir -p build && cd build
-cmake .. -DARCH=mistral -DMISTRAL_ROOT=$HOME/mistral
-make -j$(nproc)
-sudo make install
-```
-
-Cyclone V support is currently experimental and has limited testing. The backend is undergoing active API refactoring, and its structure, build requirements, and integration points may change between versions.
-
 ### nextpnr-generic
 
 The generic target allows running placement and routing for arbitrary custom architectures.
@@ -189,6 +176,28 @@ For Cologne Chip GateMate support, clone [Project Peppercorn](https://github.com
 ```
 mkdir -p build && cd build
 cmake .. -DARCH="himbaechel" -DHIMBAECHEL_UARCH="gatemate" -DHIMBAECHEL_PEPPERCORN_PATH=/path/to/prjpeppercorn
+make -j$(nproc)
+sudo make install
+```
+
+#### machxo2
+
+For Lattice MachXO2, MachXO3 and MachXO3D support, install [Project Trellis](https://github.com/YosysHQ/prjtrellis) as for nextpnr-ecp5 above.
+
+```
+mkdir -p build && cd build
+cmake .. -DARCH="himbaechel" -DHIMBAECHEL_UARCH="machxo2" -DTRELLIS_INSTALL_PREFIX=/usr/local
+make -j$(nproc)
+sudo make install
+```
+
+#### mistral
+
+For Cyclone V support, clone [Mistral](https://github.com/Ravenslofty/mistral)
+
+```
+mkdir -p build && cd build
+cmake .. -DARCH="himbaechel" -DHIMBAECHEL_UARCH="mistral" -DMISTRAL_ROOT=/path/to/mistral
 make -j$(nproc)
 sudo make install
 ```

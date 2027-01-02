@@ -21,6 +21,9 @@
 #define HIMBAECHEL_API_H
 
 #include <boost/program_options.hpp>
+#include <functional>
+#include <map>
+#include <set>
 #include "nextpnr_namespaces.h"
 #include "nextpnr_types.h"
 
@@ -56,6 +59,7 @@ struct Context;
 
 struct PlacerHeapCfg;
 struct PlacerStaticCfg;
+struct Router2Cfg;
 
 namespace po = boost::program_options;
 
@@ -66,7 +70,7 @@ struct HimbaechelAPI
     // Called after context is initialized, but before any commands are executed
     virtual void setupArchContext() {}
     // If constids are being used, this is used to set them up early
-    // then it is responsible for loading the db blob with arch->load_chipdb()
+    // then it is responsible for loading the db blob, usually with arch->load_partnumber()
     virtual void init_database(Arch *arch) = 0;
     // Return uarch specific options description
     virtual po::options_description getUArchOptions() = 0;
@@ -80,7 +84,6 @@ struct HimbaechelAPI
     // bound (which the base generic will deal with)
     virtual bool checkBelAvail(BelId bel) const { return true; }
     // Mirror the ArchAPI functions - see archapi.md
-    virtual std::vector<IdString> getCellTypes() const;
     virtual BelBucketId getBelBucketForBel(BelId bel) const;
     virtual BelBucketId getBelBucketForCellType(IdString cell_type) const;
     virtual bool isValidBelForCellType(IdString cell_type, BelId bel) const;
@@ -99,7 +102,7 @@ struct HimbaechelAPI
 
     // --- Route lookahead ---
     virtual delay_t estimateDelay(WireId src, WireId dst) const;
-    virtual delay_t predictDelay(BelId src_bel, IdString src_pin, BelId dst_bel, IdString dst_pin) const;
+    virtual delay_t predictDelay(Loc src_loc, IdString src_pin, Loc dst_loc, IdString dst_pin) const;
     virtual BoundingBox getRouteBoundingBox(WireId src, WireId dst) const;
 
     // Cell->bel pin mapping
@@ -148,10 +151,20 @@ struct HimbaechelAPI
     // For custom placer configuration
     virtual void configurePlacerHeap(PlacerHeapCfg &cfg) {};
     virtual void configurePlacerStatic(PlacerStaticCfg &cfg);
+    virtual void configureRouter2(Router2Cfg &cfg) {};
 
+    virtual std::string getDefaultPlacer() const { return "heap"; };
     virtual std::string getDefaultRouter() const { return "router1"; };
 
     virtual ~HimbaechelAPI() {};
+
+    // --- GUI only related section ---
+    // Constraints
+    virtual std::string getConstraintsFilter() const { return ""; }
+    virtual void loadConstraints(const std::string &filename) {}
+    // Bitstream
+    virtual std::string getBitstreamFilter() const { return ""; }
+    virtual void writeBitstream(const std::string &filename) {}
 };
 
 struct HimbaechelArch
@@ -164,10 +177,18 @@ struct HimbaechelArch
     ~HimbaechelArch() {};
     virtual bool match_device(const std::string &device) = 0;
     virtual std::unique_ptr<HimbaechelAPI> create(const std::string &device) = 0;
+    virtual std::set<std::string> getDevices() const;
 
     static std::string list();
     static HimbaechelArch *find_match(const std::string &device);
 };
+
+struct ChipInfoPOD;
+
+void for_each_chipdb(const std::string &uarch,
+                     std::function<void(const std::string &filename, const ChipInfoPOD *chip)> func);
+
+std::map<std::string, std::string> find_partnumber(const std::string &uarch, const std::string &partnumber);
 
 NEXTPNR_NAMESPACE_END
 

@@ -89,8 +89,10 @@ void XilinxPacker::xform_cell(const dict<IdString, XFormRule> &rules, CellInfo *
     for (auto &param : ci->params)
         if (rule.param_xform.count(param.first))
             xform_params.push_back(param.first);
-    for (auto param : xform_params)
-        ci->params[rule.param_xform.at(param)] = ci->params[param];
+    for (auto param : xform_params) {
+        auto param_value = ci->params[param];
+        ci->params[rule.param_xform.at(param)] = param_value;
+    }
 
     for (auto &attr : rule.set_attrs)
         ci->attrs[attr.first] = attr.second;
@@ -233,16 +235,19 @@ bool XilinxPacker::can_add_ff_to_cluster(const CellInfo *lut, const CellInfo *ff
     auto process_cell = [&](const CellInfo *cell) {
         if (cell->constr_x != lut->constr_x || cell->constr_y != lut->constr_y)
             return;
-        if (cell->type == id_SLICE_LUTX && cell->getPort(id_CLK)) {
+        if (cell->type == id_SLICE_LUTX &&
+            (bool_or_default(cell->attrs, id_X_LUT_AS_SRL) || bool_or_default(cell->attrs, id_X_LUT_AS_DRAM))) {
             found_wclk = true;
             clk = cell->getPort(id_CLK);
+            is_clkinv = bool_or_default(cell->params, id_IS_WCLK_INVERTED, false) ||
+                        bool_or_default(cell->params, id_IS_CLK_INVERTED, false);
         }
         if (cell->type == id_SLICE_FFX) {
             found_ff = true;
             clk = cell->getPort(id_CK);
             ce = cell->getPort(id_CE);
             sr = cell->getPort(id_SR);
-            is_clkinv = bool_or_default(cell->params, id_IS_CLK_INVERTED, false);
+            is_clkinv = bool_or_default(cell->params, id_IS_C_INVERTED, false);
             is_srinv = bool_or_default(cell->params, id_IS_R_INVERTED, false) ||
                        bool_or_default(cell->params, id_IS_S_INVERTED, false) ||
                        bool_or_default(cell->params, id_IS_CLR_INVERTED, false) ||
@@ -260,14 +265,13 @@ bool XilinxPacker::can_add_ff_to_cluster(const CellInfo *lut, const CellInfo *ff
         return true;
     if (ff->getPort(id_CK) != clk)
         return false;
+    if (bool_or_default(ff->params, id_IS_C_INVERTED, false) != is_clkinv)
+        return false;
     if (!found_ff)
         return true;
     if (ff->getPort(id_CE) != ce)
         return false;
     if (ff->getPort(id_SR) != sr)
-        return false;
-
-    if (bool_or_default(ff->params, id_IS_CLK_INVERTED, false) != is_clkinv)
         return false;
 
     if ((bool_or_default(ff->params, id_IS_R_INVERTED, false) || bool_or_default(ff->params, id_IS_S_INVERTED, false) ||
@@ -310,6 +314,14 @@ void XilinxPacker::pack_lutffs()
                 ci->constr_z = lut->constr_z + (BEL_FF - BEL_6LUT);
                 ++pairs;
             } else {
+                // don't pair an FF with an SRL/LUTRAM unless it shares the
+                // slice clock (same net and polarity)
+                NetInfo *lut_clk = lut->getPort(id_CLK);
+                if (lut_clk != nullptr && (ci->getPort(id_CK) != lut_clk ||
+                                           bool_or_default(ci->params, id_IS_C_INVERTED, false) !=
+                                                   (bool_or_default(lut->params, id_IS_CLK_INVERTED, false) ||
+                                                    bool_or_default(lut->params, id_IS_WCLK_INVERTED, false))))
+                    continue;
                 lut->constr_children.push_back(ci);
                 lut->cluster = lut->name;
                 ci->cluster = lut->name;
@@ -360,6 +372,7 @@ void XilinxPacker::legalise_muxf_tree(CellInfo *curr, std::vector<CellInfo *> &m
                 pr.cell = curr;
                 pr.port = p;
                 feed_through_lut(pn, {pr});
+                muxf_feed_through_luts++;
                 continue;
             }
             seen_leaves.insert(pn->driver.cell->name);
@@ -461,6 +474,8 @@ void XilinxPacker::pack_muxfs()
         root->cluster = root->name;
         constrain_muxf_tree(root, root, 0);
     }
+    if (muxf_feed_through_luts > 0)
+        log_info("    Created %d feed-through LUTs from MUXF trees\n", muxf_feed_through_luts);
 }
 
 void XilinxPacker::finalise_muxfs()
@@ -496,6 +511,14 @@ void XilinxPacker::pack_srls()
     srl_rules[id_SRLC32E].set_attrs.emplace_back(id_X_LUT_AS_SRL, "1");
     // FIXME: Q31 support
     generic_xform(srl_rules, true);
+    auto shift_addr_pin = [&](CellInfo *ci, int i) {
+        ci->renamePort(ctx->idf("A%d", i), ctx->idf("A%d", i + 2));
+        IdString from = ctx->idf("X_ORIG_PORT_A%d", i), to = ctx->idf("X_ORIG_PORT_A%d", i + 2);
+        if (ci->attrs.count(from)) {
+            ci->attrs[to] = Property(ci->attrs.at(from));
+            ci->attrs.erase(from);
+        }
+    };
     // Fixup SRL inputs
     for (auto &cell : ctx->cells) {
         CellInfo *ci = cell.second.get();
@@ -504,7 +527,7 @@ void XilinxPacker::pack_srls()
         std::string orig_type = str_or_default(ci->attrs, id_X_ORIG_TYPE);
         if (orig_type == "SRL16E") {
             for (int i = 3; i >= 0; i--) {
-                ci->renamePort(ctx->id("A" + std::to_string(i)), ctx->id("A" + std::to_string(i + 2)));
+                shift_addr_pin(ci, i);
             }
             for (auto tp : {id_A1, id_A6}) {
                 ci->ports[tp].name = tp;
@@ -513,7 +536,7 @@ void XilinxPacker::pack_srls()
             }
         } else if (orig_type == "SRLC32E") {
             for (int i = 4; i >= 0; i--) {
-                ci->renamePort(ctx->id("A" + std::to_string(i)), ctx->id("A" + std::to_string(i + 2)));
+                shift_addr_pin(ci, i);
             }
             for (auto tp : {id_A1}) {
                 ci->ports[tp].name = tp;
@@ -777,6 +800,18 @@ void XC7Packer::pack_bram()
                 ci->disconnectPort(id_DIPBDIP0);
                 ci->disconnectPort(id_DIPBDIP1);
             }
+            // At width 9, the upper half of a RAMB36 takes its parity bits from DIPxDIP1.
+            // DIPxDIP1 gets the same net as DIPxDIP0.
+            if (int_or_default(ci->params, id_WRITE_WIDTH_A, 0) == 9) {
+                ci->disconnectPort(id_DIPADIP1);
+                ci->connectPort(id_DIPADIP1, ci->getPort(id_DIPADIP0));
+                ci->attrs[id_X_ORIG_PORT_DIPADIP1] = std::string("DIPADIP[0]");
+            }
+            if (int_or_default(ci->params, id_WRITE_WIDTH_B, 0) == 9) {
+                ci->disconnectPort(id_DIPBDIP1);
+                ci->connectPort(id_DIPBDIP1, ci->getPort(id_DIPBDIP0));
+                ci->attrs[id_X_ORIG_PORT_DIPBDIP1] = std::string("DIPBDIP[0]");
+            }
             if (int_or_default(ci->params, id_WRITE_WIDTH_B, 0) != 72) {
                 for (std::string s : {"L", "U"}) {
                     for (int i = 4; i < 8; i++) {
@@ -807,6 +842,23 @@ void XC7Packer::pack_bram()
 
 void XilinxPacker::pack_inverters()
 {
+    // Rewrite inverted clocks
+    for (auto &cell : ctx->cells) {
+        CellInfo *ci = cell.second.get();
+        for (auto &port : ci->ports) {
+            if (!port.first.in(id_WCLK, id_CLKARDCLK, id_CLKBWRCLK))
+                continue;
+            NetInfo *net = port.second.net;
+            if (!net || !net->driver.cell || net->driver.cell->type != id_INV)
+                continue;
+            CellInfo *inv = net->driver.cell;
+            bool already_inverted =
+                    bool_or_default(ci->params, ctx->idf("IS_%s_INVERTED", port.first.c_str(ctx)), false);
+            ci->disconnectPort(port.first);
+            ci->connectPort(port.first, inv->getPort(id_I));
+            ci->params[ctx->idf("IS_%s_INVERTED", port.first.c_str(ctx))] = Property(already_inverted ? 0 : 1);
+        }
+    }
     // FIXME: fold where possible
     for (auto &cell : ctx->cells) {
         CellInfo *ci = cell.second.get();

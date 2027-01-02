@@ -19,7 +19,6 @@
 
 #include <boost/algorithm/string.hpp>
 #include <queue>
-#include <regex>
 
 #include "himbaechel_api.h"
 #include "log.h"
@@ -54,12 +53,13 @@ struct FFControlSet
     {
         return flags == other.flags && clk == other.clk && ce == other.ce && sr == other.sr;
     };
-    unsigned hash() const
+    Hasher hash_into(Hasher h) const
     {
-        unsigned hash = mkhash(clk.hash(), sr.hash());
-        hash = mkhash(hash, ce.hash());
-        hash = mkhash(hash, flags);
-        return hash;
+        h.hash32(clk.index);
+        h.hash32(sr.index);
+        h.hash32(ce.index);
+        h.hash32(flags);
+        return h;
     }
 };
 
@@ -75,20 +75,8 @@ po::options_description XilinxImpl::getUArchOptions()
 
 void XilinxImpl::init_database(Arch *arch)
 {
-    const ArchArgs &args = arch->args;
     init_uarch_constids(arch);
-    std::smatch match;
-    std::regex devicere = std::regex("(xc7[azkv]\\d+t?)([a-z0-9]+)-(\\dL?)");
-    if (!std::regex_match(args.device, match, devicere)) {
-        log_error("Invalid device %s\n", args.device.c_str());
-    }
-    std::string die = match[1].str();
-    if (die == "xc7a35t")
-        die = "xc7a50t";
-    arch->load_chipdb(stringf("xilinx/chipdb-%s.bin", die.c_str()));
-    std::string package = match[2].str();
-    arch->set_package(package);
-    arch->set_speed_grade("DEFAULT");
+    arch->load_partnumber();
 }
 
 void XilinxImpl::init(Context *ctx)
@@ -108,6 +96,14 @@ SiteIndex XilinxImpl::get_bel_site(BelId bel) const
     auto &bel_data = chip_bel_info(ctx->chip_info, bel);
     auto site_key = BelSiteKey::unpack(bel_data.site);
     return SiteIndex(bel.tile, site_key.site);
+}
+
+SiteIndex XilinxImpl::get_pip_site(PipId pip) const
+{
+    const auto &pip_data = chip_pip_info(ctx->chip_info, pip);
+    const auto &extra_data = *reinterpret_cast<const XlnxPipExtraDataPOD *>(pip_data.extra_data.get());
+    auto site_key = BelSiteKey::unpack(extra_data.site_key);
+    return SiteIndex(pip.tile, site_key.site);
 }
 
 IdString XilinxImpl::get_site_name(SiteIndex site) const
@@ -358,9 +354,7 @@ void XilinxImpl::configurePlacerStatic(PlacerStaticCfg &cfg)
     cfg.glbBufTypes.insert(id_BUFGCTRL);
     cfg.glbBufTypes.insert(id_BUFG_BUFG);
 
-    cfg.timing_c = 500;
-    cfg.timing_mx = 25;
-    cfg.timing_my = 50;
+    cfg.logic_dark_nodes = true;
 
     {
         cfg.cell_groups.emplace_back();
@@ -435,6 +429,60 @@ void XilinxImpl::configurePlacerStatic(PlacerStaticCfg &cfg)
             }
         }
     };
+}
+
+Loc XilinxImpl::getClusterOffset(const CellInfo *cell) const
+{
+    if (cell->type == id_DSP48E1_DSP48E1 && cell->cluster != ClusterId()) {
+        CellInfo *root = ctx->getClusterRootCell(cell->cluster);
+        std::vector<std::pair<CellInfo *, BelId>> placement;
+        if (root->bel != BelId() && getClusterPlacement(cell->cluster, root->bel, placement)) {
+            Loc root_loc = ctx->getBelLocation(root->bel);
+            for (auto &entry : placement) {
+                if (entry.first == cell) {
+                    Loc loc = ctx->getBelLocation(entry.second);
+                    return Loc(loc.x - root_loc.x, loc.y - root_loc.y, 0);
+                }
+            }
+        }
+    }
+    return HimbaechelAPI::getClusterOffset(cell);
+}
+
+int XilinxImpl::next_dsp_tile_y(int x, int y) const
+{
+    for (int dy = 1; dy <= 6; dy++)
+        if (ctx->getBelByLocation(Loc(x, y - dy, BEL_LOWER_DSP)) != BelId())
+            return y - dy;
+    return -1;
+}
+
+bool XilinxImpl::getClusterPlacement(ClusterId cluster, BelId root_bel,
+                                     std::vector<std::pair<CellInfo *, BelId>> &placement) const
+{
+    CellInfo *root = ctx->getClusterRootCell(cluster);
+    if (root->type != id_DSP48E1_DSP48E1)
+        return HimbaechelAPI::getClusterPlacement(cluster, root_bel, placement);
+    placement.clear();
+    Loc loc = ctx->getBelLocation(root_bel);
+    loc.z = root->constr_z;
+    BelId bel = ctx->getBelByLocation(loc);
+    if (bel == BelId() || !ctx->isValidBelForCellType(root->type, bel))
+        return false;
+    placement.emplace_back(root, bel);
+    for (auto child : root->constr_children) {
+        if (child->constr_z == BEL_LOWER_DSP) {
+            loc.y = next_dsp_tile_y(loc.x, loc.y);
+            if (loc.y < 0)
+                return false;
+        }
+        loc.z = child->constr_z;
+        bel = ctx->getBelByLocation(loc);
+        if (bel == BelId() || !ctx->isValidBelForCellType(child->type, bel))
+            return false;
+        placement.emplace_back(child, bel);
+    }
+    return true;
 }
 
 void XilinxImpl::preRoute()
@@ -564,6 +612,9 @@ void XilinxImpl::assign_cell_tags()
             ct.lut.di1_net = ci->getPort(id_DI1);
             ct.lut.di2_net = ci->getPort(id_DI2);
             ct.lut.wclk = ci->getPort(id_CLK);
+            ct.lut.wclk_inv =
+                    bool_or_default(ci->params, id_IS_WCLK_INVERTED) || bool_or_default(ci->params, id_IS_CLK_INVERTED);
+            ct.lut.we = ci->getPort(id_WE);
             ct.lut.memory_group = 0; // fixme
             ct.lut.is_srl = ci->attrs.count(id_X_LUT_AS_SRL);
             ct.lut.is_memory = ci->attrs.count(id_X_LUT_AS_DRAM);
@@ -582,7 +633,7 @@ void XilinxImpl::assign_cell_tags()
             ct.ff.clk = ci->getPort(id_CK);
             ct.ff.ce = ci->getPort(id_CE);
             ct.ff.sr = ci->getPort(id_SR);
-            ct.ff.is_clkinv = bool_or_default(ci->params, id_IS_CLK_INVERTED, false);
+            ct.ff.is_clkinv = bool_or_default(ci->params, id_IS_C_INVERTED, false);
             ct.ff.is_srinv = bool_or_default(ci->params, id_IS_R_INVERTED, false) ||
                              bool_or_default(ci->params, id_IS_S_INVERTED, false) ||
                              bool_or_default(ci->params, id_IS_CLR_INVERTED, false) ||
@@ -770,13 +821,14 @@ delay_t XilinxImpl::estimateDelay(WireId src, WireId dst) const
                        2 * std::min(dist_x, 12));
 }
 
-delay_t XilinxImpl::predictDelay(BelId src_bel, IdString src_pin, BelId dst_bel, IdString dst_pin) const
+delay_t XilinxImpl::predictDelay(Loc src_loc, IdString src_pin, Loc dst_loc, IdString dst_pin) const
 {
-    int sx, sy, dx, dy;
-    tile_xy(ctx->chip_info, src_bel.tile, sx, sy);
-    tile_xy(ctx->chip_info, dst_bel.tile, dx, dy);
+    if (dst_pin == id_CIN && src_pin == id_CO3)
+        return 0;
     // TODO: improve sophistication here based on old nextpnr-xilinx code
-    return 500 + 25 * (2 * std::abs(dy - sy) + std::abs(dx - sx));
+    int dist_x = std::abs(dst_loc.x - src_loc.x), dist_y = std::abs(dst_loc.y - src_loc.y);
+    return 500 + 12 * (2 * std::max(dist_y - 6, 0) + 4 * std::min(dist_y, 6) + std::max(dist_x - 12, 0) +
+                       2 * std::min(dist_x, 12));
 }
 
 BoundingBox XilinxImpl::getRouteBoundingBox(WireId src, WireId dst) const

@@ -222,6 +222,8 @@ def import_tiletype(ch: Chip, tile: xilinx_device.Tile):
                 if bel.bel_class() == "RBEL": nb.flags |= 2
                 if filters.is_global_bel(bel):
                     nb.flags |= BEL_FLAG_GLOBAL
+                if bel.bel_type() == "PAD":
+                    nb.flags |= BEL_FLAG_PKGPIN
                 # TODO: extra data (site etc)
                 for pin in bel.pins():
                     tt.add_bel_pin(nb, pin.name, lookup_site_wire(pin.site_wire()), lookup_port_type(pin.dir()))
@@ -384,6 +386,8 @@ def main():
     # Init constant ids
     ch = Chip("xilinx", args.device, d.width, d.height)
     ch.strs.read_constids(path.join(path.dirname(__file__), args.constids))
+    for partnumber, package, device in d.partnumbers:
+        ch.add_partnumber(partnumber, package=package, speed_grade="DEFAULT", device=device)
     ch.set_speed_grades(["DEFAULT", ]) # TODO: figure out how speed grades are supposed to work in prjxray
     # Import tile types
     for tile in d.tiles:
