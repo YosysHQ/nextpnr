@@ -97,7 +97,7 @@ std::set<std::tuple<std::string, int, bool>> get_all_pnodes_for_block(const Cycl
         if (entry.first.bt() != bt)
             continue;
         pnodes.emplace(CycloneV::port_type_names[entry.first.pt()], entry.first.pi(),
-            cv.ri2rc(entry.second).t() == CycloneV::GIN);
+                       cv.ri2rc(entry.second).t() == CycloneV::GIN);
     }
     return pnodes;
 }
