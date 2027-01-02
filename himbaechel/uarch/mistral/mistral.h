@@ -290,6 +290,8 @@ struct MistralImpl : HimbaechelAPI
         return cell_info.at(cell->flat_index).ffInfo;
     }
     idict<dict<IdString, IdString>> mlab_groups;
+    bool alm_inputs_assigned = false;
+
     void assign_cell_info();
     void assign_comb_info(CellInfo *cell); // lab.cc
     void assign_ff_info(CellInfo *cell);   // lab.cc

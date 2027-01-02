@@ -557,6 +557,7 @@ void MistralImpl::lab_pre_route()
             reassign_alm_inputs(lab, alm);
         }
     }
+    alm_inputs_assigned = true;
 }
 
 void MistralImpl::assign_control_sets(uint32_t lab)
